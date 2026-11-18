@@ -40,6 +40,7 @@ import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
+import { getSupabase } from "./lib/supabase";
 
 const AboutUsView = lazy(() =>
   import("./components/AboutUsView").then((m) => ({ default: m.AboutUsView }))
@@ -423,11 +424,61 @@ export default function App() {
   // Revalidate session with server on mount so unauthenticated users cannot bypass login
   useEffect(() => {
     let active = true;
-    void fetch("/api/auth/me", {
-      method: "GET",
-      headers: buildAuthHeaders(),
-      credentials: "include",
-    })
+    let unsubscribe: (() => void) | undefined;
+
+    // Wake the serverless function early so the first chat message isn't hit by a cold start.
+    void fetch("/api/health", { cache: "no-store" }).catch(() => {});
+
+    const syncSession = async () => {
+      const supabase = await getSupabase();
+      if (!supabase || !active) return;
+
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!active) return;
+        if (session?.access_token) {
+          saveAuthToken(session.access_token);
+          if (event === "SIGNED_IN" && session.user) {
+            const meta = (session.user.user_metadata ?? {}) as Record<string, unknown>;
+            const email = (session.user.email ?? "").toLowerCase();
+            const profile: UserProfile = {
+              id: session.user.id,
+              provider: session.user.app_metadata?.provider === "google" ? "google" : "email",
+              name:
+                (typeof meta.name === "string" && meta.name) ||
+                (typeof meta.full_name === "string" && meta.full_name) ||
+                email.split("@")[0] ||
+                "User",
+              email,
+            };
+            try {
+              localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(profile));
+            } catch {
+              // Ignore storage errors
+            }
+            setUser((prev) => (prev?.email === profile.email ? prev : profile));
+          }
+        } else if (event === "SIGNED_OUT") {
+          clearAuthLocalState();
+        }
+      });
+      unsubscribe = () => data.subscription.unsubscribe();
+
+      // getSession refreshes an expired access token using the stored refresh token.
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session?.access_token) {
+        saveAuthToken(sessionData.session.access_token);
+      }
+    };
+
+    void syncSession()
+      .catch(() => {})
+      .then(() =>
+        fetch("/api/auth/me", {
+          method: "GET",
+          headers: buildAuthHeaders(),
+          credentials: "include",
+        })
+      )
       .then(async (res) => {
         if (!active) return;
         if (res.status === 401) {
@@ -453,6 +504,7 @@ export default function App() {
       });
     return () => {
       active = false;
+      unsubscribe?.();
     };
   }, [clearAuthLocalState]);
 
@@ -967,6 +1019,9 @@ export default function App() {
       method: "POST",
       credentials: "include",
     }).catch(() => {});
+    void getSupabase()
+      .then((supabase) => supabase?.auth.signOut())
+      .catch(() => {});
 
     clearAuthToken();
     try {
@@ -1442,7 +1497,15 @@ export default function App() {
               retryable?: boolean;
               monthlyLimitReached?: boolean;
               monthlyImageCount?: number;
+              dailyLimitReached?: boolean;
             };
+            if (errData.dailyLimitReached) {
+              const dailyErr = new Error(
+                errData.error || "You finished your messages for today, try again tomorrow"
+              ) as Error & { nonRetryable?: boolean };
+              dailyErr.nonRetryable = true;
+              throw dailyErr;
+            }
             if (errData.monthlyLimitReached) {
               syncMonthlyCountFromServer(errData.monthlyImageCount ?? MAX_MONTHLY_IMAGES);
               const monthlyErr = new Error(t.monthlyImageLimitReached) as Error & {

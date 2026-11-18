@@ -15,6 +15,7 @@ import {
 import { Language, UserProfile } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
+import { getSupabase } from "../lib/supabase";
 
 const LANGUAGE_OPTIONS: { code: Language; label: string; nativeName: string }[] = [
   { code: "ar", label: "عربي", nativeName: "العربية" },
@@ -44,7 +45,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
-  const [googleClientId, setGoogleClientId] = useState<string | null>(null);
   const [langOpen, setLangOpen] = useState(false);
 
   const langRef = useRef<HTMLDivElement | null>(null);
@@ -53,17 +53,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const currentLangOpt =
     LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0];
-
-  useEffect(() => {
-    void fetch("/api/auth/config")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { googleClientId?: string | null } | null) => {
-        if (data?.googleClientId) {
-          setGoogleClientId(data.googleClientId);
-        }
-      })
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (!langOpen) return;
@@ -92,78 +81,33 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }, 120);
   };
 
-  const handleGoogleSignUp = () => {
+  const handleGoogleSignUp = async () => {
     setError(null);
     setInfoNotice(null);
-
-    if (!googleClientId) {
-      setInfoNotice(t.googleNotConfigured);
-      focusLoginForm();
-      return;
-    }
-
-    type GoogleWindow = Window & {
-      google?: {
-        accounts?: {
-          id?: {
-            initialize: (cfg: {
-              client_id: string;
-              callback: (resp: { credential?: string }) => void;
-            }) => void;
-            prompt: () => void;
-          };
-        };
-      };
-    };
-
-    const gWindow = window as GoogleWindow;
-    const invokeGsi = () => {
-      if (!gWindow.google?.accounts?.id) {
-        setError(t.googleNotConfigured);
+    setSubmitting(true);
+    try {
+      const supabase = await getSupabase();
+      if (!supabase) {
+        setInfoNotice(t.googleNotConfigured);
+        focusLoginForm();
         return;
       }
-      gWindow.google.accounts.id.initialize({
-        client_id: googleClientId,
-        callback: (response) => {
-          if (!response.credential) return;
-          setSubmitting(true);
-          void fetch("/api/auth/google", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ credential: response.credential }),
-          })
-            .then(async (res) => {
-              const data = (await res.json().catch(() => ({}))) as {
-                user?: UserProfile;
-                token?: string;
-                error?: string;
-              };
-              if (!res.ok || !data.user || !data.token) {
-                throw new Error(data.error || t.authGenericError);
-              }
-              onAuthSuccess(data.user, data.token);
-            })
-            .catch((err) => {
-              setError(err instanceof Error ? err.message : t.authGenericError);
-            })
-            .finally(() => setSubmitting(false));
-        },
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin },
       });
-      gWindow.google.accounts.id.prompt();
-    };
-
-    if (gWindow.google?.accounts?.id) {
-      invokeGsi();
-      return;
+      if (oauthError) {
+        setError(
+          /provider is not enabled/i.test(oauthError.message)
+            ? t.googleNotConfigured
+            : oauthError.message || t.authGenericError
+        );
+      }
+    } catch {
+      setError(t.authGenericError);
+    } finally {
+      setSubmitting(false);
     }
-
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    script.onload = invokeGsi;
-    script.onerror = () => setError(t.googleNotConfigured);
-    document.head.appendChild(script);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -203,10 +147,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
       const data = (await res.json().catch(() => ({}))) as {
         user?: UserProfile;
         token?: string;
+        refreshToken?: string;
         error?: string;
+        code?: string;
       };
       if (!res.ok || !data.user || !data.token) {
+        if (data.code === "account_not_found") {
+          setAuthMode("register");
+        }
         throw new Error(data.error || t.authGenericError);
+      }
+      const supabase = await getSupabase();
+      if (supabase && data.refreshToken) {
+        await supabase.auth.setSession({
+          access_token: data.token,
+          refresh_token: data.refreshToken,
+        });
       }
       onAuthSuccess(data.user, data.token);
     } catch (err) {
