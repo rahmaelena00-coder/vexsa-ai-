@@ -1,0 +1,51 @@
+export type ChatMode = "chat" | "study" | "social";
+export type Language = "ar" | "en" | "fr";
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  provider: "email" | "google";
+}
+
+export interface SocialCaption {
+  vibe: string;
+  text: string;
+  hashtags: string[];
+}
+
+export interface SocialPayload {
+  intro: string;
+  captions: SocialCaption[];
+}
+
+export interface MessageImage {
+  dataUrl: string;
+  mimeType: string;
+}
+
+export interface Message {
+  id: string;
+  role: "user" | "model";
+  text: string;
+  image?: MessageImage;
+  images?: MessageImage[];
+  imageUrl?: string;
+  imagePrompt?: string;
+  isGeneratingImage?: boolean;
+  imageCounted?: boolean;
+  socialData?: SocialPayload;
+  createdAt: number;
+  error?: boolean;
+  isImageError?: boolean;
+  isBusyError?: boolean;
+  isRetrying?: boolean;
+}
+
+export interface Conversation {
+  id: string;
+  mode: ChatMode;
+  title: string;
+  messages: Message[];
+  updatedAt: number;
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Remix Wameed ⚡",
+  "description": "وميض — شات ذكي باللهجة المصرية للدردشة والمذاكرة وكتابة كابشنات السوشيال ميديا",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: 'Cairo', system-ui, -apple-system, sans-serif;
+  --font-body: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  color-scheme: light dark;
+  --w-bg: #FFFFFF;
+  --w-text: #000000;
+  --w-text-muted: #525252;
+  --w-card: #F5F5F5;
+  --w-card-alt: #EBEBEB;
+  --w-border: #E5E5E5;
+  --w-btn: #000000;
+  --w-btn-hover: #262626;
+  --w-btn-text: #FFFFFF;
+  --w-user-bg: #000000;
+  --w-user-text: #FFFFFF;
+  --w-assistant-bg: #F5F5F5;
+  --w-assistant-text: #000000;
+  --w-danger-bg: #F5F5F5;
+  --w-danger-border: #E5E5E5;
+  --w-danger-text: #000000;
+  --w-overlay: #000000;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --w-bg: #FFFFFF;
+    --w-text: #000000;
+    --w-text-muted: #525252;
+    --w-card: #F5F5F5;
+    --w-card-alt: #EBEBEB;
+    --w-border: #E5E5E5;
+    --w-btn: #000000;
+    --w-btn-hover: #262626;
+    --w-btn-text: #FFFFFF;
+    --w-user-bg: #000000;
+    --w-user-text: #FFFFFF;
+    --w-assistant-bg: #F5F5F5;
+    --w-assistant-text: #000000;
+    --w-danger-bg: #F5F5F5;
+    --w-danger-border: #E5E5E5;
+    --w-danger-text: #000000;
+    --w-overlay: #000000;
+  }
+
+  html,
+  body {
+    background-color: #FFFFFF;
+    color: #000000;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --w-bg: #000000;
+    --w-text: #FFFFFF;
+    --w-text-muted: #A3A3A3;
+    --w-card: #1A1A1A;
+    --w-card-alt: #262626;
+    --w-border: #2A2A2A;
+    --w-btn: #FFFFFF;
+    --w-btn-hover: #E5E5E5;
+    --w-btn-text: #000000;
+    --w-user-bg: #FFFFFF;
+    --w-user-text: #000000;
+    --w-assistant-bg: #1A1A1A;
+    --w-assistant-text: #FFFFFF;
+    --w-danger-bg: #1A1A1A;
+    --w-danger-border: #2A2A2A;
+    --w-danger-text: #FFFFFF;
+    --w-overlay: #000000;
+  }
+
+  html,
+  body {
+    background-color: #000000;
+    color: #FFFFFF;
+  }
+}
+
+@layer base {
+  html {
+    font-size: 16px;
+    background-color: var(--w-bg);
+    color: var(--w-text);
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-body);
+    background-color: var(--w-bg);
+    color: var(--w-text);
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, pre {
+    font-family: var(--font-mono);
+  }
+}
+
+@layer components {
+  .w-surface {
+    background-color: var(--w-bg);
+    color: var(--w-text);
+  }
+
+  .w-header {
+    background-color: var(--w-bg);
+    color: var(--w-text);
+    border-color: var(--w-border);
+  }
+
+  .w-sidebar {
+    background-color: var(--w-bg);
+    color: var(--w-text);
+    border-color: var(--w-border);
+  }
+
+  .w-card {
+    background-color: var(--w-card);
+    color: var(--w-text);
+    border-color: var(--w-border);
+  }
+
+  .w-card-alt {
+    background-color: var(--w-card-alt);
+    color: var(--w-text);
+    border-color: var(--w-border);
+  }
+
+  .w-btn-primary {
+    background-color: var(--w-btn);
+    color: var(--w-btn-text);
+    border: 1px solid var(--w-btn);
+  }
+
+  .w-btn-primary:hover {
+    background-color: var(--w-btn-hover);
+    border-color: var(--w-btn-hover);
+  }
+
+  .w-btn-secondary {
+    background-color: var(--w-card);
+    color: var(--w-text);
+    border: 1px solid var(--w-border);
+  }
+
+  .w-btn-secondary:hover {
+    background-color: var(--w-card-alt);
+  }
+
+  .w-bubble-user {
+    background-color: var(--w-user-bg);
+    color: var(--w-user-text);
+    border: 1px solid var(--w-user-bg);
+  }
+
+  .w-bubble-assistant {
+    background-color: var(--w-assistant-bg);
+    color: var(--w-assistant-text);
+    border: 1px solid var(--w-border);
+  }
+
+  .w-input {
+    background-color: var(--w-card);
+    color: var(--w-text);
+    border: 1px solid var(--w-border);
+  }
+
+  .w-input::placeholder {
+    color: var(--w-text-muted);
+    opacity: 0.85;
+  }
+
+  .w-muted {
+    color: var(--w-text-muted);
+  }
+
+  .w-divider {
+    border-color: var(--w-border);
+  }
+
+  .w-danger-btn {
+    background-color: var(--w-danger-bg);
+    color: var(--w-danger-text);
+    border: 1px solid var(--w-danger-border);
+  }
+
+  .w-danger-btn:hover {
+    background-color: var(--w-btn);
+    border-color: var(--w-btn);
+    color: var(--w-btn-text);
+  }
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Dedicated smooth touch scroll container inside slide-out sidebar */
+.sidebar-touch-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background-color: var(--w-bg);
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--w-border);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--w-text-muted);
+}

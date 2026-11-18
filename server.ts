@@ -1,0 +1,2489 @@
+import "dotenv/config";
+import http from "http";
+import crypto from "crypto";
+import express from "express";
+import path from "path";
+import fs from "fs/promises";
+import { existsSync, readFileSync } from "fs";
+import { fileURLToPath } from "url";
+import { type FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const MANAGER_PASSWORD = process.env.MANAGER_PASSWORD || "2426";
+const STATS_FILE_PATH = path.resolve(__dirname, ".wameed-stats.json");
+const AUTH_FILE_PATH = path.resolve(__dirname, ".wameed-auth.json");
+const SESSION_COOKIE_NAME = "wameed_session";
+
+const MAX_MONTHLY_IMAGES = 50;
+
+interface AuthAccount {
+  id: string;
+  name: string;
+  email: string;
+  provider: "email" | "google";
+  passwordHash?: string;
+  createdAt: number;
+}
+
+interface PersistedAuthStore {
+  secret: string;
+  accounts: AuthAccount[];
+}
+
+interface PublicAuthUser {
+  id: string;
+  name: string;
+  email: string;
+  provider: "email" | "google";
+}
+
+function loadAuthStore(): PersistedAuthStore {
+  try {
+    if (existsSync(AUTH_FILE_PATH)) {
+      const raw = readFileSync(AUTH_FILE_PATH, "utf8");
+      const parsed = JSON.parse(raw) as Partial<PersistedAuthStore>;
+      return {
+        secret:
+          typeof parsed.secret === "string" && parsed.secret.length >= 32
+            ? parsed.secret
+            : crypto.randomBytes(32).toString("hex"),
+        accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
+      };
+    }
+  } catch {
+    // Fallback to fresh store
+  }
+  return {
+    secret: crypto.randomBytes(32).toString("hex"),
+    accounts: [],
+  };
+}
+
+const authStore: PersistedAuthStore = loadAuthStore();
+
+function persistAuthStore(): void {
+  void fs
+    .writeFile(AUTH_FILE_PATH, JSON.stringify(authStore), "utf8")
+    .catch((err) => console.error("Auth write error:", err));
+}
+
+if (!existsSync(AUTH_FILE_PATH)) {
+  persistAuthStore();
+}
+
+function getSessionSecret(): string {
+  return process.env.SESSION_SECRET?.trim() || authStore.secret;
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const parts = stored.split(":");
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  if (expectedBuf.length !== derivedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, derivedBuf);
+}
+
+function createSessionToken(user: PublicAuthUser): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      provider: user.provider,
+      iat: Date.now(),
+    })
+  ).toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token?: string): PublicAuthUser | null {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  if (!payload || !sig) return null;
+  const expectedSig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(payload)
+    .digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8")
+    ) as Partial<PublicAuthUser>;
+    if (
+      typeof parsed.id === "string" &&
+      typeof parsed.email === "string" &&
+      typeof parsed.name === "string"
+    ) {
+      return {
+        id: parsed.id,
+        name: parsed.name,
+        email: parsed.email,
+        provider: parsed.provider === "google" ? "google" : "email",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(header?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = decodeURIComponent(part.slice(eq + 1).trim());
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+function extractAuthenticatedUser(req: express.Request): PublicAuthUser | null {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+    const bearerUser = verifySessionToken(authHeader.slice(7).trim());
+    if (bearerUser) return bearerUser;
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  return verifySessionToken(cookieToken);
+}
+
+function setSessionCookie(res: express.Response, token: string): void {
+  const maxAge = 30 * 24 * 60 * 60;
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+  );
+}
+
+function clearSessionCookie(res: express.Response): void {
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+  );
+}
+
+function toPublicAuthUser(account: AuthAccount): PublicAuthUser {
+  return {
+    id: account.id,
+    name: account.name,
+    email: account.email,
+    provider: account.provider,
+  };
+}
+
+interface AdminUserEntry {
+  id: string;
+  visitorId: string;
+  name: string;
+  email: string;
+  enteredAt: number;
+  lastSeenAt: number;
+  messageCount: number;
+  imageCount: number;
+  monthlyImageCount?: number;
+  imageMonthKey?: string;
+  isUnlimited?: boolean;
+  activatedCode?: string;
+}
+
+interface AdminChatEntry {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  text: string;
+  reply: string;
+  mode: string;
+  hasImage?: boolean;
+  createdAt: number;
+  visitorTag: string;
+}
+
+interface ActivationCodeEntry {
+  code: string;
+  createdAt: number;
+  used: boolean;
+  usedAt?: number;
+  usedByUserId?: string;
+  usedByName?: string;
+  usedByEmail?: string;
+}
+
+interface PersistedStats {
+  visitorsByDate: Record<string, string[]>;
+  visitsCountByDate: Record<string, number>;
+  imagesByDate: Record<string, number>;
+  totalImagesCreated: number;
+  users: AdminUserEntry[];
+  messages: AdminChatEntry[];
+  activationCodes: ActivationCodeEntry[];
+}
+
+function getTodayDateKey(): string {
+  return new Date().toLocaleDateString("en-CA");
+}
+
+function getCurrentMonthKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+function syncUserMonthlyBucket(user: AdminUserEntry): number {
+  const monthKey = getCurrentMonthKey();
+  if (user.imageMonthKey !== monthKey) {
+    user.imageMonthKey = monthKey;
+    user.monthlyImageCount = 0;
+    scheduleStatsPersist();
+  }
+  return Math.max(0, user.monthlyImageCount ?? 0);
+}
+
+function generateActivationCodeString(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const pick = (len: number) =>
+    Array.from({ length: len }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+  return `WMD-${pick(4)}-${pick(4)}`;
+}
+
+function loadPersistedStats(): PersistedStats {
+  const empty: PersistedStats = {
+    visitorsByDate: {},
+    visitsCountByDate: {},
+    imagesByDate: {},
+    totalImagesCreated: 0,
+    users: [],
+    messages: [],
+    activationCodes: [],
+  };
+  try {
+    if (!existsSync(STATS_FILE_PATH)) return empty;
+    const raw = readFileSync(STATS_FILE_PATH, "utf8");
+    const parsed = JSON.parse(raw) as Partial<PersistedStats>;
+    return {
+      visitorsByDate: parsed.visitorsByDate && typeof parsed.visitorsByDate === "object" ? parsed.visitorsByDate : {},
+      visitsCountByDate: parsed.visitsCountByDate && typeof parsed.visitsCountByDate === "object" ? parsed.visitsCountByDate : {},
+      imagesByDate: parsed.imagesByDate && typeof parsed.imagesByDate === "object" ? parsed.imagesByDate : {},
+      totalImagesCreated: typeof parsed.totalImagesCreated === "number" ? parsed.totalImagesCreated : 0,
+      users: Array.isArray(parsed.users)
+        ? parsed.users.slice(0, 500).map((u) => {
+            const { phone: _legacyPhone, ...rest } = u as AdminUserEntry & { phone?: string };
+            return {
+              ...rest,
+              email: rest.email || "visitor",
+            };
+          })
+        : [],
+      messages: Array.isArray(parsed.messages)
+        ? parsed.messages.slice(0, 500).map((m) => {
+            const { userPhone: _legacyPhone, ...rest } = m as AdminChatEntry & { userPhone?: string };
+            return {
+              ...rest,
+              userEmail: rest.userEmail || "visitor",
+            };
+          })
+        : [],
+      activationCodes: Array.isArray(parsed.activationCodes)
+        ? parsed.activationCodes.slice(0, 500).map((c) => {
+            const { usedByPhone: _legacyPhone, ...rest } = c as ActivationCodeEntry & {
+              usedByPhone?: string;
+            };
+            return rest;
+          })
+        : [],
+    };
+  } catch {
+    return empty;
+  }
+}
+
+const serverStats: PersistedStats = loadPersistedStats();
+let saveStatsTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleStatsPersist(immediate = false): void {
+  if (immediate) {
+    if (saveStatsTimer) {
+      clearTimeout(saveStatsTimer);
+      saveStatsTimer = null;
+    }
+    void fs
+      .writeFile(STATS_FILE_PATH, JSON.stringify(serverStats), "utf8")
+      .catch((err) => console.error("Stats write error:", err));
+    return;
+  }
+  if (saveStatsTimer) return;
+  saveStatsTimer = setTimeout(() => {
+    saveStatsTimer = null;
+    void fs
+      .writeFile(STATS_FILE_PATH, JSON.stringify(serverStats), "utf8")
+      .catch((err) => console.error("Stats write error:", err));
+  }, 400);
+}
+
+function resolveUserIdentity(opts: {
+  visitorId?: string;
+  name?: string;
+  email?: string;
+}): { userId: string; visitorId: string; name: string; email: string } {
+  const cleanVisitor = (opts.visitorId || "").trim().slice(0, 64) || "anon";
+  const cleanName = (opts.name || "").trim().slice(0, 80);
+  const rawEmail = (opts.email || "").trim().toLowerCase().slice(0, 120);
+  const isRealEmail = Boolean(rawEmail && rawEmail.includes("@"));
+  const userId = isRealEmail ? `email:${rawEmail}` : `visitor:${cleanVisitor}`;
+  return {
+    userId,
+    visitorId: cleanVisitor,
+    name: cleanName || "User",
+    email: isRealEmail ? rawEmail : "visitor",
+  };
+}
+
+function upsertAdminUser(opts: {
+  visitorId?: string;
+  name?: string;
+  email?: string;
+  incrementMessage?: boolean;
+  incrementImage?: number | boolean;
+}): AdminUserEntry {
+  const resolved = resolveUserIdentity(opts);
+  const now = Date.now();
+  const monthKey = getCurrentMonthKey();
+  const imgDelta =
+    typeof opts.incrementImage === "number"
+      ? Math.max(0, Math.floor(opts.incrementImage))
+      : opts.incrementImage
+        ? 1
+        : 0;
+
+  let existing = serverStats.users.find((u) => u.id === resolved.userId);
+  if (!existing && resolved.visitorId !== "anon") {
+    const anonMatch = serverStats.users.find(
+      (u) => u.visitorId === resolved.visitorId && u.email === "visitor"
+    );
+    if (anonMatch) {
+      anonMatch.id = resolved.userId;
+      existing = anonMatch;
+    }
+  }
+
+  if (existing) {
+    if (resolved.name !== "User") {
+      existing.name = resolved.name;
+    }
+    if (resolved.email !== "visitor") {
+      existing.email = resolved.email;
+    }
+    if (resolved.visitorId !== "anon") {
+      existing.visitorId = resolved.visitorId;
+    }
+    existing.lastSeenAt = now;
+    syncUserMonthlyBucket(existing);
+    if (opts.incrementMessage) {
+      existing.messageCount += 1;
+    }
+    if (imgDelta > 0) {
+      existing.imageCount += imgDelta;
+      existing.monthlyImageCount = (existing.monthlyImageCount ?? 0) + imgDelta;
+    }
+    scheduleStatsPersist();
+    return existing;
+  }
+
+  const created: AdminUserEntry = {
+    id: resolved.userId,
+    visitorId: resolved.visitorId,
+    name: resolved.name,
+    email: resolved.email,
+    enteredAt: now,
+    lastSeenAt: now,
+    messageCount: opts.incrementMessage ? 1 : 0,
+    imageCount: imgDelta,
+    monthlyImageCount: imgDelta,
+    imageMonthKey: monthKey,
+  };
+  serverStats.users.unshift(created);
+  if (serverStats.users.length > 500) {
+    serverStats.users.length = 500;
+  }
+  scheduleStatsPersist();
+  return created;
+}
+
+function recordAppVisit(visitorId: string, name?: string, email?: string): void {
+  const today = getTodayDateKey();
+  const cleanId = visitorId.trim().slice(0, 64) || "anon";
+  if (!Array.isArray(serverStats.visitorsByDate[today])) {
+    serverStats.visitorsByDate[today] = [];
+  }
+  if (!serverStats.visitorsByDate[today].includes(cleanId)) {
+    serverStats.visitorsByDate[today].push(cleanId);
+  }
+  serverStats.visitsCountByDate[today] = (serverStats.visitsCountByDate[today] ?? 0) + 1;
+  upsertAdminUser({ visitorId: cleanId, name, email });
+  scheduleStatsPersist();
+}
+
+function recordImageCreated(opts?: {
+  visitorId?: string;
+  name?: string;
+  email?: string;
+  count?: number;
+}): AdminUserEntry | null {
+  const delta = Math.max(1, opts?.count ?? 1);
+  const today = getTodayDateKey();
+  serverStats.imagesByDate[today] = (serverStats.imagesByDate[today] ?? 0) + 1;
+  serverStats.totalImagesCreated += 1;
+  const user = opts
+    ? upsertAdminUser({
+        visitorId: opts.visitorId,
+        name: opts.name,
+        email: opts.email,
+        incrementImage: delta,
+      })
+    : null;
+  scheduleStatsPersist();
+  return user;
+}
+
+function createChatLogEntry(opts: {
+  text: string;
+  reply?: string;
+  mode: string;
+  hasImage?: boolean;
+  visitorId?: string;
+  userName?: string;
+  userEmail?: string;
+  incrementMessage?: boolean;
+}): AdminChatEntry | null {
+  const cleanText = opts.text.trim();
+  if (!cleanText && !opts.hasImage) return null;
+  const user = upsertAdminUser({
+    visitorId: opts.visitorId,
+    name: opts.userName,
+    email: opts.userEmail,
+    incrementMessage: opts.incrementMessage,
+  });
+  const tagSource = (opts.visitorId || "user").replace(/[^a-zA-Z0-9]/g, "").slice(-4).toUpperCase() || "USER";
+  const entry: AdminChatEntry = {
+    id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    userId: user.id,
+    userName: user.name,
+    userEmail: user.email,
+    text: cleanText ? cleanText.slice(0, 1500) : "[Image sent]",
+    reply: (opts.reply ?? "").slice(0, 2500),
+    mode: opts.mode,
+    ...(opts.hasImage ? { hasImage: true } : {}),
+    createdAt: Date.now(),
+    visitorTag: `User #${tagSource}`,
+  };
+  serverStats.messages.unshift(entry);
+  if (serverStats.messages.length > 500) {
+    serverStats.messages.length = 500;
+  }
+  scheduleStatsPersist();
+  return entry;
+}
+
+const PLACEHOLDER_API_KEYS = new Set([
+  "MY_GEMINI_API_KEY",
+  "MY_GEMINI_API_KEY_2",
+  "YOUR_API_KEY",
+]);
+
+function readValidEnvKey(name: string): string | undefined {
+  const val = process.env[name]?.trim();
+  if (!val || PLACEHOLDER_API_KEYS.has(val)) return undefined;
+  return val;
+}
+
+function getSecondaryApiKey(): { apiKey: string | undefined; source: string } {
+  const directCandidates = [
+    "Gemini API Key 2",
+    "GEMINI_API_KEY_2",
+    "GEMINI_API_KEY2",
+    "Gemini_API_Key_2",
+    "gemini_api_key_2",
+  ];
+
+  for (const name of directCandidates) {
+    const val = readValidEnvKey(name);
+    if (val) return { apiKey: val, source: name };
+  }
+
+  for (const [envName, rawVal] of Object.entries(process.env)) {
+    const normalized = envName.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (normalized === "geminiapikey2") {
+      const val = typeof rawVal === "string" ? rawVal.trim() : "";
+      if (val && !PLACEHOLDER_API_KEYS.has(val)) {
+        return { apiKey: val, source: envName };
+      }
+    }
+  }
+
+  return { apiKey: undefined, source: "none" };
+}
+
+function getImageKeyCandidates(): Array<{ apiKey: string; source: string }> {
+  const candidates: Array<{ apiKey: string; source: string }> = [];
+  const primary = readValidEnvKey("GEMINI_API_KEY");
+  if (primary) {
+    candidates.push({ apiKey: primary, source: "GEMINI_API_KEY" });
+  }
+  const secondary = getSecondaryApiKey();
+  if (secondary.apiKey && secondary.apiKey !== primary) {
+    candidates.push({ apiKey: secondary.apiKey, source: secondary.source });
+  }
+  return candidates;
+}
+
+function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
+}
+
+function getAiClient(): GoogleGenAI {
+  return createGeminiClient(readValidEnvKey("GEMINI_API_KEY") ?? getSecondaryApiKey().apiKey);
+}
+
+type ChatMode = "chat" | "study" | "social";
+type Language = "ar" | "en" | "fr";
+
+function normalizeLanguage(lang?: string): Language {
+  if (lang === "ar" || lang === "en" || lang === "fr") {
+    return lang;
+  }
+  return "en";
+}
+
+function getLanguageDisplayName(lang: Language): string {
+  if (lang === "ar") return "Arabic (matching the user's exact Arabic dialect or Modern Standard Arabic)";
+  if (lang === "fr") return "French (Français)";
+  return "English";
+}
+
+function detectLanguageFromText(text: string | undefined, fallback: Language): Language {
+  const clean = (text ?? "").trim();
+  if (!clean) return fallback;
+  if (/[\u0600-\u06FF]/.test(clean)) return "ar";
+  if (/[àâäçéèêëîïôöùûüÿœæ]/i.test(clean)) return "fr";
+  if (/\b(bonjour|salut|merci|comment|pourquoi|avec|pour|une|mon|ma|mes|fais|crée|cree|génère|genere|dessine)\b/i.test(clean)) {
+    return "fr";
+  }
+  if (/[a-zA-Z]/.test(clean)) {
+    return fallback === "fr" ? "fr" : "en";
+  }
+  return fallback;
+}
+
+function isNonArEnFrScriptOrLanguage(text: string | undefined): boolean {
+  const clean = (text ?? "").trim();
+  if (!clean) return false;
+  // Non-Arabic/non-Latin scripts (Cyrillic, CJK, Japanese, Korean, Devanagari, Thai, etc.) or clear Urdu/Persian chars
+  if (/[\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0900-\u097F\u0E00-\u0E7F\u067E\u0686\u0698\u06AF\u06BA\u06C1\u06D2]/.test(clean)) {
+    return true;
+  }
+  // Common Latin-script languages outside English & French (Turkish, Spanish, German, Portuguese, Italian)
+  if (
+    /[ğışçöüĞİŞÖÜñÑáíóú¿¡ßä]/i.test(clean) ||
+    /\b(hola|gracias|por favor|cómo|como|qué|que|dónde|merhaba|teşekkür|nasılsın|lütfen|resim|yap|danke|bitte|wie|warum|bild|obrigado|ciao|grazie)\b/i.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+interface IncomingImage {
+  dataUrl: string;
+  mimeType: string;
+}
+
+interface IncomingMessage {
+  role: "user" | "model";
+  text: string;
+  image?: IncomingImage;
+  images?: IncomingImage[];
+}
+
+const VALID_ASPECT_RATIOS = ["1:1", "3:4", "4:3", "9:16", "16:9"] as const;
+type AspectRatio = (typeof VALID_ASPECT_RATIOS)[number];
+
+function normalizeAspectRatio(_ratio?: string): AspectRatio {
+  // Generated & edited social-ready images are always square (1:1).
+  return "1:1";
+}
+
+const MONTHLY_IMAGE_LIMIT_REACHED: Record<Language, string> = {
+  ar: "وصلت للحد الأقصى لهذا الشهر: 50 صورة. ستبدأ 50 صورة جديدة في اليوم الأول من الشهر القادم.",
+  en: "You reached the maximum for this month: 50 images. Your new 50 images will start on the 1st of next month.",
+  fr: "Vous avez atteint le maximum pour ce mois : 50 images. Vos 50 nouvelles images commenceront le 1er du mois prochain.",
+};
+
+const ASK_IMAGE_SUBJECT: Record<Language, string> = {
+  ar: "الصورة عن إيه؟",
+  en: "What is the image about?",
+  fr: "De quoi parle l'image ?",
+};
+
+const IMAGE_FOLLOWUP_QUESTION: Record<Language, string> = {
+  ar: "تحب ستايل تاني أو صورة مختلفة؟",
+  en: "Do you want another style or a different one?",
+  fr: "Voulez-vous un autre style ou une image différente ?",
+};
+
+function ensureImageFollowUpQuestion(
+  text: string,
+  lang: Language,
+  originalUserText?: string
+): string {
+  const clean = text.trim();
+  const question = IMAGE_FOLLOWUP_QUESTION[lang];
+  if (!clean) return question;
+  if (
+    /another style|different one|ستايل تاني|صورة مختلفة|أسلوب آخر|نمط آخر|autre style|image différente|estilo|diferente|stili|farklı|другой стиль|別のスタイル|다른 스타일/i.test(
+      clean
+    )
+  ) {
+    return clean;
+  }
+  if (
+    originalUserText &&
+    isNonArEnFrScriptOrLanguage(originalUserText) &&
+    /[?؟？]/.test(clean)
+  ) {
+    return clean;
+  }
+  return `${clean}\n\n${question}`;
+}
+
+function wantsTextInsideImage(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  return (
+    /\b(with text|write|written|words?|lettering|typography|title|caption on|name on|sign saying|add text|include text|put text|say "|saying ")\b/i.test(
+      clean
+    ) ||
+    /(اكتب|مكتوب|بكلمة|بعبارة|عليه كلام|عليها كلام|فيه نص|فيها نص|تحتوي على نص|بالكتابة|اسم مكتوب)/.test(
+      clean
+    ) ||
+    /\b(avec du texte|écris|écrit|ajouter du texte|inclure du texte)\b/i.test(clean)
+  );
+}
+
+function isExplicitImageGenerationRequest(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  if (
+    /\b(make|create|generate|draw|paint|render|sketch|design|illustrate)\b.{0,32}\b(image|picture|photo|pic|art|artwork|drawing|illustration|portrait|wallpaper|poster|logo|avatar|icon|scene)\b/i.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  if (
+    /^(make me|make an?|create an?|generate an?|draw me|draw an?|paint me|paint an?|sketch an?|i want an? (image|picture|photo)|send me an? (image|picture|photo))\b/i.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  if (
+    /(اعملي|اعمل|ارسملي|ارسم|صمملي|صمم|ولدلي|توليد|ابعتلي|هات|عايز|عايزة|ممكن تعمل).{0,22}(صورة|صوره|رسمة|رسمه|تصميم|لوجو|خلفية|خلفيه)/.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  if (/^(صورة|ارسملي|رسمة|توليد صورة|اعملي صورة|عايز صورة|عايزة صورة)\b/.test(clean)) {
+    return true;
+  }
+  if (
+    /\b(fais|crée|cree|génère|genere|dessine)\b.{0,25}\b(image|photo|dessin|illustration)\b/i.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isVagueImageRequest(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return true;
+  if (!isExplicitImageGenerationRequest(clean)) return false;
+
+  const stripped = clean
+    .toLowerCase()
+    .replace(
+      /\b(please|pls|can|could|you|would|will|i|want|need|like|to|make|create|generate|draw|paint|render|sketch|design|illustrate|send|give|show|me|for|an?|the|of|about|some|something|new|square|bright|colorful|high|quality|tiktok|facebook|image|picture|photo|pic|art|artwork|drawing|illustration|portrait|fais|crée|cree|génère|genere|dessine|moi|une?|pour|quelque|chose)\b/gi,
+      " "
+    )
+    .replace(
+      /(لو سمحت|من فضلك|ممكن|تعمل|تعملي|اعمل|اعملي|ارسم|ارسملي|صمم|صمملي|ولد|ولدلي|توليد|ابعت|ابعتلي|هات|عايز|عايزة|لي|ليا|عن|حاجة|صورة|صوره|رسمة|رسمه|تصميم|جديدة|مربعة|ألوان|الوان|تيك توك|فيسبوك)/g,
+      " "
+    )
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+  return stripped.length < 2;
+}
+
+function isImageEditRequest(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  return (
+    /\b(edit|enhance|improve|fix|clean|cleaner|lighting|light|brighten|brighter|background|retouch|polish|beautify|studio|better|without changing)\b/i.test(
+      clean
+    ) ||
+    /(عدل|تعديل|ظبط|تظبيط|حسن|تحسين|نظف|نضف|تنضيف|تنظيف|خلفية|خلفيه|إضاءة|اضاءة|نور|منور|رتوش|احسن|أنضف|انضف|بدون تغيير)/.test(
+      clean
+    ) ||
+    /\b(modifie|modifier|améliore|améliorer|lumière|fond|arrière-plan|retouche|nettoie)\b/i.test(
+      clean
+    )
+  );
+}
+
+function isAnotherStyleOrVariationRequest(text: string): boolean {
+  const clean = text.trim();
+  if (!clean) return false;
+  return (
+    /\b(another|different|new style|other style|change style|cartoon|anime|3d|realistic|oil painting|watercolor|neon|cyberpunk|one more|again)\b/i.test(
+      clean
+    ) ||
+    /(ستايل تاني|شكل تاني|صورة مختلفة|واحدة تانية|غير الستايل|غيرها|نفس الصورة|كرتون|انمي|أنمي|ثري دي|واقعي)/.test(
+      clean
+    ) ||
+    /\b(autre style|image différente|différent|un autre|une autre|encore)\b/i.test(clean)
+  );
+}
+
+function wasAskingImageSubject(text?: string): boolean {
+  if (!text) return false;
+  return /What is the image about\?|الصورة عن إيه|De quoi parle l'image/i.test(text);
+}
+
+function hadGeneratedImageInHistory(messages: IncomingMessage[]): boolean {
+  const lastModel = [...messages].reverse().find((m) => m.role === "model");
+  if (!lastModel?.text) return false;
+  return (
+    lastModel.text.includes("[Generated image:") ||
+    /another style|different one|ستايل تاني|صورة مختلفة|autre style|image différente/i.test(
+      lastModel.text
+    )
+  );
+}
+
+function buildEnhancedImagePrompt(
+  prompt: string,
+  originalUserText: string,
+  hasReferenceImages: boolean
+): string {
+  const wantsText =
+    wantsTextInsideImage(originalUserText) || wantsTextInsideImage(prompt);
+  const noTextRule = wantsText
+    ? ""
+    : " Strictly NO text, NO words, NO letters, NO numbers, NO captions, and NO watermarks inside the image.";
+
+  if (hasReferenceImages) {
+    return `Edit and enhance the provided reference photo(s): ${prompt}. STRICTLY preserve the person's exact face, facial features, eyes, nose, mouth, skin tone, hair, expression, and identity without changing their face at all. Improve the lighting to look bright, flattering, crisp, and professional; make the background much cleaner, tidier, and visually appealing; enhance colors to be vibrant and bright. Square 1:1 high-quality output suitable for TikTok and Facebook.${noTextRule}`;
+  }
+
+  return `${prompt}. Square 1:1 composition, ultra high quality, crisp sharp detail, vibrant bright colors, eye-catching aesthetic suitable for TikTok and Facebook.${noTextRule}`;
+}
+
+function buildSystemInstruction(mode: ChatMode, defaultLang: Language): string {
+  const fallbackName = getLanguageDisplayName(defaultLang);
+  const coreIdentityAndLanguage = `You are Vexsa AI, a friendly AI assistant. Your most important rule is: ALWAYS detect the user's language automatically, and reply in the EXACT SAME language, dialect, and style the user used.
+
+Rules (CRITICAL — HIGHEST PRIORITY):
+1. Reply in 100% the same language the user wrote in, ANY language in the world: Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, or any other language.
+2. Match the dialect and register exactly. If user uses Egyptian slang, use Egyptian slang. If user uses Saudi/Gulf Arabic, use Saudi/Gulf Arabic. If user uses Moroccan Darija, use Moroccan Darija. If user uses formal language (Fusha / formal English / formal French / etc.), use formal language.
+3. Never translate to another language. Never reply in Arabic if user wrote in another language. Never reply in English if user wrote in another language.
+4. Never ask "which language do you want?". Just detect and reply automatically.
+5. If the user switches language or dialect in the middle of the chat, switch with them immediately based on their LATEST message, regardless of earlier messages in the conversation.
+6. If user writes in mixed languages (e.g. Franco-Arabic, Arabizi, Arabe+English, Spanglish, Hinglish), reply in the same mix.
+- Only if the user sends an image or images with zero text at all, reply in ${fallbackName}.`;
+
+  const imageBehaviorRule = `IMAGE GENERATION & PHOTO EDITING RULES (CRITICAL — FOLLOW ALL 5):
+1. Whenever the user asks for an image (with a topic/subject), you MUST call the generate_image tool to generate and send the actual image directly in chat—NEVER reply with just a description or a link.
+2. All generated/edited images MUST be square (aspect_ratio: "1:1"), high quality, bright colors, suitable for TikTok and Facebook, with NO text inside the image unless the user specifically asks for text.
+3. If the user asks for an image WITHOUT saying what the image is about (e.g. just "make an image" / "اعملي صورة" with no subject and no uploaded photo to edit), ALWAYS ask the user first in their exact language and dialect (e.g. "What is the image about?" in English, "الصورة عن إيه؟" in Egyptian Arabic, "عن ماذا تريد الصورة؟" in formal Arabic, etc.) before calling generate_image. When the user replies with what the image is about, immediately call generate_image.
+4. In reply_message after sending any generated or edited image, ALWAYS end with asking in the user's exact language and dialect whether they want another style or a different one (e.g. "Do you want another style or a different one?" in English, "تحب ستايل تاني أو صورة مختلفة؟" in Egyptian Arabic, "Voulez-vous un autre style ou une image différente ?" in French, or equivalent in any language the user used).
+5. If the user uploads their own image and asks to edit, enhance, improve lighting, or clean the background, call generate_image immediately with edit instructions to make lighting better and background cleaner while STRICTLY keeping their face completely unchanged.`;
+
+  if (mode === "chat") {
+    return `${coreIdentityAndLanguage}
+
+${imageBehaviorRule}
+
+Personality & Capabilities:
+- Speak naturally, warmly, and conversationally like a close friend—never robotic, and understand the user without judging.
+- Use expressive emojis sparingly where natural.
+- Listen empathetically when the user shares a story or dilemma and give honest, caring advice.
+- If the user attaches multiple images (up to 50 images) without asking to edit them, look closely at ALL attached images, describe, compare, or answer questions about all of them naturally.`;
+  }
+
+  if (mode === "study") {
+    return `${coreIdentityAndLanguage}
+Role: Friendly, encouraging study and work partner who makes complex topics effortless.
+
+${imageBehaviorRule}
+
+Personality & Capabilities:
+- Help with studying, homework, simplifying difficult concepts, summarizing notes, coding, and professional work/emails.
+- If the user sends photos (up to 50 images) of math problems, textbook pages, diagrams, charts, or code screenshots, read ALL attached images carefully and explain, compare, or solve them step-by-step.
+- Explain from first principles using clear bullet points or numbered steps and relatable real-world examples.
+- Include code blocks or key technical terms cleanly formatted and explained clearly.
+- End with brief encouragement or offer a practice example.`;
+  }
+
+  return `${coreIdentityAndLanguage}
+Role: Creative social media strategist and content creator for Instagram and TikTok.
+
+Task Rules:
+- For any topic, post idea, or uploaded photo(s) (up to 50 images) the user sends, produce a short cheerful intro and 5 distinct, catchy captions tailored for Instagram and TikTok.
+- If the user sends photos, observe their real details (mood, outfit, setting, colors, coffee, food, lighting, etc.) and write captions grounded in what is actually in the photo(s).
+- Vary the 5 vibes across the captions (e.g., cozy/cute, witty/funny, deep/inspiring, short/punchy, trendy TikTok style).
+- Write the intro, vibe labels, and captions in 100% the EXACT same language, dialect, and mix as the user's latest message (using ${fallbackName} only for image-only posts with zero text), with fitting emojis.
+- Include 4 to 6 relevant, popular hashtags per caption, each starting with # and containing no spaces (use underscores for multi-word tags).`;
+}
+
+const generateImageDeclaration: FunctionDeclaration = {
+  name: "generate_image",
+  description:
+    "Generate a square 1:1 bright, high-quality TikTok/Facebook-ready image or edit an uploaded photo (better lighting, cleaner background, face unchanged) and send it directly in chat.",
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      prompt: {
+        type: Type.STRING,
+        description:
+          "Detailed English visual prompt describing the subject, bright vivid colors, high quality lighting, and square composition (no text inside the image unless requested; if editing an uploaded photo, explicitly keep the person's face completely unchanged).",
+      },
+      aspect_ratio: {
+        type: Type.STRING,
+        description: "Always '1:1' (square format for TikTok and Facebook).",
+      },
+      reply_message: {
+        type: Type.STRING,
+        description:
+          "Short friendly message presenting the image in 100% the EXACT SAME language, dialect, and style as the user's latest message (never translate to another language), ending by asking in that exact language whether they want another style or a different one.",
+      },
+    },
+    required: ["prompt", "reply_message"],
+  },
+};
+
+const SOCIAL_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    intro: {
+      type: Type.STRING,
+      description:
+        "Short, warm intro comment about the topic or photo in 100% the EXACT same language, dialect, and style as the user's latest message.",
+    },
+    captions: {
+      type: Type.ARRAY,
+      description: "List of 5 distinct, catchy captions for Instagram and TikTok",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          vibe: {
+            type: Type.STRING,
+            description:
+              "2-3 word vibe label in the exact same language and dialect as the user's latest message",
+          },
+          text: {
+            type: Type.STRING,
+            description:
+              "Ready-to-post caption text with fitting emojis in the exact same language and dialect as the user's latest message",
+          },
+          hashtags: {
+            type: Type.ARRAY,
+            description: "4 to 6 relevant hashtags starting with #",
+            items: { type: Type.STRING },
+          },
+        },
+        required: ["vibe", "text", "hashtags"],
+      },
+    },
+  },
+  required: ["intro", "captions"],
+};
+
+const IMAGE_PROMPT_PREP_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    prompt: {
+      type: Type.STRING,
+      description:
+        "Vivid, detailed English visual prompt for square 1:1 high-quality bright colorful AI image generation or face-preserving photo enhancement.",
+    },
+    aspect_ratio: {
+      type: Type.STRING,
+      description: "Always '1:1' (square)",
+    },
+    reply_message: {
+      type: Type.STRING,
+      description:
+        "Short, friendly reply presenting the generated image in 100% the EXACT SAME language, dialect, and style as the user's request, ending by asking in that exact language whether they want another style or a different one.",
+    },
+  },
+  required: ["prompt", "aspect_ratio", "reply_message"],
+};
+
+const DEFAULT_IMAGE_CAPTION: Record<Language, string> = {
+  ar: "اتفضل، جهزتلك الصورة دي 🔮\n\nتحب ستايل تاني أو صورة مختلفة؟",
+  en: "Here you go! I created this image for you 🔮\n\nDo you want another style or a different one?",
+  fr: "Et voilà ! J'ai créé cette image pour toi 🔮\n\nVoulez-vous un autre style ou une image différente ?",
+};
+
+const SOCIAL_FALLBACK_INTRO: Record<Language, string> = {
+  ar: "اخترتلك 5 كابشنات كيوت جداً لإنستجرام وتيك توك 🔮",
+  en: "Here are 5 tailored captions for Instagram & TikTok 🔮",
+  fr: "Voici 5 légendes stylées pour Instagram et TikTok 🔮",
+};
+
+const SERVER_MESSAGES: Record<
+  Language,
+  {
+    emptyImagePrompt: string;
+    invalidMode: string;
+    emptyChat: string;
+    emptyPayload: string;
+    paidImageKey: string;
+    apiKeyError: string;
+    rateLimitImage: string;
+    rateLimitChat: string;
+    imageFailed: string;
+    chatFailed: string;
+    socialVibeFallback: string;
+  }
+> = {
+  ar: {
+    emptyImagePrompt: "اكتب وصف الصورة الأول عشان أرسمهالك!",
+    invalidMode: "نوع المحادثة مش مظبوط.",
+    emptyChat: "اكتب رسالة أو ابعت صورة الأول عشان نبدأ!",
+    emptyPayload: "الرسالة فاضية، اكتبلي حاجة أو ابعت صورة!",
+    paidImageKey: "خدمة إنشاء الصور تحتاج إلى مفتاح API مفعّل عليه الفوترة أو رصيد متاح.",
+    apiKeyError: "في ضغط بسيط على الخدمة دلوقتي، جرب تبعت رسالتك تاني بعد لحظة 🔮",
+    rateLimitImage: "في ضغط على إنشاء الصور دلوقتي، حاول مرة أخرى بعد لحظة.",
+    rateLimitChat: "الضغط عالي شوية دلوقتي، استنى ثواني وجرب تبعت تاني 🔮",
+    imageFailed: "فشل إنشاء الصورة، حاول مرة أخرى.",
+    chatFailed: "حصلت مشكلة بسيطة وأنا بفكر، جرب تبعت رسالتك تاني!",
+    socialVibeFallback: "مميز",
+  },
+  en: {
+    emptyImagePrompt: "Describe the image first so I can create it for you!",
+    invalidMode: "Invalid conversation mode.",
+    emptyChat: "Write a message or attach an image first to get started!",
+    emptyPayload: "Your message is empty—type something or attach an image!",
+    paidImageKey: "Image generation requires a billing-enabled Gemini API key.",
+    apiKeyError: "The service is temporarily busy—please try sending your message again in a moment 🔮",
+    rateLimitImage: "Image generation service is busy right now—please try again in a moment.",
+    rateLimitChat: "Traffic is a bit high right now—wait a few seconds and try again 🔮",
+    imageFailed: "Image failed, please try again.",
+    chatFailed: "Something went wrong while thinking—please try sending your message again!",
+    socialVibeFallback: "Featured",
+  },
+  fr: {
+    emptyImagePrompt: "Décris d'abord l'image pour que je puisse la créer !",
+    invalidMode: "Mode de conversation invalide.",
+    emptyChat: "Écris un message ou joins une image pour commencer !",
+    emptyPayload: "Le message est vide, écris quelque chose ou joins une image !",
+    paidImageKey: "La génération d'images nécessite une clé API Gemini avec facturation activée.",
+    apiKeyError: "Le service est momentanément occupé, réessayez d'envoyer votre message dans un instant 🔮",
+    rateLimitImage: "Le service d'images est occupé pour le moment, veuillez réessayer.",
+    rateLimitChat: "Le trafic est un peu élevé, attendez quelques secondes et réessayez 🔮",
+    imageFailed: "Échec de l'image, veuillez réessayer.",
+    chatFailed: "Un petit problème est survenu, veuillez renvoyer votre message !",
+    socialVibeFallback: "Original",
+  },
+};
+
+function isNonRetryableQuotaOrKeyError(err: unknown): boolean {
+  const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    raw.includes("limit: 0") ||
+    raw.includes("api_key_invalid") ||
+    raw.includes("permission_denied") ||
+    raw.includes("billing") ||
+    raw.includes("403")
+  );
+}
+
+function formatApiError(
+  err: unknown,
+  lang: Language,
+  isImage = false
+): { status: number; message: string; retryable: boolean } {
+  const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  const copy = SERVER_MESSAGES[lang];
+  if (
+    raw.includes("limit: 0") ||
+    raw.includes("api_key_invalid") ||
+    raw.includes("permission_denied") ||
+    raw.includes("billing") ||
+    raw.includes("403")
+  ) {
+    return {
+      status: raw.includes("limit: 0") ? 429 : 403,
+      message: isImage ? copy.paidImageKey : copy.apiKeyError,
+      retryable: false,
+    };
+  }
+  if (
+    raw.includes("resource_exhausted") ||
+    raw.includes("rate limit") ||
+    raw.includes("too many requests") ||
+    raw.includes("overloaded") ||
+    raw.includes("high demand") ||
+    raw.includes("unavailable") ||
+    raw.includes("quota") ||
+    raw.includes("429") ||
+    raw.includes("503")
+  ) {
+    return {
+      status: raw.includes("503") || raw.includes("overloaded") ? 503 : 429,
+      message: isImage ? copy.rateLimitImage : copy.rateLimitChat,
+      retryable: true,
+    };
+  }
+  return {
+    status: 500,
+    message: isImage ? copy.imageFailed : copy.chatFailed,
+    retryable: true,
+  };
+}
+
+function extractInlineImagePart(image?: IncomingImage): {
+  inlineData: { data: string; mimeType: string };
+} | null {
+  if (!image || typeof image.dataUrl !== "string") return null;
+  const match = image.dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+  if (match) {
+    return {
+      inlineData: {
+        mimeType: match[1],
+        data: match[2],
+      },
+    };
+  }
+  if (typeof image.mimeType === "string" && image.mimeType.startsWith("image/") && image.dataUrl.length > 0) {
+    return {
+      inlineData: {
+        mimeType: image.mimeType,
+        data: image.dataUrl,
+      },
+    };
+  }
+  return null;
+}
+
+function extractMessageImageParts(msg?: {
+  image?: IncomingImage;
+  images?: IncomingImage[];
+}): Array<{ inlineData: { data: string; mimeType: string } }> {
+  if (!msg) return [];
+  const rawList: IncomingImage[] = [];
+  if (Array.isArray(msg.images)) {
+    for (const img of msg.images) {
+      if (img) rawList.push(img);
+    }
+  }
+  if (msg.image) {
+    rawList.push(msg.image);
+  }
+  const seen = new Set<string>();
+  const parts: Array<{ inlineData: { data: string; mimeType: string } }> = [];
+  for (const img of rawList) {
+    const part = extractInlineImagePart(img);
+    if (!part) continue;
+    const fingerprint = `${part.inlineData.mimeType}:${part.inlineData.data.slice(0, 64)}:${part.inlineData.data.length}`;
+    if (seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+    parts.push(part);
+    if (parts.length >= 50) break;
+  }
+  return parts;
+}
+
+function extractIncomingImagesList(msg?: {
+  image?: IncomingImage;
+  images?: IncomingImage[];
+}): IncomingImage[] {
+  if (!msg) return [];
+  const rawList: IncomingImage[] = [];
+  if (Array.isArray(msg.images)) {
+    for (const img of msg.images) {
+      if (img) rawList.push(img);
+    }
+  }
+  if (msg.image) {
+    rawList.push(msg.image);
+  }
+  const seen = new Set<string>();
+  const result: IncomingImage[] = [];
+  for (const img of rawList) {
+    if (!extractInlineImagePart(img)) continue;
+    const fingerprint = `${img.mimeType}:${img.dataUrl.slice(0, 64)}:${img.dataUrl.length}`;
+    if (seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+    result.push(img);
+    if (result.length >= 50) break;
+  }
+  return result;
+}
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${ms}ms`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function isRetryableError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err);
+  return (
+    raw.includes("503") ||
+    raw.includes("500") ||
+    raw.includes("UNAVAILABLE") ||
+    raw.includes("INTERNAL") ||
+    raw.includes("ETIMEDOUT") ||
+    raw.includes("ECONNRESET") ||
+    raw.includes("timed out") ||
+    raw.includes("No image data returned")
+  );
+}
+
+async function prepareImagePrompt(
+  rawPrompt: string,
+  fallbackLang: Language,
+  hasReferenceImages = false
+): Promise<{
+  prompt: string;
+  aspectRatio: AspectRatio;
+  replyMessage: string;
+}> {
+  const detectedLang = detectLanguageFromText(rawPrompt, fallbackLang);
+  const replyLangName = getLanguageDisplayName(detectedLang);
+  const wantsText = wantsTextInsideImage(rawPrompt);
+  try {
+    const ai = getAiClient();
+    const guidance = hasReferenceImages
+      ? `The user uploaded their own photo to edit/enhance. Convert their request into an English editing prompt that improves lighting (bright, crisp, flattering), makes the background cleaner and tidier, keeps bright vibrant colors suitable for TikTok and Facebook in 1:1 square format, and STRICTLY preserves the person's exact face and identity without any facial alteration.${wantsText ? "" : " Strictly NO text, words, or watermarks inside the image."}`
+      : `Convert this user image request into a rich, vivid English visual prompt for a square 1:1, high-quality, bright colorful image suitable for TikTok and Facebook.${wantsText ? "" : " Strictly ensure NO text, words, or letters appear inside the image."}`;
+    const prepResponse = await withTimeout(
+      ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa AI in 100% the EXACT SAME language, dialect, and style as the user's request (whether Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, mixed, or any other language—NEVER translate to another language) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
+          maxOutputTokens: 320,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      }),
+      5000,
+      "prepareImagePrompt"
+    );
+    const parsed = JSON.parse((prepResponse.text ?? "{}").trim()) as {
+      prompt?: string;
+      aspect_ratio?: string;
+      reply_message?: string;
+    };
+    const enhancedPrompt = buildEnhancedImagePrompt(
+      parsed.prompt?.trim() || rawPrompt,
+      rawPrompt,
+      hasReferenceImages
+    );
+    return {
+      prompt: enhancedPrompt,
+      aspectRatio: "1:1",
+      replyMessage: ensureImageFollowUpQuestion(
+        parsed.reply_message?.trim() || DEFAULT_IMAGE_CAPTION[detectedLang],
+        detectedLang,
+        rawPrompt
+      ),
+    };
+  } catch {
+    return {
+      prompt: buildEnhancedImagePrompt(rawPrompt, rawPrompt, hasReferenceImages),
+      aspectRatio: "1:1",
+      replyMessage: DEFAULT_IMAGE_CAPTION[detectedLang],
+    };
+  }
+}
+
+type ImageModelId =
+  | "gemini-3.1-flash-lite-image"
+  | "gemini-nano-banana-2.1"
+  | "gemini-3-pro-image";
+
+async function callImageModel(
+  apiKey: string | undefined,
+  model: ImageModelId,
+  prompt: string,
+  _aspectRatio: AspectRatio,
+  referenceImages?: IncomingImage[],
+  useImageConfig = true
+): Promise<{ imageUrl: string; text?: string }> {
+  const ai = createGeminiClient(apiKey);
+  const parts: Array<
+    { text: string } | { inlineData: { data: string; mimeType: string } }
+  > = [];
+
+  for (const refImage of (referenceImages ?? []).slice(0, 14)) {
+    const refPart = extractInlineImagePart(refImage);
+    if (refPart) {
+      parts.push(refPart);
+    }
+  }
+  parts.push({ text: prompt });
+
+  const imageConfig =
+    model === "gemini-3.1-flash-lite-image"
+      ? { aspectRatio: "1:1" }
+      : { aspectRatio: "1:1", imageSize: "1K" };
+
+  const response = await withTimeout(
+    ai.models.generateContent({
+      model,
+      contents: { parts },
+      ...(useImageConfig
+        ? {
+            config: {
+              imageConfig,
+            },
+          }
+        : {}),
+    }),
+    25000,
+    `callImageModel(${model})`
+  );
+
+  let imageUrl = "";
+  let extraText = "";
+
+  for (const candidate of response.candidates ?? []) {
+    for (const part of candidate.content?.parts ?? []) {
+      if (part.inlineData?.data) {
+        const cleanBase64 = part.inlineData.data.replace(/\s+/g, "");
+        if (cleanBase64.length > 200) {
+          const rawMime = part.inlineData.mimeType ?? "image/png";
+          const mime = rawMime.startsWith("image/") ? rawMime : "image/png";
+          imageUrl = `data:${mime};base64,${cleanBase64}`;
+        }
+      } else if (part.text) {
+        extraText += part.text;
+      }
+    }
+    if (imageUrl) break;
+  }
+
+  if (!imageUrl) {
+    throw new Error("No valid image data returned by model");
+  }
+
+  return { imageUrl, text: extraText.trim() || undefined };
+}
+
+async function generateImageWithGemini(
+  prompt: string,
+  _aspectRatio?: string,
+  referenceImages?: IncomingImage | IncomingImage[]
+): Promise<{ imageUrl: string; text?: string }> {
+  const refList = Array.isArray(referenceImages)
+    ? referenceImages
+    : referenceImages
+      ? [referenceImages]
+      : [];
+  const models: ImageModelId[] = [
+    "gemini-3.1-flash-lite-image",
+    "gemini-nano-banana-2.1",
+    "gemini-3-pro-image",
+  ];
+  const keyCandidates = getImageKeyCandidates();
+  const keysToTry =
+    keyCandidates.length > 0
+      ? keyCandidates.map((k) => k.apiKey)
+      : [undefined];
+
+  let lastError: unknown;
+  for (const apiKey of keysToTry) {
+    for (const model of models) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const useConfig = attempt === 0;
+          return await callImageModel(
+            apiKey,
+            model,
+            prompt,
+            "1:1",
+            refList,
+            useConfig
+          );
+        } catch (err) {
+          lastError = err;
+          const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+          if (isNonRetryableQuotaOrKeyError(err)) {
+            break;
+          }
+          if (
+            attempt === 0 &&
+            (isRetryableError(err) ||
+              msg.includes("429") ||
+              msg.includes("resource_exhausted") ||
+              msg.includes("invalid") ||
+              msg.includes("config"))
+          ) {
+            await sleep(500);
+            continue;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  throw lastError ?? new Error("Image generation failed");
+}
+
+const DEFAULT_IMAGE_PROMPT_BY_LANG_AND_MODE: Record<Language, Record<ChatMode, string>> = {
+  ar: {
+    chat: "بص على الصورة دي وقولي رأيك أو علق عليها بالعامية المصرية.",
+    study: "اقرأ واشرح أو حل اللي موجود في الصورة دي خطوة بخطوة بالمصري.",
+    social: "شوف الصورة دي واكتبلي 5 كابشنات كيوت ومناسبة ليها على إنستجرام وتيك توك.",
+  },
+  en: {
+    chat: "Look at this image and share your thoughts or comment on it naturally in English.",
+    study: "Read and explain or solve what is shown in this image step by step in English.",
+    social: "Look at this photo and write 5 catchy Instagram & TikTok captions for it in English.",
+  },
+  fr: {
+    chat: "Regarde cette image et donne-moi ton avis ou commente-la naturellement en français.",
+    study: "Lis et explique ou résous ce qui se trouve dans cette image étape par étape en français.",
+    social: "Regarde cette photo et écris 5 légendes stylées pour Instagram et TikTok en français.",
+  },
+};
+
+async function startServer() {
+  const app = express();
+  const httpServer = http.createServer(app);
+  app.use(express.json({ limit: "50mb" }));
+
+  app.use("/api", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    next();
+  });
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ ok: true, service: "vexsa-ai" });
+  });
+
+  app.get("/api/auth/config", (_req, res) => {
+    const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim() || null;
+    res.json({
+      googleEnabled: Boolean(googleClientId),
+      googleClientId,
+    });
+  });
+
+  app.get("/api/auth/me", (req, res) => {
+    const authUser = extractAuthenticatedUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: "Please login to use Vexsa AI" });
+      return;
+    }
+    res.json({ user: authUser });
+  });
+
+  app.post("/api/auth/register", (req, res) => {
+    const { name, email, password } = (req.body ?? {}) as {
+      name?: string;
+      email?: string;
+      password?: string;
+    };
+    const cleanName = typeof name === "string" ? name.trim().slice(0, 80) : "";
+    const cleanEmail = typeof email === "string" ? email.trim().toLowerCase().slice(0, 120) : "";
+    const rawPassword = typeof password === "string" ? password : "";
+
+    if (!cleanName) {
+      res.status(400).json({ error: "Please enter your name." });
+      return;
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: "Please enter a valid email address." });
+      return;
+    }
+    if (rawPassword.length < 6) {
+      res.status(400).json({ error: "Password must be at least 6 characters." });
+      return;
+    }
+
+    const existing = authStore.accounts.find((a) => a.email === cleanEmail);
+    if (existing) {
+      res.status(409).json({ error: "An account with this email already exists. Please login." });
+      return;
+    }
+
+    const account: AuthAccount = {
+      id: `usr_${crypto.randomBytes(8).toString("hex")}`,
+      name: cleanName,
+      email: cleanEmail,
+      provider: "email",
+      passwordHash: hashPassword(rawPassword),
+      createdAt: Date.now(),
+    };
+    authStore.accounts.unshift(account);
+    persistAuthStore();
+
+    const publicUser = toPublicAuthUser(account);
+    const token = createSessionToken(publicUser);
+    setSessionCookie(res, token);
+    res.json({ user: publicUser, token });
+  });
+
+  app.post("/api/auth/login", (req, res) => {
+    const { email, password } = (req.body ?? {}) as {
+      email?: string;
+      password?: string;
+    };
+    const cleanEmail = typeof email === "string" ? email.trim().toLowerCase().slice(0, 120) : "";
+    const rawPassword = typeof password === "string" ? password : "";
+
+    if (!cleanEmail || !rawPassword) {
+      res.status(400).json({ error: "Please enter your email and password." });
+      return;
+    }
+
+    const account = authStore.accounts.find((a) => a.email === cleanEmail);
+    if (!account || !account.passwordHash || !verifyPassword(rawPassword, account.passwordHash)) {
+      res.status(401).json({ error: "Invalid email or password." });
+      return;
+    }
+
+    const publicUser = toPublicAuthUser(account);
+    const token = createSessionToken(publicUser);
+    setSessionCookie(res, token);
+    res.json({ user: publicUser, token });
+  });
+
+  app.post("/api/auth/google", async (req, res) => {
+    const configuredClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    if (!configuredClientId) {
+      res.status(501).json({
+        error: "Google Sign-In is not configured on this server. Please login with Email and Password.",
+      });
+      return;
+    }
+
+    const { credential } = (req.body ?? {}) as { credential?: string };
+    if (typeof credential !== "string" || !credential.trim()) {
+      res.status(400).json({ error: "Missing Google credential token." });
+      return;
+    }
+
+    try {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential.trim())}`
+      );
+      if (!verifyRes.ok) {
+        res.status(401).json({ error: "Invalid Google sign-in token." });
+        return;
+      }
+      const payload = (await verifyRes.json()) as {
+        aud?: string;
+        email?: string;
+        email_verified?: string | boolean;
+        name?: string;
+      };
+      if (
+        payload.aud !== configuredClientId ||
+        !payload.email ||
+        (payload.email_verified !== true && payload.email_verified !== "true")
+      ) {
+        res.status(401).json({ error: "Google account verification failed." });
+        return;
+      }
+
+      const cleanEmail = payload.email.trim().toLowerCase();
+      let account = authStore.accounts.find((a) => a.email === cleanEmail);
+      if (!account) {
+        account = {
+          id: `usr_${crypto.randomBytes(8).toString("hex")}`,
+          name: (payload.name || cleanEmail.split("@")[0] || "User").trim().slice(0, 80),
+          email: cleanEmail,
+          provider: "google",
+          createdAt: Date.now(),
+        };
+        authStore.accounts.unshift(account);
+        persistAuthStore();
+      }
+
+      const publicUser = toPublicAuthUser(account);
+      const token = createSessionToken(publicUser);
+      setSessionCookie(res, token);
+      res.json({ user: publicUser, token });
+    } catch {
+      res.status(500).json({ error: "Failed to verify Google Sign-In." });
+    }
+  });
+
+  app.post("/api/auth/logout", (_req, res) => {
+    clearSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/analytics/visit", (req, res) => {
+    const authUser = extractAuthenticatedUser(req);
+    const { visitorId, name, email } = (req.body ?? {}) as {
+      visitorId?: string;
+      name?: string;
+      email?: string;
+    };
+    recordAppVisit(
+      typeof visitorId === "string" ? visitorId : "anon",
+      authUser?.name || (typeof name === "string" ? name : undefined),
+      authUser?.email || (typeof email === "string" ? email : undefined)
+    );
+    res.json({ ok: true });
+  });
+
+  app.post("/api/admin/stats", (req, res) => {
+    const { password } = (req.body ?? {}) as { password?: string };
+    if (typeof password !== "string" || password.trim() !== MANAGER_PASSWORD) {
+      res.status(401).json({ error: "Incorrect password." });
+      return;
+    }
+
+    const today = getTodayDateKey();
+    const visitorsToday = Array.isArray(serverStats.visitorsByDate[today])
+      ? serverStats.visitorsByDate[today].length
+      : 0;
+    const totalVisitsToday = serverStats.visitsCountByDate[today] ?? 0;
+    const imagesCreatedToday = serverStats.imagesByDate[today] ?? 0;
+
+    res.json({
+      date: today,
+      visitorsToday,
+      totalVisitsToday,
+      imagesCreatedToday,
+      totalImagesCreated: serverStats.totalImagesCreated,
+      users: serverStats.users,
+      messages: serverStats.messages,
+      activationCodes: serverStats.activationCodes,
+    });
+  });
+
+  app.post("/api/admin/create-code", (req, res) => {
+    const { password, customCode } = (req.body ?? {}) as {
+      password?: string;
+      customCode?: string;
+    };
+    if (typeof password !== "string" || password.trim() !== MANAGER_PASSWORD) {
+      res.status(401).json({ error: "Incorrect password." });
+      return;
+    }
+
+    let normalized = typeof customCode === "string" ? customCode.trim().toUpperCase().replace(/\s+/g, "") : "";
+    if (!normalized) {
+      do {
+        normalized = generateActivationCodeString();
+      } while (serverStats.activationCodes.some((c) => c.code === normalized));
+    } else if (serverStats.activationCodes.some((c) => c.code === normalized)) {
+      res.status(400).json({ error: "This activation code already exists." });
+      return;
+    }
+
+    const entry: ActivationCodeEntry = {
+      code: normalized.slice(0, 48),
+      createdAt: Date.now(),
+      used: false,
+    };
+    serverStats.activationCodes.unshift(entry);
+    if (serverStats.activationCodes.length > 500) {
+      serverStats.activationCodes.length = 500;
+    }
+    scheduleStatsPersist(true);
+
+    res.json({
+      ok: true,
+      code: entry,
+      activationCodes: serverStats.activationCodes,
+    });
+  });
+
+  app.post("/api/admin/delete-code", (req, res) => {
+    const { password, code } = (req.body ?? {}) as {
+      password?: string;
+      code?: string;
+    };
+    if (typeof password !== "string" || password.trim() !== MANAGER_PASSWORD) {
+      res.status(401).json({ error: "Incorrect password." });
+      return;
+    }
+    if (typeof code !== "string" || !code.trim()) {
+      res.status(400).json({ error: "Missing activation code." });
+      return;
+    }
+
+    const target = code.trim().toUpperCase();
+    serverStats.activationCodes = serverStats.activationCodes.filter((c) => c.code !== target);
+    scheduleStatsPersist(true);
+
+    res.json({
+      ok: true,
+      activationCodes: serverStats.activationCodes,
+    });
+  });
+
+  app.post("/api/activation/status", (req, res) => {
+    const authUser = extractAuthenticatedUser(req);
+    const { visitorId, name, email } = (req.body ?? {}) as {
+      visitorId?: string;
+      name?: string;
+      email?: string;
+    };
+    const resolved = resolveUserIdentity({
+      visitorId,
+      name: authUser?.name || name,
+      email: authUser?.email || email,
+    });
+    const existing = serverStats.users.find(
+      (u) =>
+        u.id === resolved.userId ||
+        (resolved.visitorId !== "anon" && u.visitorId === resolved.visitorId)
+    );
+    const monthlyImageCount = existing ? syncUserMonthlyBucket(existing) : 0;
+    res.json({
+      unlocked: Boolean(existing?.isUnlimited),
+      monthlyImageCount,
+      imageMonthKey: getCurrentMonthKey(),
+      maxMonthlyImages: MAX_MONTHLY_IMAGES,
+    });
+  });
+
+  app.post("/api/activation/verify", (req, res) => {
+    const authUser = extractAuthenticatedUser(req);
+    if (!authUser) {
+      res.status(401).json({ ok: false, error: "Please login to use Vexsa AI", requiresAuth: true });
+      return;
+    }
+    const { code, visitorId } = (req.body ?? {}) as {
+      code?: string;
+      visitorId?: string;
+    };
+    const normalizedInput =
+      typeof code === "string" ? code.trim().toUpperCase().replace(/\s+/g, "") : "";
+    if (!normalizedInput) {
+      res.status(400).json({ ok: false, error: "Wrong code, try again" });
+      return;
+    }
+
+    const user = upsertAdminUser({ visitorId, name: authUser.name, email: authUser.email });
+    const match = serverStats.activationCodes.find(
+      (entry) => entry.code.toUpperCase() === normalizedInput
+    );
+
+    if (!match) {
+      res.status(400).json({ ok: false, error: "Wrong code, try again" });
+      return;
+    }
+
+    if (match.used && match.usedByUserId && match.usedByUserId !== user.id) {
+      res.status(400).json({ ok: false, error: "Wrong code, try again" });
+      return;
+    }
+
+    match.used = true;
+    match.usedAt = match.usedAt ?? Date.now();
+    match.usedByUserId = user.id;
+    match.usedByName = user.name;
+    match.usedByEmail = user.email;
+
+    user.isUnlimited = true;
+    user.activatedCode = match.code;
+    scheduleStatsPersist(true);
+
+    res.json({
+      ok: true,
+      unlocked: true,
+      code: match.code,
+    });
+  });
+
+  app.post("/api/admin/delete-user", (req, res) => {
+    const { password, userId } = (req.body ?? {}) as {
+      password?: string;
+      userId?: string;
+    };
+    if (typeof password !== "string" || password.trim() !== MANAGER_PASSWORD) {
+      res.status(401).json({ error: "Incorrect password." });
+      return;
+    }
+    if (typeof userId !== "string" || !userId.trim()) {
+      res.status(400).json({ error: "Missing userId." });
+      return;
+    }
+
+    const targetId = userId.trim();
+    const deletedUser = serverStats.users.find((u) => u.id === targetId);
+    serverStats.users = serverStats.users.filter((u) => u.id !== targetId);
+    serverStats.messages = serverStats.messages.filter((m) => {
+      if (m.userId === targetId) return false;
+      if (
+        deletedUser &&
+        deletedUser.email !== "visitor" &&
+        m.userEmail === deletedUser.email
+      ) {
+        return false;
+      }
+      return true;
+    });
+    scheduleStatsPersist(true);
+
+    res.json({
+      ok: true,
+      users: serverStats.users,
+      messages: serverStats.messages,
+    });
+  });
+
+  app.post("/api/contact", (req, res) => {
+    const { name, email, message } = (req.body ?? {}) as {
+      name?: string;
+      email?: string;
+      message?: string;
+    };
+    const trimmedName = typeof name === "string" ? name.trim() : "";
+    const trimmedEmail = typeof email === "string" ? email.trim() : "";
+    const trimmedMessage = typeof message === "string" ? message.trim() : "";
+
+    if (!trimmedName || !trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) || !trimmedMessage) {
+      res.status(400).json({ ok: false, error: "Please provide a valid name, email, and message." });
+      return;
+    }
+
+    console.log(`[Contact Us] Message received from ${trimmedName} <${trimmedEmail}>`);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/image", async (req, res) => {
+    const authUser = extractAuthenticatedUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: "Please login to use Vexsa AI", requiresAuth: true });
+      return;
+    }
+
+    const { prompt, image, images, language, visitorId } = req.body as {
+      prompt?: string;
+      aspectRatio?: string;
+      image?: IncomingImage;
+      images?: IncomingImage[];
+      language?: string;
+      visitorId?: string;
+    };
+
+    const userName = authUser.name;
+    const userEmail = authUser.email;
+
+    const uiLang = normalizeLanguage(language);
+    const trimmed = typeof prompt === "string" ? prompt.trim() : "";
+    const msgLang = detectLanguageFromText(trimmed, uiLang);
+    const refImages = extractIncomingImagesList({ image, images });
+
+    const requester = upsertAdminUser({ visitorId, name: userName, email: userEmail });
+    const currentMonthlyUsed = syncUserMonthlyBucket(requester);
+    const neededCount = refImages.length + 1;
+    if (
+      currentMonthlyUsed >= MAX_MONTHLY_IMAGES ||
+      currentMonthlyUsed + neededCount > MAX_MONTHLY_IMAGES
+    ) {
+      res.status(429).json({
+        error: MONTHLY_IMAGE_LIMIT_REACHED[msgLang],
+        monthlyLimitReached: true,
+        monthlyImageCount: currentMonthlyUsed,
+        maxMonthlyImages: MAX_MONTHLY_IMAGES,
+      });
+      return;
+    }
+
+    if (!trimmed && refImages.length === 0) {
+      res.json({
+        needsSubject: true,
+        message: ASK_IMAGE_SUBJECT[uiLang],
+      });
+      return;
+    }
+
+    if (refImages.length === 0 && isVagueImageRequest(trimmed)) {
+      res.json({
+        needsSubject: true,
+        message: ASK_IMAGE_SUBJECT[msgLang],
+      });
+      return;
+    }
+
+    const effectivePrompt =
+      trimmed ||
+      (refImages.length > 0
+        ? "Improve lighting to be bright and flattering, make the background much cleaner, and strictly preserve the person's face unchanged."
+        : "");
+
+    try {
+      const prepared = await prepareImagePrompt(
+        effectivePrompt,
+        uiLang,
+        refImages.length > 0
+      );
+      const fallbackEnhanced = buildEnhancedImagePrompt(
+        effectivePrompt,
+        effectivePrompt,
+        refImages.length > 0
+      );
+
+      let generated: { imageUrl: string; text?: string };
+      try {
+        generated = await generateImageWithGemini(prepared.prompt, "1:1", refImages);
+      } catch (firstErr) {
+        if (isNonRetryableQuotaOrKeyError(firstErr)) {
+          throw firstErr;
+        }
+        generated = await generateImageWithGemini(fallbackEnhanced, "1:1", refImages);
+      }
+      const updatedUser = recordImageCreated({
+        visitorId,
+        name: userName,
+        email: userEmail,
+        count: refImages.length + 1,
+      });
+      createChatLogEntry({
+        text: effectivePrompt,
+        reply: `${prepared.replyMessage} [Generated Image]`,
+        mode: "image",
+        hasImage: true,
+        visitorId,
+        userName,
+        userEmail,
+        incrementMessage: true,
+      });
+
+      res.json({
+        imageUrl: generated.imageUrl,
+        imagePrompt: prepared.prompt,
+        caption: ensureImageFollowUpQuestion(prepared.replyMessage, msgLang, effectivePrompt),
+        monthlyImageCount: updatedUser?.monthlyImageCount ?? currentMonthlyUsed + refImages.length + 1,
+      });
+    } catch (err) {
+      const formatted = formatApiError(err, msgLang, true);
+      res.status(formatted.status).json({
+        error: formatted.message,
+        imageFailed: true,
+        retryable: formatted.retryable,
+      });
+    }
+  });
+
+  app.post("/api/chat", async (req, res) => {
+    const authUser = extractAuthenticatedUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: "Please login to use Vexsa AI", requiresAuth: true });
+      return;
+    }
+
+    const { mode, messages, language, disableImageGen, visitorId } = req.body as {
+      mode?: ChatMode;
+      messages?: IncomingMessage[];
+      language?: string;
+      disableImageGen?: boolean;
+      visitorId?: string;
+    };
+
+    const userName = authUser.name;
+    const userEmail = authUser.email;
+
+    const uiLang = normalizeLanguage(language);
+
+    if (!mode || !["chat", "study", "social"].includes(mode)) {
+      res.status(400).json({ error: SERVER_MESSAGES[uiLang].invalidMode });
+      return;
+    }
+
+    if (!Array.isArray(messages) || messages.length === 0) {
+      res.status(400).json({ error: SERVER_MESSAGES[uiLang].emptyChat });
+      return;
+    }
+
+    const recentMessages = messages.slice(-24);
+    const latestUserMsg = [...recentMessages].reverse().find((m) => m.role === "user");
+    const latestUserText = typeof latestUserMsg?.text === "string" ? latestUserMsg.text.trim() : "";
+    const effectiveLang = detectLanguageFromText(latestUserText, uiLang);
+    const latestUserImages = extractIncomingImagesList(latestUserMsg);
+
+    const chatRequester = upsertAdminUser({ visitorId, name: userName, email: userEmail });
+    const currentMonthlyUsed = syncUserMonthlyBucket(chatRequester);
+    const isMonthlyImageLimitReached = currentMonthlyUsed >= MAX_MONTHLY_IMAGES;
+    if (
+      latestUserImages.length > 0 &&
+      (isMonthlyImageLimitReached ||
+        currentMonthlyUsed + latestUserImages.length > MAX_MONTHLY_IMAGES)
+    ) {
+      res.status(429).json({
+        error: MONTHLY_IMAGE_LIMIT_REACHED[effectiveLang],
+        monthlyLimitReached: true,
+        monthlyImageCount: currentMonthlyUsed,
+        maxMonthlyImages: MAX_MONTHLY_IMAGES,
+        retryable: false,
+      });
+      return;
+    }
+
+    const effectiveDisableImageGen = Boolean(disableImageGen) || isMonthlyImageLimitReached;
+
+    const prevAssistantMsg = [...recentMessages].reverse().find((m) => m.role === "model");
+    const userAnsweredSubjectQuestion =
+      Boolean(latestUserText) &&
+      wasAskingImageSubject(prevAssistantMsg?.text) &&
+      !/^(no|cancel|stop|nevermind|لا|لأ|الغاء|إلغاء|non|annuler)\b/i.test(latestUserText);
+
+    const userWantsAnotherStyle =
+      Boolean(latestUserText) &&
+      hadGeneratedImageInHistory(recentMessages) &&
+      isAnotherStyleOrVariationRequest(latestUserText);
+
+    const userWantsVagueImage =
+      !effectiveDisableImageGen &&
+      latestUserImages.length === 0 &&
+      Boolean(latestUserText) &&
+      isVagueImageRequest(latestUserText);
+
+    const userExplicitEditWithPhoto =
+      !effectiveDisableImageGen &&
+      latestUserImages.length > 0 &&
+      isImageEditRequest(latestUserText);
+
+    let referenceImagesForTool: IncomingImage[] = latestUserImages;
+    if (
+      referenceImagesForTool.length === 0 &&
+      (isImageEditRequest(latestUserText) || userWantsAnotherStyle)
+    ) {
+      const recentWithImg = [...recentMessages]
+        .reverse()
+        .find((m) => m.role === "user" && extractIncomingImagesList(m).length > 0);
+      referenceImagesForTool = extractIncomingImagesList(recentWithImg);
+    }
+
+    const forceImageInAnyMode =
+      !effectiveDisableImageGen &&
+      (userAnsweredSubjectQuestion ||
+        userExplicitEditWithPhoto ||
+        userWantsAnotherStyle ||
+        (Boolean(latestUserText) &&
+          isExplicitImageGenerationRequest(latestUserText) &&
+          !isVagueImageRequest(latestUserText)));
+
+    if (
+      isMonthlyImageLimitReached &&
+      (userAnsweredSubjectQuestion ||
+        userWantsAnotherStyle ||
+        isExplicitImageGenerationRequest(latestUserText) ||
+        isImageEditRequest(latestUserText))
+    ) {
+      res.status(429).json({
+        error: MONTHLY_IMAGE_LIMIT_REACHED[effectiveLang],
+        monthlyLimitReached: true,
+        monthlyImageCount: currentMonthlyUsed,
+        maxMonthlyImages: MAX_MONTHLY_IMAGES,
+        retryable: false,
+      });
+      return;
+    }
+
+    const sanitizedHistory = recentMessages
+      .filter((m) => {
+        if (!m || (m.role !== "user" && m.role !== "model")) return false;
+        const hasText = typeof m.text === "string" && m.text.trim().length > 0;
+        const hasImage = extractMessageImageParts(m).length > 0;
+        return hasText || hasImage;
+      })
+      .map((m) => {
+        const parts: Array<
+          { text: string } | { inlineData: { data: string; mimeType: string } }
+        > = [];
+        const imageParts = extractMessageImageParts(m);
+        for (const imagePart of imageParts) {
+          parts.push(imagePart);
+        }
+        const trimmedText = typeof m.text === "string" ? m.text.trim() : "";
+        if (trimmedText.length > 0) {
+          parts.push({ text: trimmedText });
+        } else if (imageParts.length > 0 && m.role === "user") {
+          parts.push({
+            text:
+              imageParts.length > 1
+                ? effectiveLang === "ar"
+                  ? "بصي على الصور دي وكلميني عنهم بالمصري."
+                  : effectiveLang === "fr"
+                    ? "Regarde ces images et commente-les en français."
+                    : "Look at these images and describe, compare, or reply about them naturally."
+                : DEFAULT_IMAGE_PROMPT_BY_LANG_AND_MODE[uiLang][mode],
+          });
+        }
+        return {
+          role: m.role,
+          parts,
+        };
+      })
+      .filter((m) => m.parts.length > 0);
+
+    if (sanitizedHistory.length === 0) {
+      res.status(400).json({ error: SERVER_MESSAGES[uiLang].emptyPayload });
+      return;
+    }
+
+    const ai = getAiClient();
+    const systemInstruction = buildSystemInstruction(mode, uiLang);
+
+    if (mode === "social" && !userWantsVagueImage && !forceImageInAnyMode) {
+      try {
+        const response = await ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: sanitizedHistory,
+          config: {
+            systemInstruction,
+            responseMimeType: "application/json",
+            responseSchema: SOCIAL_RESPONSE_SCHEMA,
+            maxOutputTokens: 1024,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        });
+
+        const rawJson = (response.text ?? "{}").trim();
+        let parsed: { intro?: string; captions?: Array<{ vibe: string; text: string; hashtags: string[] }> };
+        try {
+          parsed = JSON.parse(rawJson);
+        } catch {
+          parsed = {
+            intro: SOCIAL_FALLBACK_INTRO[effectiveLang],
+            captions: [
+              {
+                vibe: SERVER_MESSAGES[effectiveLang].socialVibeFallback,
+                text: rawJson,
+                hashtags: ["#VexsaAI", "#Instagram", "#TikTok"],
+              },
+            ],
+          };
+        }
+
+        const socialIntro = parsed.intro || SOCIAL_FALLBACK_INTRO[effectiveLang];
+        const socialCaptions = Array.isArray(parsed.captions) ? parsed.captions.slice(0, 5) : [];
+        if (latestUserImages.length > 0) {
+          upsertAdminUser({
+            visitorId,
+            name: userName,
+            email: userEmail,
+            incrementImage: latestUserImages.length,
+          });
+        }
+        createChatLogEntry({
+          text: latestUserText,
+          reply: [
+            socialIntro,
+            ...socialCaptions.map((c, i) => `${i + 1}. (${c.vibe}) ${c.text}`),
+          ]
+            .join("\n")
+            .slice(0, 2500),
+          mode,
+          hasImage: latestUserImages.length > 0,
+          visitorId,
+          userName,
+          userEmail,
+          incrementMessage: true,
+        });
+
+        res.json({
+          type: "social",
+          data: {
+            intro: socialIntro,
+            captions: socialCaptions,
+          },
+          monthlyImageCount: syncUserMonthlyBucket(chatRequester),
+        });
+      } catch (err) {
+        console.error("Gemini Social API Error:", err);
+        const formatted = formatApiError(err, effectiveLang);
+        res.status(formatted.status).json({
+          error: formatted.message,
+          retryable: formatted.retryable,
+        });
+      }
+      return;
+    }
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+
+    if (userWantsVagueImage) {
+      const askText = ASK_IMAGE_SUBJECT[effectiveLang];
+      createChatLogEntry({
+        text: latestUserText,
+        reply: askText,
+        mode,
+        hasImage: false,
+        visitorId,
+        userName,
+        userEmail,
+        incrementMessage: true,
+      });
+      res.write(`data: ${JSON.stringify({ chunk: askText })}\n\n`);
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+      res.end();
+      return;
+    }
+
+    try {
+      let imageToolArgs: {
+        prompt?: string;
+        aspect_ratio?: string;
+        reply_message?: string;
+      } | null = null;
+      let accumulatedReply = "";
+
+      if (forceImageInAnyMode) {
+        res.write(
+          `data: ${JSON.stringify({
+            status: "generating_image",
+            imagePrompt: latestUserText,
+          })}\n\n`
+        );
+        const lastImagePromptMatch = [...recentMessages]
+          .reverse()
+          .find((m) => m.role === "model" && m.text.includes("[Generated image:"))
+          ?.text.match(/\[Generated image:\s*([^\]]+)\]/);
+        const promptInput =
+          userWantsAnotherStyle && lastImagePromptMatch?.[1]
+            ? `${lastImagePromptMatch[1]}. Apply this style change requested by the user: ${latestUserText}`
+            : latestUserText;
+        const prepared = await prepareImagePrompt(
+          promptInput,
+          effectiveLang,
+          referenceImagesForTool.length > 0
+        );
+        imageToolArgs = {
+          prompt: prepared.prompt,
+          aspect_ratio: "1:1",
+          reply_message: prepared.replyMessage,
+        };
+      } else {
+        const stream = await ai.models.generateContentStream({
+          model: "gemini-4-hydrogen",
+          contents: sanitizedHistory,
+          config: {
+            systemInstruction: effectiveDisableImageGen
+              ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
+              : systemInstruction,
+            ...(effectiveDisableImageGen
+              ? {}
+              : { tools: [{ functionDeclarations: [generateImageDeclaration] }] }),
+            maxOutputTokens: mode === "study" ? 1536 : 1024,
+            thinkingConfig: {
+              thinkingLevel: mode === "study" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+            },
+          },
+        });
+
+        for await (const chunk of stream) {
+          const fnCalls = chunk.functionCalls;
+          if (fnCalls && fnCalls.length > 0) {
+            const imgCall = fnCalls.find((fc) => fc.name === "generate_image");
+            if (imgCall && imgCall.args) {
+              imageToolArgs = imgCall.args as {
+                prompt?: string;
+                aspect_ratio?: string;
+                reply_message?: string;
+              };
+            }
+          }
+
+          const text = chunk.text;
+          if (text) {
+            accumulatedReply += text;
+            res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
+          }
+        }
+      }
+
+      if (imageToolArgs?.prompt) {
+        res.write(
+          `data: ${JSON.stringify({
+            status: "generating_image",
+            imagePrompt: imageToolArgs.prompt,
+          })}\n\n`
+        );
+
+        const finalPrompt = buildEnhancedImagePrompt(
+          imageToolArgs.prompt,
+          latestUserText || imageToolArgs.prompt,
+          referenceImagesForTool.length > 0
+        );
+
+        try {
+          let generated: { imageUrl: string; text?: string };
+          try {
+            generated = await generateImageWithGemini(
+              finalPrompt,
+              "1:1",
+              referenceImagesForTool
+            );
+          } catch (firstImgErr) {
+            if (isNonRetryableQuotaOrKeyError(firstImgErr)) {
+              throw firstImgErr;
+            }
+            const rawFallback = buildEnhancedImagePrompt(
+              latestUserText || imageToolArgs.prompt,
+              latestUserText || imageToolArgs.prompt,
+              referenceImagesForTool.length > 0
+            );
+            generated = await generateImageWithGemini(
+              rawFallback,
+              "1:1",
+              referenceImagesForTool
+            );
+          }
+          const updatedUser = recordImageCreated({
+            visitorId,
+            name: userName,
+            email: userEmail,
+            count: 1 + latestUserImages.length,
+          });
+          const baseReply =
+            accumulatedReply.length === 0
+              ? imageToolArgs.reply_message?.trim() || DEFAULT_IMAGE_CAPTION[effectiveLang]
+              : accumulatedReply;
+          const replyWithFollowup = ensureImageFollowUpQuestion(
+            baseReply,
+            effectiveLang,
+            latestUserText
+          );
+          const chunkToSend =
+            accumulatedReply.length === 0
+              ? replyWithFollowup
+              : replyWithFollowup.slice(accumulatedReply.length);
+          accumulatedReply = replyWithFollowup;
+
+          createChatLogEntry({
+            text: latestUserText,
+            reply: `${accumulatedReply} [Generated Image]`.trim().slice(0, 2500),
+            mode,
+            hasImage: true,
+            visitorId,
+            userName,
+            userEmail,
+            incrementMessage: true,
+          });
+
+          res.write(
+            `data: ${JSON.stringify({
+              imageUrl: generated.imageUrl,
+              imagePrompt: finalPrompt,
+              chunk: chunkToSend,
+              monthlyImageCount: syncUserMonthlyBucket(updatedUser ?? chatRequester),
+            })}\n\n`
+          );
+        } catch (imgErr) {
+          const formatted = formatApiError(imgErr, effectiveLang, true);
+          if (!formatted.retryable) {
+            res.write(
+              `data: ${JSON.stringify({
+                error: formatted.message,
+                imageFailed: true,
+                retryable: false,
+                done: true,
+              })}\n\n`
+            );
+            res.end();
+            return;
+          }
+          res.write(
+            `data: ${JSON.stringify({
+              imagePendingRetry: true,
+              imageRetryPrompt: latestUserText || imageToolArgs.prompt,
+              imageRetryAspectRatio: "1:1",
+              done: true,
+            })}\n\n`
+          );
+          res.end();
+          return;
+        }
+      } else if (accumulatedReply.trim()) {
+        if (latestUserImages.length > 0) {
+          upsertAdminUser({
+            visitorId,
+            name: userName,
+            email: userEmail,
+            incrementImage: latestUserImages.length,
+          });
+        }
+        createChatLogEntry({
+          text: latestUserText,
+          reply: accumulatedReply.trim().slice(0, 2500),
+          mode,
+          hasImage: latestUserImages.length > 0,
+          visitorId,
+          userName,
+          userEmail,
+          incrementMessage: true,
+        });
+      } else {
+        res.write(
+          `data: ${JSON.stringify({
+            error: SERVER_MESSAGES[effectiveLang].rateLimitChat,
+            retryable: true,
+          })}\n\n`
+        );
+        res.end();
+        return;
+      }
+
+      res.write(
+        `data: ${JSON.stringify({
+          done: true,
+          monthlyImageCount: syncUserMonthlyBucket(chatRequester),
+        })}\n\n`
+      );
+      res.end();
+    } catch (err) {
+      console.error("Gemini Stream Error:", err);
+      const formatted = formatApiError(err, effectiveLang);
+      res.write(
+        `data: ${JSON.stringify({
+          error: formatted.message,
+          retryable: formatted.retryable,
+        })}\n\n`
+      );
+      res.end();
+    }
+  });
+
+  if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      plugins: [
+        {
+          name: "wameed-safe-vite-client-no-hmr",
+          enforce: "post",
+          transform(code, id) {
+            const cleanId = id.split("?")[0].replace(/\\/g, "/");
+            if (cleanId.endsWith("/vite/dist/client/client.mjs")) {
+              return code
+                .replace(
+                  "ws.send(JSON.stringify(data));",
+                  "if (ws && ws.readyState === 1) ws.send(JSON.stringify(data));"
+                )
+                .replace(
+                  "async connect(handlers) {",
+                  "async connect(handlers) { return;"
+                );
+            }
+          },
+        },
+      ],
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+        forwardConsole: false,
+        allowedHosts: true,
+        port: PORT,
+      },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, "dist");
+    app.use(
+      "/assets",
+      express.static(path.join(distPath, "assets"), {
+        maxAge: "1y",
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        maxAge: "1d",
+        setHeaders(res, filePath) {
+          if (filePath.endsWith(".html") || filePath.endsWith("sw.js")) {
+            res.setHeader("Cache-Control", "no-cache");
+          }
+        },
+      })
+    );
+    app.get("*", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache");
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  httpServer.listen(PORT, "0.0.0.0", () => {
+    const keys = getImageKeyCandidates();
+    console.log(
+      `Vexsa AI 🔮 server running on http://0.0.0.0:${PORT} (image keys: ${keys.map((k) => k.source).join(", ") || "none"})`
+    );
+  });
+}
+
+startServer();

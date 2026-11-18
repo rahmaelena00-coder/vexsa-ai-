@@ -1,0 +1,492 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+} from "lucide-react";
+import { BLOG_POSTS, BlogPost } from "../data/blogPosts";
+import { Theme } from "../hooks/useTheme";
+
+const POSTS_PER_PAGE = 6;
+const TOTAL_PAGES = Math.ceil(BLOG_POSTS.length / POSTS_PER_PAGE);
+
+interface LazyBlogCardProps {
+  post: BlogPost;
+  onSelect: (slug: string) => void;
+  eager?: boolean;
+}
+
+const LazyBlogCard: React.FC<LazyBlogCardProps> = React.memo(
+  ({ post, onSelect, eager = false }) => {
+    const cardRef = useRef<HTMLElement | null>(null);
+    const [isVisible, setIsVisible] = useState(
+      () => eager || typeof IntersectionObserver === "undefined"
+    );
+
+    useEffect(() => {
+      if (isVisible) return;
+      const el = cardRef.current;
+      if (!el) return;
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            setIsVisible(true);
+            observer.disconnect();
+          }
+        },
+        { rootMargin: "120px" }
+      );
+
+      observer.observe(el);
+      return () => observer.disconnect();
+    }, [isVisible]);
+
+    return (
+      <article
+        ref={cardRef}
+        className="w-card rounded-3xl border hover:border-[#000000] dark:hover:border-[#FFFFFF] p-6 flex flex-col justify-between gap-5 min-h-[220px]"
+      >
+        {isVisible ? (
+          <>
+            <div className="space-y-3">
+              {post.image && (
+                <div className="w-surface overflow-hidden rounded-2xl border border-[#E5E5E5] dark:border-[#2A2A2A]">
+                  <img
+                    src={post.image}
+                    alt={post.title}
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-40 object-cover block"
+                  />
+                </div>
+              )}
+
+              <div className="w-muted flex items-center gap-2 text-xs tabular-nums">
+                <span className="font-semibold text-[#000000] dark:text-[#FFFFFF]">
+                  Post {String(post.number).padStart(2, "0")}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{post.readTime}</span>
+              </div>
+
+              <h2 className="font-display text-xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF] text-balance leading-snug">
+                <button
+                  type="button"
+                  onClick={() => onSelect(post.slug)}
+                  className="text-left hover:underline cursor-pointer"
+                >
+                  {post.title}
+                </button>
+              </h2>
+
+              <p className="w-muted text-sm leading-relaxed line-clamp-3">
+                {post.content}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onSelect(post.slug)}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#000000] dark:text-[#FFFFFF] hover:underline cursor-pointer w-fit py-1"
+            >
+              <span>Read full post</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
+          </>
+        ) : (
+          <div className="space-y-3" aria-hidden="true">
+            <div className="w-surface h-4 w-24 rounded" />
+            <div className="w-surface h-6 w-3/4 rounded" />
+            <div className="w-surface h-14 w-full rounded" />
+          </div>
+        )}
+      </article>
+    );
+  }
+);
+
+interface BlogViewProps {
+  theme?: Theme;
+  onToggleTheme?: () => void;
+  selectedSlug: string | null;
+  onSelectPost: (slug: string | null) => void;
+  onBackHome: () => void;
+}
+
+export const BlogView: React.FC<BlogViewProps> = ({
+  selectedSlug,
+  onSelectPost,
+  onBackHome,
+}) => {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const selectedPost: BlogPost | null = useMemo(
+    () =>
+      selectedSlug
+        ? BLOG_POSTS.find((p) => p.slug === selectedSlug) ?? null
+        : null,
+    [selectedSlug]
+  );
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "auto" });
+    setMobileMenuOpen(false);
+  }, [selectedSlug, currentPage]);
+
+  const currentIdx = selectedPost
+    ? BLOG_POSTS.findIndex((p) => p.slug === selectedPost.slug)
+    : -1;
+  const prevPost = currentIdx > 0 ? BLOG_POSTS[currentIdx - 1] : null;
+  const nextPost =
+    currentIdx >= 0 && currentIdx < BLOG_POSTS.length - 1
+      ? BLOG_POSTS[currentIdx + 1]
+      : null;
+
+  const startIndex = (currentPage - 1) * POSTS_PER_PAGE;
+  const paginatedPosts = useMemo(
+    () => BLOG_POSTS.slice(startIndex, startIndex + POSTS_PER_PAGE),
+    [startIndex]
+  );
+  const endIndex = Math.min(startIndex + POSTS_PER_PAGE, BLOG_POSTS.length);
+
+  return (
+    <div
+      dir="ltr"
+      className="w-surface min-h-[100dvh] w-full flex flex-col pt-safe pb-safe"
+    >
+      {/* Top Minimal Brand Bar */}
+      <header className="w-header w-full border-b">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="flex items-center gap-2 text-left cursor-pointer group whitespace-nowrap shrink-0"
+            >
+              <span className="w-card w-9 h-9 rounded-full border flex items-center justify-center">
+                <span aria-hidden="true" className="text-base leading-none select-none">🔮</span>
+              </span>
+              <span className="font-display text-xl font-extrabold tracking-wide text-[#000000] dark:text-[#FFFFFF]">
+                Vexsa AI
+              </span>
+            </button>
+
+            {selectedPost && (
+              <button
+                type="button"
+                onClick={() => onSelectPost(null)}
+                className="w-btn-secondary inline-flex items-center gap-1.5 rounded-full text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap min-h-[38px] px-3"
+              >
+                <ArrowLeft className="w-4 h-4 shrink-0" />
+                <span>Blog Menu</span>
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="w-btn-secondary rounded-full text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 min-h-[40px] px-4"
+          >
+            Back to Home
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 w-full">
+        {selectedPost ? (
+          /* Individual Blog Post Page */
+          <div className="mx-auto max-w-6xl px-5 sm:px-8 py-10 sm:py-14">
+            {/* Mobile Collapsible Blog Menu */}
+            <div className="lg:hidden mb-6">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                className="w-card w-full flex items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-sm font-semibold cursor-pointer min-h-[48px]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-[#000000] dark:text-[#FFFFFF] shrink-0" />
+                  <span>Blog Menu ({BLOG_POSTS.length} Posts)</span>
+                </span>
+                {mobileMenuOpen ? (
+                  <ChevronUp className="w-4 h-4 text-[#000000] dark:text-[#FFFFFF] shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-[#000000] dark:text-[#FFFFFF] shrink-0" />
+                )}
+              </button>
+
+              {mobileMenuOpen && (
+                <nav
+                  aria-label="Blog menu"
+                  className="w-card mt-2 rounded-2xl border p-2 space-y-1 max-h-80 overflow-y-auto"
+                >
+                  {BLOG_POSTS.map((post) => {
+                    const isActive = post.slug === selectedPost.slug;
+                    return (
+                      <button
+                        key={post.slug}
+                        type="button"
+                        onClick={() => onSelectPost(post.slug)}
+                        className={`w-full text-left flex items-start gap-2.5 rounded-xl px-3 py-2 text-xs cursor-pointer ${
+                          isActive
+                            ? "w-btn-primary font-semibold"
+                            : "w-surface text-[#000000] dark:text-[#FFFFFF]"
+                        }`}
+                      >
+                        <span className="tabular-nums opacity-75 shrink-0">
+                          {String(post.number).padStart(2, "0")}.
+                        </span>
+                        <span className="leading-snug">{post.title}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+              {/* Article Content */}
+              <article className="lg:col-span-8">
+                <header className="space-y-4">
+                  <div className="w-muted flex items-center gap-2 text-xs sm:text-sm font-medium tabular-nums">
+                    <span className="text-[#000000] dark:text-[#FFFFFF] font-semibold">
+                      Post {String(selectedPost.number).padStart(2, "0")} of{" "}
+                      {BLOG_POSTS.length}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{selectedPost.readTime}</span>
+                  </div>
+
+                  <h1 className="font-display text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-[#000000] dark:text-[#FFFFFF] text-balance leading-[1.15]">
+                    {selectedPost.title}
+                  </h1>
+                </header>
+
+                {selectedPost.image && (
+                  <div className="w-card mt-6 overflow-hidden rounded-2xl border">
+                    <img
+                      src={selectedPost.image}
+                      alt={selectedPost.title}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-full max-h-80 object-cover block"
+                    />
+                  </div>
+                )}
+
+                <hr className="w-divider my-8" />
+
+                <div className="max-w-[65ch] text-base sm:text-lg text-[#000000] dark:text-[#FFFFFF] leading-[1.9] whitespace-pre-line">
+                  {selectedPost.content}
+                </div>
+
+                <hr className="w-divider my-10" />
+
+                {/* Previous / Next Post Navigation */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {prevPost ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectPost(prevPost.slug)}
+                      className="w-card rounded-2xl border hover:border-[#000000] dark:hover:border-[#FFFFFF] p-4 text-left cursor-pointer space-y-1.5"
+                    >
+                      <div className="w-muted inline-flex items-center gap-1.5 text-xs font-medium">
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Previous Post</span>
+                      </div>
+                      <div className="text-sm font-bold text-[#000000] dark:text-[#FFFFFF] line-clamp-2">
+                        {prevPost.title}
+                      </div>
+                    </button>
+                  ) : (
+                    <div />
+                  )}
+
+                  {nextPost && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectPost(nextPost.slug)}
+                      className="w-card rounded-2xl border hover:border-[#000000] dark:hover:border-[#FFFFFF] p-4 text-left sm:text-right cursor-pointer space-y-1.5"
+                    >
+                      <div className="w-muted inline-flex items-center gap-1.5 text-xs font-medium sm:justify-end w-full">
+                        <span>Next Post</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="text-sm font-bold text-[#000000] dark:text-[#FFFFFF] line-clamp-2">
+                        {nextPost.title}
+                      </div>
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-8 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={onBackHome}
+                    className="w-btn-primary inline-flex items-center justify-center gap-2.5 rounded-2xl font-bold text-base px-7 py-3.5 min-h-[52px] cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Chat with Vexsa AI Now</span>
+                    <ArrowRight className="w-5 h-5 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectPost(null)}
+                    className="w-btn-secondary inline-flex items-center justify-center gap-2 rounded-2xl font-semibold text-sm sm:text-base px-6 py-3.5 min-h-[52px] cursor-pointer whitespace-nowrap"
+                  >
+                    <span>All {BLOG_POSTS.length} Posts</span>
+                  </button>
+                </div>
+              </article>
+
+              {/* Desktop Blog Menu */}
+              <aside className="hidden lg:block lg:col-span-4">
+                <nav
+                  aria-label="Blog menu"
+                  className="w-card rounded-3xl border p-5 space-y-3"
+                >
+                  <div className="w-divider flex items-center justify-between border-b pb-3">
+                    <h2 className="font-display text-base font-bold text-[#000000] dark:text-[#FFFFFF]">
+                      Blog Menu
+                    </h2>
+                    <span className="w-muted text-xs tabular-nums">
+                      {BLOG_POSTS.length} Posts
+                    </span>
+                  </div>
+
+                  <div className="space-y-1 max-h-[62vh] overflow-y-auto pr-1">
+                    {BLOG_POSTS.map((post) => {
+                      const isActive = post.slug === selectedPost.slug;
+                      return (
+                        <button
+                          key={post.slug}
+                          type="button"
+                          onClick={() => onSelectPost(post.slug)}
+                          className={`w-full text-left flex items-start gap-2.5 rounded-xl px-3 py-2 text-xs cursor-pointer ${
+                            isActive
+                              ? "w-btn-primary font-semibold"
+                              : "w-surface text-[#000000] dark:text-[#FFFFFF]"
+                          }`}
+                        >
+                          <span className="tabular-nums opacity-75 shrink-0">
+                            {String(post.number).padStart(2, "0")}.
+                          </span>
+                          <span className="leading-snug">{post.title}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </nav>
+              </aside>
+            </div>
+          </div>
+        ) : (
+          /* Blog Index / Paginated Directory (6 posts per page) */
+          <div className="mx-auto max-w-6xl px-5 sm:px-8 py-12 sm:py-16">
+            <header className="space-y-3 mb-10 sm:mb-12">
+              <p className="w-muted text-sm font-semibold">
+                Welcome to Vexsa AI
+              </p>
+              <h1 className="font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-[#000000] dark:text-[#FFFFFF] text-balance leading-[1.1]">
+                Vexsa AI Blog
+              </h1>
+              <p className="w-muted text-base sm:text-lg max-w-2xl leading-relaxed">
+                Ask Vexsa AI anything. Explore all {BLOG_POSTS.length}{" "}
+                articles about AI companions, mental wellness, study tips, and
+                staying safe online.
+              </p>
+            </header>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {paginatedPosts.map((post, idx) => (
+                <LazyBlogCard
+                  key={post.slug}
+                  post={post}
+                  onSelect={(slug) => onSelectPost(slug)}
+                  eager={idx < 3}
+                />
+              ))}
+            </div>
+
+            {/* Pagination Controls */}
+            {TOTAL_PAGES > 1 && (
+              <nav
+                aria-label="Blog pagination"
+                className="w-divider mt-10 flex flex-col sm:flex-row items-center justify-between gap-4 border-t pt-6"
+              >
+                <p className="w-muted text-xs sm:text-sm tabular-nums">
+                  Showing {startIndex + 1}–{endIndex} of {BLOG_POSTS.length} posts
+                </p>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage === 1}
+                    aria-label="Previous page"
+                    className="w-btn-secondary inline-flex items-center gap-1 rounded-xl disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-semibold px-3.5 py-2 min-h-[42px] cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4 shrink-0" />
+                    <span>Prev</span>
+                  </button>
+
+                  {Array.from({ length: TOTAL_PAGES }, (_, i) => i + 1).map(
+                    (pageNum) => {
+                      const isCurrent = pageNum === currentPage;
+                      return (
+                        <button
+                          key={pageNum}
+                          type="button"
+                          onClick={() => setCurrentPage(pageNum)}
+                          aria-label={`Page ${pageNum}`}
+                          aria-current={isCurrent ? "page" : undefined}
+                          className={`min-w-[42px] min-h-[42px] rounded-xl text-xs sm:text-sm font-bold tabular-nums cursor-pointer ${
+                            isCurrent ? "w-btn-primary" : "w-btn-secondary"
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      );
+                    }
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(TOTAL_PAGES, p + 1))
+                    }
+                    disabled={currentPage === TOTAL_PAGES}
+                    aria-label="Next page"
+                    className="w-btn-secondary inline-flex items-center gap-1 rounded-xl disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-semibold px-3.5 py-2 min-h-[42px] cursor-pointer"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-4 h-4 shrink-0" />
+                  </button>
+                </div>
+              </nav>
+            )}
+
+            <div className="mt-10 pt-2 flex justify-center sm:justify-start">
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="w-btn-primary inline-flex items-center justify-center gap-2.5 rounded-2xl font-bold text-base px-7 py-3.5 min-h-[52px] cursor-pointer whitespace-nowrap"
+              >
+                <span>Chat with Vexsa AI Now</span>
+                <ArrowRight className="w-5 h-5 shrink-0" />
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};

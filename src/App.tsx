@@ -1,0 +1,2788 @@
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  Copy,
+  Globe,
+  Images,
+  Loader2,
+  LogOut,
+  Menu,
+  RotateCcw,
+  SquarePen,
+  X,
+} from "lucide-react";
+import {
+  ChatMode,
+  Conversation,
+  Language,
+  Message,
+  MessageImage,
+  SocialPayload,
+  UserProfile,
+} from "./types";
+import {
+  detectInitialLanguage,
+  detectPhoneLanguage,
+  LANGUAGE_MANUAL_KEY,
+  LANGUAGE_STORAGE_KEY,
+  UI_TRANSLATIONS,
+  UiStrings,
+} from "./i18n";
+import { MarkdownRenderer } from "./components/MarkdownRenderer";
+import { SocialCaptionsView } from "./components/SocialCaptionsView";
+import { GeneratedImageCard } from "./components/GeneratedImageCard";
+import { Sidebar } from "./components/Sidebar";
+import { OfflineIndicator } from "./components/OfflineIndicator";
+import { LoginView } from "./components/LoginView";
+import { SplashCoverView } from "./components/SplashCoverView";
+import { ChatComposer } from "./components/ChatComposer";
+import { PWAInstallButton } from "./components/PWAInstallButton";
+import { useTheme } from "./hooks/useTheme";
+
+const AboutUsView = lazy(() =>
+  import("./components/AboutUsView").then((m) => ({ default: m.AboutUsView }))
+);
+const PrivacyPolicyView = lazy(() =>
+  import("./components/PrivacyPolicyView").then((m) => ({
+    default: m.PrivacyPolicyView,
+  }))
+);
+const ContactUsView = lazy(() =>
+  import("./components/ContactUsView").then((m) => ({
+    default: m.ContactUsView,
+  }))
+);
+const BlogView = lazy(() =>
+  import("./components/BlogView").then((m) => ({ default: m.BlogView }))
+);
+const TermsView = lazy(() =>
+  import("./components/TermsView").then((m) => ({ default: m.TermsView }))
+);
+const TermsOfUseView = lazy(() =>
+  import("./components/TermsOfUseView").then((m) => ({
+    default: m.TermsOfUseView,
+  }))
+);
+const AdminView = lazy(() =>
+  import("./components/AdminView").then((m) => ({ default: m.AdminView }))
+);
+
+const STORAGE_KEY = "wameed_conversations_v1";
+const USER_STORAGE_KEY = "wameed_user_v1";
+const AUTH_TOKEN_STORAGE_KEY = "wameed_auth_token_v1";
+const IMAGE_COUNT_STORAGE_KEY = "wameed_image_count";
+const IMAGE_MONTH_STORAGE_KEY = "wameed_image_month";
+const VISITOR_ID_STORAGE_KEY = "wameed_visitor_id";
+const MAX_MONTHLY_IMAGES = 50;
+const MAX_ATTACHED_IMAGES = MAX_MONTHLY_IMAGES;
+const MAX_IMAGE_DIMENSION = 800;
+const MAX_RAW_DATAURL_LENGTH = 150_000;
+
+let inMemoryImageCount = 0;
+let inMemoryImageMonth = "";
+
+function getCurrentMonthKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+const MAX_CHAT_RETRIES = 3;
+const CHAT_RETRY_DELAY_MS = 3000;
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+const LANGUAGE_OPTIONS: { code: Language; label: string; nativeName: string }[] = [
+  { code: "ar", label: "عربي", nativeName: "العربية" },
+  { code: "en", label: "EN", nativeName: "English" },
+  { code: "fr", label: "FR", nativeName: "Français" },
+];
+
+function createId(): string {
+  return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function loadConversations(): Conversation[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadAuthToken(): string | null {
+  try {
+    const token = localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+    return token && token.trim() ? token.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveAuthToken(token: string): void {
+  try {
+    localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearAuthToken(): void {
+  try {
+    localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = loadAuthToken();
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(extra ?? {}),
+  };
+}
+
+function loadUserProfile(): UserProfile | null {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    if (
+      typeof parsed?.id === "string" &&
+      parsed.id.trim() &&
+      typeof parsed?.name === "string" &&
+      parsed.name.trim() &&
+      typeof parsed?.email === "string" &&
+      parsed.email.includes("@")
+    ) {
+      return {
+        id: parsed.id.trim(),
+        name: parsed.name.trim(),
+        email: parsed.email.trim().toLowerCase(),
+        provider: parsed.provider === "google" ? "google" : "email",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function getOrCreateVisitorId(): string {
+  try {
+    const existing = localStorage.getItem(VISITOR_ID_STORAGE_KEY);
+    if (existing && existing.trim()) return existing.trim();
+    const created = `v_${createId()}`;
+    localStorage.setItem(VISITOR_ID_STORAGE_KEY, created);
+    return created;
+  } catch {
+    return `v_${createId()}`;
+  }
+}
+
+function loadImageCount(): number {
+  const currentMonth = getCurrentMonthKey();
+  try {
+    const savedMonth = localStorage.getItem(IMAGE_MONTH_STORAGE_KEY);
+    if (savedMonth && savedMonth !== currentMonth) {
+      inMemoryImageCount = 0;
+      inMemoryImageMonth = currentMonth;
+      localStorage.setItem(IMAGE_MONTH_STORAGE_KEY, currentMonth);
+      localStorage.setItem(IMAGE_COUNT_STORAGE_KEY, "0");
+      return 0;
+    }
+    if (!savedMonth) {
+      localStorage.setItem(IMAGE_MONTH_STORAGE_KEY, currentMonth);
+    }
+    inMemoryImageMonth = currentMonth;
+    const raw = localStorage.getItem(IMAGE_COUNT_STORAGE_KEY);
+    if (!raw) {
+      return inMemoryImageMonth === currentMonth ? inMemoryImageCount : 0;
+    }
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      inMemoryImageCount = parsed;
+      return parsed;
+    }
+    return inMemoryImageMonth === currentMonth ? inMemoryImageCount : 0;
+  } catch {
+    if (inMemoryImageMonth && inMemoryImageMonth !== currentMonth) {
+      inMemoryImageCount = 0;
+      inMemoryImageMonth = currentMonth;
+    }
+    return inMemoryImageCount;
+  }
+}
+
+function saveImageCount(count: number): void {
+  const currentMonth = getCurrentMonthKey();
+  const normalized = Math.max(0, Math.min(MAX_MONTHLY_IMAGES, Math.floor(count)));
+  inMemoryImageCount = normalized;
+  inMemoryImageMonth = currentMonth;
+  try {
+    localStorage.setItem(IMAGE_MONTH_STORAGE_KEY, currentMonth);
+    localStorage.setItem(IMAGE_COUNT_STORAGE_KEY, String(normalized));
+  } catch {
+    // Ignore Safari private browsing quota errors
+  }
+}
+
+function readFileAsDataUrl(file: File, errorMsg: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error(errorMsg));
+      }
+    };
+    reader.onerror = () => reject(new Error(errorMsg));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function processImageFile(
+  file: File,
+  strings: Pick<UiStrings, "invalidImageError" | "openImageError">
+): Promise<MessageImage> {
+  const hasImageMime = file.type.startsWith("image/");
+  const hasImageExt = /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(file.name);
+  if (!hasImageMime && !hasImageExt) {
+    throw new Error(strings.invalidImageError);
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file, strings.openImageError);
+
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const { naturalWidth, naturalHeight } = img;
+      const needsResize =
+        naturalWidth > MAX_IMAGE_DIMENSION ||
+        naturalHeight > MAX_IMAGE_DIMENSION ||
+        rawDataUrl.length > MAX_RAW_DATAURL_LENGTH;
+
+      if (!needsResize) {
+        resolve({
+          dataUrl: rawDataUrl,
+          mimeType: file.type || "image/png",
+        });
+        return;
+      }
+
+      const scale = Math.min(
+        1,
+        MAX_IMAGE_DIMENSION / Math.max(naturalWidth, naturalHeight)
+      );
+      const targetW = Math.max(1, Math.round(naturalWidth * scale));
+      const targetH = Math.max(1, Math.round(naturalHeight * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve({
+          dataUrl: rawDataUrl,
+          mimeType: file.type || "image/jpeg",
+        });
+        return;
+      }
+
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+      const webpUrl = canvas.toDataURL("image/webp", 0.78);
+      if (webpUrl.startsWith("data:image/webp") && webpUrl.length <= MAX_RAW_DATAURL_LENGTH) {
+        resolve({
+          dataUrl: webpUrl,
+          mimeType: "image/webp",
+        });
+        return;
+      }
+
+      const jpegUrl = canvas.toDataURL("image/jpeg", 0.8);
+      resolve({
+        dataUrl: jpegUrl,
+        mimeType: "image/jpeg",
+      });
+    };
+    img.onerror = () => reject(new Error(strings.openImageError));
+    img.src = rawDataUrl;
+  });
+}
+
+export default function App() {
+  const { theme, toggleTheme } = useTheme();
+  const [visitorId] = useState<string>(() => getOrCreateVisitorId());
+  const [user, setUser] = useState<UserProfile | null>(() => loadUserProfile());
+  const [showSplashCover, setShowSplashCover] = useState<boolean>(() => !loadUserProfile());
+  const [usedImages, setUsedImages] = useState<number>(() => loadImageCount());
+  const [language, setLanguage] = useState<Language>(() => detectInitialLanguage());
+  const [conversations, setConversations] = useState<Conversation[]>(() => loadConversations());
+  const [activeMode, setActiveMode] = useState<ChatMode>("chat");
+  const [activeIdsByMode, setActiveIdsByMode] = useState<Record<ChatMode, string | null>>({
+    chat: null,
+    study: null,
+    social: null,
+  });
+  const [composerInput, setComposerInput] = useState("");
+  const [attachedImages, setAttachedImages] = useState<MessageImage[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
+  const [messageGalleryImages, setMessageGalleryImages] = useState<MessageImage[] | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const [activePage, setActivePage] = useState<
+    "home" | "about" | "privacy" | "contact" | "terms" | "terms-of-use" | "blog" | "admin"
+  >(() => {
+    if (typeof window === "undefined") return "home";
+    const path = window.location.pathname.replace(/\/+$/, "") || "/";
+    if (path === "/admin") return "admin";
+    if (path === "/about") return "about";
+    if (path === "/privacy" || path === "/privacy-policy") return "privacy";
+    if (path === "/contact" || path === "/contact-us") return "contact";
+    if (path === "/terms-of-use") return "terms-of-use";
+    if (path === "/terms" || path === "/terms-and-conditions") return "terms";
+    if (path === "/blog" || path.startsWith("/blog/")) return "blog";
+    return "home";
+  });
+  const [blogSlug, setBlogSlug] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const path = window.location.pathname;
+    if (path.startsWith("/blog/")) {
+      return decodeURIComponent(path.slice("/blog/".length)) || null;
+    }
+    return null;
+  });
+
+  const scrollContainerRef = useRef<HTMLElement | null>(null);
+  const prevMsgCountRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const visitLoggedRef = useRef(false);
+  const countedImageMsgIdsRef = useRef<Set<string>>(new Set());
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+
+  const handleToggleSidebar = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setLangMenuOpen(false);
+    setSidebarOpen((prev) => !prev);
+  }, []);
+
+  const handleCloseSidebar = useCallback(() => {
+    setSidebarOpen(false);
+  }, []);
+
+  const t = UI_TRANSLATIONS[language];
+  const isRtl = language === "ar";
+  const currentLanguageOption =
+    LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0];
+  const isMonthlyImageLimitReached = usedImages >= MAX_MONTHLY_IMAGES;
+
+  const clearAuthLocalState = useCallback(() => {
+    clearAuthToken();
+    try {
+      localStorage.removeItem(USER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setUser(null);
+  }, []);
+
+  // Revalidate session with server on mount so unauthenticated users cannot bypass login
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/auth/me", {
+      method: "GET",
+      headers: buildAuthHeaders(),
+      credentials: "include",
+    })
+      .then(async (res) => {
+        if (!active) return;
+        if (res.status === 401) {
+          clearAuthLocalState();
+          return;
+        }
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => ({}))) as { user?: UserProfile };
+        if (!active) return;
+        if (data.user && data.user.email) {
+          try {
+            localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+          } catch {
+            // Ignore storage errors
+          }
+          setUser(data.user);
+        } else {
+          clearAuthLocalState();
+        }
+      })
+      .catch(() => {
+        // Keep offline cached session only if token already present
+      });
+    return () => {
+      active = false;
+    };
+  }, [clearAuthLocalState]);
+
+  // Record authenticated visit & sync activation + monthly image quota
+  useEffect(() => {
+    if (!user) return;
+
+    if (!visitLoggedRef.current) {
+      visitLoggedRef.current = true;
+      void fetch("/api/analytics/visit", {
+        method: "POST",
+        headers: buildAuthHeaders(),
+        credentials: "include",
+        body: JSON.stringify({
+          visitorId,
+          name: user.name,
+          email: user.email,
+        }),
+      }).catch(() => {});
+    }
+
+    void fetch("/api/activation/status", {
+      method: "POST",
+      headers: buildAuthHeaders(),
+      credentials: "include",
+      body: JSON.stringify({
+        visitorId,
+        name: user.name,
+        email: user.email,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            unlocked?: boolean;
+            monthlyImageCount?: number;
+            imageMonthKey?: string;
+          } | null
+        ) => {
+          if (!data) return;
+          const currentMonth = getCurrentMonthKey();
+          if (
+            typeof data.monthlyImageCount === "number" &&
+            (!data.imageMonthKey || data.imageMonthKey === currentMonth)
+          ) {
+            const localCount = loadImageCount();
+            const mergedCount = Math.min(
+              MAX_MONTHLY_IMAGES,
+              Math.max(localCount, Math.max(0, Math.floor(data.monthlyImageCount)))
+            );
+            saveImageCount(mergedCount);
+            setUsedImages(mergedCount);
+          }
+        }
+      )
+      .catch(() => {});
+  }, [visitorId, user]);
+
+  const handleManualLanguageChange = useCallback((nextLang: Language) => {
+    try {
+      sessionStorage.setItem(LANGUAGE_MANUAL_KEY, nextLang);
+      localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+      localStorage.removeItem(LANGUAGE_MANUAL_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setLanguage(nextLang);
+  }, []);
+
+  // Follow phone language dynamically when not manually overridden in this session
+  useEffect(() => {
+    const syncPhoneLang = () => {
+      try {
+        if (sessionStorage.getItem(LANGUAGE_MANUAL_KEY)) return;
+      } catch {
+        // Ignore storage errors
+      }
+      setLanguage(detectPhoneLanguage());
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        syncPhoneLang();
+      }
+    };
+    window.addEventListener("languagechange", syncPhoneLang);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("languagechange", syncPhoneLang);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
+
+  // Sync HTML lang, dir, and document title cleanly before paint
+  useLayoutEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+    const localizedStrings = UI_TRANSLATIONS[language];
+    document.title = `${localizedStrings.welcomeTitle} — ${localizedStrings.brandTagline}`;
+  }, [language]);
+
+  // Debounced conversation persistence safe for iOS Safari 5MB quota
+  useEffect(() => {
+    if (isLoading) return;
+
+    const timer = window.setTimeout(() => {
+      const stripOversizedImages = (items: Conversation[], keepLatestImage: boolean) =>
+        items.slice(0, 20).map((conv, convIdx) => ({
+          ...conv,
+          messages: conv.messages.map((m, msgIdx) => {
+            const isNewestImage =
+              keepLatestImage && convIdx === 0 && msgIdx >= conv.messages.length - 2;
+            const imgsLen = (m.images ?? []).reduce(
+              (sum, img) => sum + (img?.dataUrl?.length ?? 0),
+              0
+            );
+            const imgLen =
+              (m.image?.dataUrl?.length ?? 0) + imgsLen + (m.imageUrl?.length ?? 0);
+            if (!isNewestImage && imgLen > 80_000) {
+              return { ...m, image: undefined, images: undefined, imageUrl: undefined };
+            }
+            return m;
+          }),
+        }));
+
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(stripOversizedImages(conversations, true))
+        );
+      } catch {
+        try {
+          const textOnly = conversations.slice(0, 20).map((conv) => ({
+            ...conv,
+            messages: conv.messages.map((m) => ({
+              ...m,
+              image: undefined,
+              images: undefined,
+              imageUrl: undefined,
+            })),
+          }));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(textOnly));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [conversations, isLoading]);
+
+  const activeConversationId = activeIdsByMode[activeMode];
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeConversationId) ?? null,
+    [conversations, activeConversationId]
+  );
+
+  const messages = activeConversation?.messages ?? [];
+  const modeMeta = t.modes[activeMode];
+
+  // Scroll to bottom only when a new message is added or user is already near bottom
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const addedMessage = messages.length > prevMsgCountRef.current;
+    prevMsgCountRef.current = messages.length;
+    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+    if (addedMessage || isNearBottom) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [
+    messages.length,
+    messages[messages.length - 1]?.text,
+    messages[messages.length - 1]?.imageUrl,
+  ]);
+
+  // Close lightbox on Escape
+  useEffect(() => {
+    if (!lightboxImageUrl) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxImageUrl(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxImageUrl]);
+
+  // Close language dropdown on outside click or Escape
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLangMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("touchstart", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("touchstart", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [langMenuOpen]);
+
+  // Close logout confirm modal on Escape
+  useEffect(() => {
+    if (!logoutConfirmOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLogoutConfirmOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [logoutConfirmOpen]);
+
+  // Track header height so drawer opens cleanly below the header
+  useEffect(() => {
+    const headerEl = headerRef.current;
+    if (!headerEl || typeof window === "undefined") return;
+
+    const updateHeight = () => {
+      const rect = headerEl.getBoundingClientRect();
+      setHeaderHeight(Math.round(rect.height));
+    };
+
+    updateHeight();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(updateHeight);
+      observer.observe(headerEl);
+    }
+    window.addEventListener("resize", updateHeight);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", updateHeight);
+    };
+  }, [user, activePage, language]);
+
+  // Close the hamburger menu automatically whenever user clicks/taps outside it
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (
+        target.closest('[data-wameed-sidebar="true"]') ||
+        target.closest('[data-wameed-menu-toggle="true"]')
+      ) {
+        return;
+      }
+      setSidebarOpen(false);
+    };
+    document.addEventListener("pointerdown", handleOutsidePointerDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
+    };
+  }, [sidebarOpen]);
+
+  // Pause & hide any floating video/audio players behind the menu when it opens
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const rootEl = document.documentElement;
+    if (!sidebarOpen) {
+      rootEl.removeAttribute("data-menu-open");
+      return;
+    }
+
+    rootEl.setAttribute("data-menu-open", "true");
+    const prevBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const modifiedEls: Array<{
+      el: HTMLElement;
+      visibility: string;
+      opacity: string;
+      pointerEvents: string;
+    }> = [];
+
+    try {
+      if (document.pictureInPictureElement && document.exitPictureInPicture) {
+        void document.exitPictureInPicture().catch(() => {});
+      }
+
+      const mediaEls = Array.from(
+        document.querySelectorAll<HTMLMediaElement>("video, audio")
+      );
+      for (const media of mediaEls) {
+        if (media.closest("[data-wameed-sidebar]")) continue;
+        try {
+          if (!media.paused) {
+            media.pause();
+          }
+        } catch {
+          // Ignore pause error
+        }
+        modifiedEls.push({
+          el: media,
+          visibility: media.style.visibility,
+          opacity: media.style.opacity,
+          pointerEvents: media.style.pointerEvents,
+        });
+        media.style.visibility = "hidden";
+        media.style.opacity = "0";
+        media.style.pointerEvents = "none";
+
+        let parent = media.parentElement;
+        while (parent && parent !== document.body && parent.id !== "root") {
+          const computed = window.getComputedStyle(parent);
+          if (
+            (computed.position === "fixed" || computed.position === "sticky") &&
+            !parent.closest("[data-wameed-sidebar]") &&
+            !parent.closest("header")
+          ) {
+            modifiedEls.push({
+              el: parent,
+              visibility: parent.style.visibility,
+              opacity: parent.style.opacity,
+              pointerEvents: parent.style.pointerEvents,
+            });
+            parent.style.visibility = "hidden";
+            parent.style.opacity = "0";
+            parent.style.pointerEvents = "none";
+          }
+          parent = parent.parentElement;
+        }
+      }
+
+      const overlayCandidates = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'iframe, [class*="video" i], [id*="video" i], [class*="player" i], [id*="player" i], [class*="pip" i]'
+        )
+      );
+      for (const node of overlayCandidates) {
+        if (
+          node.closest("[data-wameed-sidebar]") ||
+          node.closest("header") ||
+          node.id === "root"
+        ) {
+          continue;
+        }
+        if (node.tagName === "IFRAME") {
+          const iframe = node as HTMLIFrameElement;
+          try {
+            iframe.contentWindow?.postMessage(
+              JSON.stringify({ event: "command", func: "pauseVideo", args: [] }),
+              "*"
+            );
+            iframe.contentWindow?.postMessage(
+              JSON.stringify({ method: "pause" }),
+              "*"
+            );
+          } catch {
+            // Ignore cross-origin frame messaging
+          }
+        }
+        const computed = window.getComputedStyle(node);
+        if (
+          node.tagName === "IFRAME" ||
+          computed.position === "fixed" ||
+          computed.position === "sticky"
+        ) {
+          modifiedEls.push({
+            el: node,
+            visibility: node.style.visibility,
+            opacity: node.style.opacity,
+            pointerEvents: node.style.pointerEvents,
+          });
+          node.style.visibility = "hidden";
+          node.style.opacity = "0";
+          node.style.pointerEvents = "none";
+        }
+      }
+    } catch {
+      // Ignore DOM inspection errors
+    }
+
+    return () => {
+      rootEl.removeAttribute("data-menu-open");
+      document.body.style.overflow = prevBodyOverflow;
+      for (const entry of modifiedEls) {
+        entry.el.style.visibility = entry.visibility;
+        entry.el.style.opacity = entry.opacity;
+        entry.el.style.pointerEvents = entry.pointerEvents;
+      }
+    };
+  }, [sidebarOpen]);
+
+  // Sync browser back/forward navigation for subpages and /admin route
+  useEffect(() => {
+    const handlePopState = () => {
+      const path = window.location.pathname.replace(/\/+$/, "") || "/";
+      if (path === "/admin") {
+        setActivePage("admin");
+        setBlogSlug(null);
+      } else if (path === "/about") {
+        setActivePage("about");
+        setBlogSlug(null);
+      } else if (path === "/privacy" || path === "/privacy-policy") {
+        setActivePage("privacy");
+        setBlogSlug(null);
+      } else if (path === "/contact" || path === "/contact-us") {
+        setActivePage("contact");
+        setBlogSlug(null);
+      } else if (path === "/terms-of-use") {
+        setActivePage("terms-of-use");
+        setBlogSlug(null);
+      } else if (path === "/terms" || path === "/terms-and-conditions") {
+        setActivePage("terms");
+        setBlogSlug(null);
+      } else if (path === "/blog" || path.startsWith("/blog/")) {
+        setActivePage("blog");
+        setBlogSlug(
+          path.startsWith("/blog/")
+            ? decodeURIComponent(path.slice("/blog/".length)) || null
+            : null
+        );
+      } else {
+        setActivePage("home");
+        setBlogSlug(null);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  const openAboutPage = useCallback(() => {
+    setBlogSlug(null);
+    setActivePage("about");
+    if (window.location.pathname !== "/about") {
+      window.history.pushState(null, "", "/about");
+    }
+  }, []);
+
+  const openPrivacyPage = useCallback(() => {
+    setBlogSlug(null);
+    setActivePage("privacy");
+    if (window.location.pathname !== "/privacy-policy") {
+      window.history.pushState(null, "", "/privacy-policy");
+    }
+  }, []);
+
+  const openTermsOfUsePage = useCallback(() => {
+    setBlogSlug(null);
+    setActivePage("terms-of-use");
+    if (window.location.pathname !== "/terms-of-use") {
+      window.history.pushState(null, "", "/terms-of-use");
+    }
+  }, []);
+
+  const openContactPage = useCallback(() => {
+    setBlogSlug(null);
+    setActivePage("contact");
+    if (window.location.pathname !== "/contact-us") {
+      window.history.pushState(null, "", "/contact-us");
+    }
+  }, []);
+
+  const openBlogPage = useCallback((slug: string | null = null) => {
+    setActivePage("blog");
+    setBlogSlug(slug);
+    const targetPath = slug ? `/blog/${encodeURIComponent(slug)}` : "/blog";
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, "", targetPath);
+    }
+  }, []);
+
+  const goHomePage = useCallback(() => {
+    setBlogSlug(null);
+    setActivePage("home");
+    if (window.location.pathname !== "/") {
+      window.history.pushState(null, "", "/");
+    }
+  }, []);
+
+  const handleAuthSuccess = useCallback(
+    (profile: UserProfile, token: string) => {
+      saveAuthToken(token);
+      try {
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(profile));
+      } catch {
+        // Ignore storage errors
+      }
+      setUser(profile);
+      setUsedImages(loadImageCount());
+      visitLoggedRef.current = true;
+      void fetch("/api/analytics/visit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          visitorId,
+          name: profile.name,
+          email: profile.email,
+        }),
+      }).catch(() => {});
+    },
+    [visitorId]
+  );
+
+  const handleLogout = useCallback(() => {
+    if (isLoading) {
+      abortControllerRef.current?.abort();
+      setIsLoading(false);
+    }
+    void fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => {});
+
+    clearAuthToken();
+    try {
+      localStorage.removeItem(USER_STORAGE_KEY);
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setLogoutConfirmOpen(false);
+    setUser(null);
+    setConversations([]);
+    setActiveIdsByMode({ chat: null, study: null, social: null });
+    setComposerInput("");
+    setAttachedImages([]);
+    setAttachError(null);
+    setSidebarOpen(false);
+  }, [isLoading]);
+
+  const incrementImageUsage = useCallback((count = 1) => {
+    const latestUsed = loadImageCount();
+    const nextCount = Math.min(
+      MAX_MONTHLY_IMAGES,
+      latestUsed + Math.max(1, count)
+    );
+    saveImageCount(nextCount);
+    setUsedImages(nextCount);
+  }, []);
+
+  const syncMonthlyCountFromServer = useCallback((serverCount?: number) => {
+    if (typeof serverCount !== "number" || !Number.isFinite(serverCount)) return;
+    const localCount = loadImageCount();
+    const merged = Math.min(
+      MAX_MONTHLY_IMAGES,
+      Math.max(localCount, Math.max(0, Math.floor(serverCount)))
+    );
+    saveImageCount(merged);
+    setUsedImages(merged);
+  }, []);
+
+  const handleGeneratedImageAppeared = useCallback(
+    (convId: string, msgId: string) => {
+      if (countedImageMsgIdsRef.current.has(msgId)) return;
+      countedImageMsgIdsRef.current.add(msgId);
+      incrementImageUsage();
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                messages: c.messages.map((m) =>
+                  m.id === msgId ? { ...m, imageCounted: true } : m
+                ),
+              }
+            : c
+        )
+      );
+    },
+    [incrementImageUsage]
+  );
+
+  const handleGeneratedImageFailed = useCallback(
+    (convId: string, msgId: string) => {
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                messages: c.messages.map((m) =>
+                  m.id === msgId
+                    ? {
+                        ...m,
+                        text: t.imageFailedRetry,
+                        imageUrl: undefined,
+                        isGeneratingImage: false,
+                        error: true,
+                        isImageError: true,
+                      }
+                    : m
+                ),
+              }
+            : c
+        )
+      );
+    },
+    [t.imageFailedRetry]
+  );
+
+  const handleNewChat = useCallback(
+    (targetMode: ChatMode = activeMode) => {
+      if (isLoading) {
+        abortControllerRef.current?.abort();
+        setIsLoading(false);
+      }
+      setActiveMode(targetMode);
+      setActiveIdsByMode((prev) => ({ ...prev, [targetMode]: null }));
+      setAttachedImages([]);
+      setAttachError(null);
+    },
+    [activeMode, isLoading]
+  );
+
+  const handleSelectConversation = useCallback(
+    (id: string) => {
+      if (isLoading) return;
+      setConversations((prev) => {
+        const conv = prev.find((c) => c.id === id);
+        if (conv) {
+          setActiveMode(conv.mode);
+          setActiveIdsByMode((ids) => ({ ...ids, [conv.mode]: conv.id }));
+        }
+        return prev;
+      });
+    },
+    [isLoading]
+  );
+
+  const handleDeleteConversation = useCallback((id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setConversations((prev) => {
+      const target = prev.find((c) => c.id === id);
+      if (target) {
+        setActiveIdsByMode((ids) =>
+          ids[target.mode] === id ? { ...ids, [target.mode]: null } : ids
+        );
+      }
+      return prev.filter((c) => c.id !== id);
+    });
+  }, []);
+
+  const handleCopyMessage = async (msgId: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsgId(msgId);
+      setTimeout(() => setCopiedMsgId(null), 1800);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
+  const handleAttachFiles = useCallback(
+    async (files: File[]) => {
+      if (!files || files.length === 0 || !user) return;
+      const latestImgUsed = loadImageCount();
+      if (latestImgUsed >= MAX_MONTHLY_IMAGES) {
+        setUsedImages(latestImgUsed);
+        setAttachError(t.monthlyImageLimitReached);
+        return;
+      }
+      const remainingMonthlySlots = Math.max(
+        0,
+        MAX_MONTHLY_IMAGES - latestImgUsed - attachedImages.length
+      );
+      const remainingSlots = Math.min(
+        remainingMonthlySlots,
+        Math.max(0, MAX_ATTACHED_IMAGES - attachedImages.length)
+      );
+      if (remainingSlots <= 0) {
+        setAttachError(t.monthlyImageLimitReached);
+        return;
+      }
+      const filesToProcess = files.slice(0, remainingSlots);
+      setAttachError(null);
+      setIsProcessingImage(true);
+      try {
+        const processedList: MessageImage[] = [];
+        for (const file of filesToProcess) {
+          const processed = await processImageFile(file, t);
+          processedList.push(processed);
+        }
+        setAttachedImages((prev) =>
+          [...prev, ...processedList].slice(0, MAX_ATTACHED_IMAGES)
+        );
+      } catch (err) {
+        setAttachError(
+          err instanceof Error ? err.message : t.prepareImageError
+        );
+      } finally {
+        setIsProcessingImage(false);
+      }
+    },
+    [attachedImages.length, t, user]
+  );
+
+  const handleRemoveAttachedImage = useCallback((index: number) => {
+    setAttachedImages((prev) => prev.filter((_, idx) => idx !== index));
+  }, []);
+
+  const handleClearAttachedImages = useCallback(() => {
+    setAttachedImages([]);
+  }, []);
+
+  const handleDismissAttachError = useCallback(() => {
+    setAttachError(null);
+  }, []);
+
+  const updateConversationMessages = (
+    convId: string,
+    updater: (prevMsgs: Message[]) => Message[]
+  ) => {
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === convId
+          ? { ...c, messages: updater(c.messages), updatedAt: Date.now() }
+          : c
+      )
+    );
+  };
+
+  const requestImageWithSilentRetries = async (opts: {
+    prompt: string;
+    aspectRatio?: string;
+    refImages: MessageImage[];
+    signal: AbortSignal;
+  }): Promise<{
+    imageUrl?: string;
+    imagePrompt?: string;
+    caption?: string;
+    needsSubject?: boolean;
+    message?: string;
+    monthlyLimitReached?: boolean;
+    monthlyImageCount?: number;
+    requiresAuth?: boolean;
+  } | null> => {
+    const maxAttempts = 3;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (opts.signal.aborted) return null;
+      try {
+        const res = await fetch("/api/image", {
+          method: "POST",
+          headers: buildAuthHeaders(),
+          credentials: "include",
+          body: JSON.stringify({
+            prompt: opts.prompt,
+            aspectRatio: "1:1",
+            language,
+            visitorId,
+            ...(opts.refImages[0] ? { image: opts.refImages[0] } : {}),
+            ...(opts.refImages.length > 0 ? { images: opts.refImages } : {}),
+          }),
+          signal: opts.signal,
+        });
+        if (res.status === 401) {
+          return { requiresAuth: true };
+        }
+        const data = (await res.json().catch(() => ({}))) as {
+          imageUrl?: string;
+          imagePrompt?: string;
+          caption?: string;
+          needsSubject?: boolean;
+          message?: string;
+          monthlyLimitReached?: boolean;
+          monthlyImageCount?: number;
+          retryable?: boolean;
+        };
+        if (data.monthlyLimitReached) {
+          syncMonthlyCountFromServer(data.monthlyImageCount ?? MAX_MONTHLY_IMAGES);
+          return { monthlyLimitReached: true, monthlyImageCount: data.monthlyImageCount };
+        }
+        if (res.ok && data.needsSubject) {
+          return {
+            needsSubject: true,
+            message: data.message || t.askImageSubject,
+          };
+        }
+        if (res.ok && data.imageUrl) {
+          return {
+            imageUrl: data.imageUrl,
+            imagePrompt: data.imagePrompt,
+            caption: data.caption,
+            monthlyImageCount: data.monthlyImageCount,
+          };
+        }
+        if (data.retryable === false) {
+          return null;
+        }
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return null;
+      }
+      if (attempt < maxAttempts - 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 750 * (attempt + 1)));
+      }
+    }
+    return null;
+  };
+
+  const sendMessage = async (
+    customPrompt: string,
+    customImages?: MessageImage[]
+  ) => {
+    if (!user) {
+      clearAuthLocalState();
+      return;
+    }
+
+    const trimmed = customPrompt.trim();
+    const imagesToSend =
+      customImages !== undefined ? customImages : attachedImages;
+
+    if ((!trimmed && imagesToSend.length === 0) || isLoading || isProcessingImage) {
+      return;
+    }
+    if (imagesToSend.length > 0) {
+      const latestImgUsed = loadImageCount();
+      if (latestImgUsed >= MAX_MONTHLY_IMAGES || latestImgUsed + imagesToSend.length > MAX_MONTHLY_IMAGES) {
+        setUsedImages(latestImgUsed);
+        setAttachError(t.monthlyImageLimitReached);
+        return;
+      }
+    }
+
+    const currentMode = activeMode;
+    let convId = activeIdsByMode[currentMode];
+
+    const userMessage: Message = {
+      id: createId(),
+      role: "user",
+      text: trimmed,
+      ...(imagesToSend[0] ? { image: imagesToSend[0] } : {}),
+      ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
+      createdAt: Date.now(),
+    };
+
+    const assistantMsgId = createId();
+    const placeholderAssistant: Message = {
+      id: assistantMsgId,
+      role: "model",
+      text: "",
+      createdAt: Date.now(),
+    };
+
+    let historyForApi: {
+      role: "user" | "model";
+      text: string;
+      image?: MessageImage;
+      images?: MessageImage[];
+    }[] = [];
+
+    if (!convId || !conversations.some((c) => c.id === convId)) {
+      convId = createId();
+      const shortTitle = trimmed
+        ? trimmed.length > 36
+          ? `${trimmed.slice(0, 36)}...`
+          : trimmed
+        : t.imageOnlyTitle;
+      const newConv: Conversation = {
+        id: convId,
+        mode: currentMode,
+        title: shortTitle,
+        messages: [userMessage, placeholderAssistant],
+        updatedAt: Date.now(),
+      };
+      setConversations((prev) => [newConv, ...prev]);
+      setActiveIdsByMode((prev) => ({ ...prev, [currentMode]: convId! }));
+      historyForApi = [
+        {
+          role: "user",
+          text: trimmed,
+          ...(imagesToSend[0] ? { image: imagesToSend[0] } : {}),
+          ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
+        },
+      ];
+    } else {
+      const existing = conversations.find((c) => c.id === convId);
+      const validPrev = (existing?.messages ?? []).filter(
+        (m) =>
+          !m.error &&
+          (m.text.trim().length > 0 ||
+            Boolean(m.image) ||
+            (m.images?.length ?? 0) > 0)
+      );
+
+      let keptImageCount = imagesToSend.length;
+      const mappedPrev = [...validPrev]
+        .reverse()
+        .map((m) => {
+          const msgImgs =
+            m.images && m.images.length > 0
+              ? m.images
+              : m.image
+                ? [m.image]
+                : [];
+          const includedImgs: MessageImage[] = [];
+          for (const img of msgImgs) {
+            if (keptImageCount < 50) {
+              includedImgs.push(img);
+              keptImageCount += 1;
+            }
+          }
+          const formattedText = m.imagePrompt
+            ? `${m.text}\n[Generated image: ${m.imagePrompt}]`
+            : m.text;
+          return {
+            role: m.role,
+            text: formattedText,
+            ...(includedImgs[0] ? { image: includedImgs[0] } : {}),
+            ...(includedImgs.length > 0 ? { images: includedImgs } : {}),
+          };
+        })
+        .reverse();
+
+      historyForApi = [
+        ...mappedPrev,
+        {
+          role: "user",
+          text: trimmed,
+          ...(imagesToSend[0] ? { image: imagesToSend[0] } : {}),
+          ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
+        },
+      ];
+      updateConversationMessages(convId, (msgs) => [
+        ...msgs,
+        userMessage,
+        placeholderAssistant,
+      ]);
+    }
+
+    if (customImages === undefined) {
+      setAttachedImages([]);
+      setAttachError(null);
+    }
+    setIsLoading(true);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    try {
+      let succeeded = false;
+      let countedAsImageError = false;
+
+      for (let retryAttempt = 0; retryAttempt <= MAX_CHAT_RETRIES; retryAttempt++) {
+        if (controller.signal.aborted) return;
+
+        if (retryAttempt > 0) {
+          updateConversationMessages(convId, (msgs) =>
+            msgs.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    text: "",
+                    error: false,
+                    isRetrying: true,
+                    isGeneratingImage: false,
+                  }
+                : m
+            )
+          );
+          await sleepWithAbort(CHAT_RETRY_DELAY_MS, controller.signal);
+        }
+
+        try {
+          const res = await fetch("/api/chat", {
+            method: "POST",
+            headers: buildAuthHeaders(),
+            credentials: "include",
+            body: JSON.stringify({
+              mode: currentMode,
+              messages: historyForApi,
+              language,
+              disableImageGen: isMonthlyImageLimitReached,
+              visitorId,
+            }),
+            signal: controller.signal,
+          });
+
+          if (res.status === 401) {
+            clearAuthLocalState();
+            return;
+          }
+
+          if (!res.ok) {
+            const errData = (await res.json().catch(() => ({}))) as {
+              error?: string;
+              retryable?: boolean;
+              monthlyLimitReached?: boolean;
+              monthlyImageCount?: number;
+            };
+            if (errData.monthlyLimitReached) {
+              syncMonthlyCountFromServer(errData.monthlyImageCount ?? MAX_MONTHLY_IMAGES);
+              const monthlyErr = new Error(t.monthlyImageLimitReached) as Error & {
+                nonRetryable?: boolean;
+                isMonthlyLimit?: boolean;
+              };
+              monthlyErr.nonRetryable = true;
+              monthlyErr.isMonthlyLimit = true;
+              throw monthlyErr;
+            }
+            const apiErr = new Error(errData.error || t.connectionError) as Error & {
+              nonRetryable?: boolean;
+            };
+            if (res.status === 400 && errData.retryable !== true) {
+              apiErr.nonRetryable = true;
+            }
+            throw apiErr;
+          }
+
+          const contentType = res.headers.get("content-type") || "";
+          if (currentMode === "social" && contentType.includes("application/json")) {
+            const json = (await res.json()) as {
+              type: "social";
+              data: SocialPayload;
+              monthlyImageCount?: number;
+            };
+            if (typeof json.monthlyImageCount === "number") {
+              syncMonthlyCountFromServer(json.monthlyImageCount);
+            }
+            const socialData = json.data;
+            const readableText = [
+              socialData.intro,
+              ...socialData.captions.map(
+                (c, i) => `${i + 1}. (${c.vibe})\n${c.text}\n${c.hashtags.join(" ")}`
+              ),
+            ].join("\n\n");
+
+            updateConversationMessages(convId, (msgs) =>
+              msgs.map((m) =>
+                m.id === assistantMsgId
+                  ? { ...m, text: readableText, socialData, isRetrying: false, error: false }
+                  : m
+              )
+            );
+            succeeded = true;
+            break;
+          } else {
+            const decoder = new TextDecoder();
+            let buffer = "";
+            let accumulated = "";
+            let receivedImageUrl = false;
+            let rafPending = false;
+            let pendingRetryPrompt: string | null = null;
+            let pendingRetryRatio: string | undefined;
+
+            const flushTextUpdate = () => {
+              rafPending = false;
+              const snapshot = accumulated;
+              updateConversationMessages(convId, (msgs) =>
+                msgs.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, text: snapshot, isRetrying: false }
+                    : m
+                )
+              );
+            };
+
+            const scheduleTextUpdate = () => {
+              if (rafPending) return;
+              rafPending = true;
+              window.requestAnimationFrame(flushTextUpdate);
+            };
+
+            let nonRetryableImageError = false;
+
+            const processEvents = (events: string[]) => {
+              for (const event of events) {
+                const lines = event.split("\n");
+                for (const line of lines) {
+                  if (!line.startsWith("data: ")) continue;
+                  const payloadRaw = line.slice(6).trim();
+                  if (!payloadRaw) continue;
+                  try {
+                    const payload = JSON.parse(payloadRaw) as {
+                      chunk?: string;
+                      status?: string;
+                      imageUrl?: string;
+                      imagePrompt?: string;
+                      imagePendingRetry?: boolean;
+                      imageRetryPrompt?: string;
+                      imageRetryAspectRatio?: string;
+                      done?: boolean;
+                      error?: string;
+                      imageFailed?: boolean;
+                      retryable?: boolean;
+                    };
+                    if (payload.imagePendingRetry) {
+                      pendingRetryPrompt = payload.imageRetryPrompt || trimmed;
+                      pendingRetryRatio = payload.imageRetryAspectRatio;
+                      continue;
+                    }
+                    if (payload.error) {
+                      if (payload.imageFailed) {
+                        if (payload.retryable === false) {
+                          nonRetryableImageError = true;
+                          pendingRetryPrompt = null;
+                          continue;
+                        }
+                        pendingRetryPrompt = trimmed;
+                        continue;
+                      }
+                      throw new Error(payload.error);
+                    }
+                    if (payload.status === "generating_image") {
+                      updateConversationMessages(convId, (msgs) =>
+                        msgs.map((m) =>
+                          m.id === assistantMsgId
+                            ? {
+                                ...m,
+                                isRetrying: false,
+                                isGeneratingImage: true,
+                                imagePrompt: payload.imagePrompt,
+                              }
+                            : m
+                        )
+                      );
+                    }
+                    if (payload.chunk) {
+                      accumulated += payload.chunk;
+                      if (!payload.imageUrl) {
+                        scheduleTextUpdate();
+                      }
+                    }
+                    if (payload.imageUrl) {
+                      receivedImageUrl = true;
+                      const snapshot = accumulated;
+                      updateConversationMessages(convId, (msgs) =>
+                        msgs.map((m) =>
+                          m.id === assistantMsgId
+                            ? {
+                                ...m,
+                                text: snapshot,
+                                imageUrl: payload.imageUrl,
+                                imagePrompt: payload.imagePrompt ?? m.imagePrompt,
+                                isGeneratingImage: false,
+                                isRetrying: false,
+                                imageCounted: false,
+                              }
+                            : m
+                        )
+                      );
+                    }
+                  } catch (parseErr) {
+                    if (
+                      parseErr instanceof Error &&
+                      parseErr.message !== "Unexpected end of JSON input"
+                    ) {
+                      throw parseErr;
+                    }
+                  }
+                }
+              }
+            };
+
+            const reader = res.body?.getReader();
+            if (reader) {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const events = buffer.split("\n\n");
+                buffer = events.pop() ?? "";
+                processEvents(events);
+              }
+              if (buffer.trim()) {
+                processEvents([buffer]);
+              }
+            } else {
+              const rawText = await res.text();
+              processEvents(rawText.split("\n\n"));
+            }
+
+            if (accumulated.trim().length > 0) {
+              flushTextUpdate();
+            }
+
+            if (nonRetryableImageError && !controller.signal.aborted) {
+              countedAsImageError = true;
+              updateConversationMessages(convId, (msgs) =>
+                msgs.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        text: t.imageFailedRetry,
+                        error: true,
+                        isImageError: true,
+                        isGeneratingImage: false,
+                        isRetrying: false,
+                        imageUrl: undefined,
+                      }
+                    : m
+                )
+              );
+              break;
+            }
+
+            if (pendingRetryPrompt && !controller.signal.aborted) {
+              const retried = await requestImageWithSilentRetries({
+                prompt: pendingRetryPrompt,
+                aspectRatio: pendingRetryRatio,
+                refImages: imagesToSend,
+                signal: controller.signal,
+              });
+              if (retried?.requiresAuth) {
+                clearAuthLocalState();
+                return;
+              }
+              if (retried?.monthlyLimitReached) {
+                countedAsImageError = true;
+                updateConversationMessages(convId, (msgs) =>
+                  msgs.map((m) =>
+                    m.id === assistantMsgId
+                      ? {
+                          ...m,
+                          text: t.monthlyImageLimitReached,
+                          error: true,
+                          isImageError: false,
+                          isBusyError: false,
+                          isGeneratingImage: false,
+                          isRetrying: false,
+                          imageUrl: undefined,
+                        }
+                      : m
+                  )
+                );
+                break;
+              }
+              if (retried?.imageUrl) {
+                receivedImageUrl = true;
+                const fallbackCaption =
+                  language === "ar"
+                    ? `اتفضل، جهزتلك الصورة دي 🔮\n\n${t.askAnotherStyle}`
+                    : language === "fr"
+                      ? `Et voilà ! J'ai créé cette image pour toi 🔮\n\n${t.askAnotherStyle}`
+                      : `Here you go! I created this image for you 🔮\n\n${t.askAnotherStyle}`;
+                updateConversationMessages(convId, (msgs) =>
+                  msgs.map((m) =>
+                    m.id === assistantMsgId
+                      ? {
+                          ...m,
+                          text: accumulated || retried.caption || fallbackCaption,
+                          imageUrl: retried.imageUrl,
+                          imagePrompt: retried.imagePrompt || pendingRetryPrompt || trimmed,
+                          isGeneratingImage: false,
+                          isRetrying: false,
+                          imageCounted: false,
+                        }
+                      : m
+                  )
+                );
+              } else {
+                countedAsImageError = true;
+                updateConversationMessages(convId, (msgs) =>
+                  msgs.map((m) =>
+                    m.id === assistantMsgId
+                      ? {
+                          ...m,
+                          text: t.imageFailedRetry,
+                          error: true,
+                          isImageError: true,
+                          isGeneratingImage: false,
+                          isRetrying: false,
+                          imageUrl: undefined,
+                        }
+                      : m
+                  )
+                );
+                break;
+              }
+            }
+
+            if (accumulated.trim().length === 0 && !receivedImageUrl) {
+              throw new Error("Empty response from service");
+            }
+
+            succeeded = true;
+            break;
+          }
+        } catch (attemptErr) {
+          if ((attemptErr as Error).name === "AbortError" || controller.signal.aborted) {
+            throw attemptErr;
+          }
+          const isMonthlyLimitErr =
+            attemptErr instanceof Error &&
+            Boolean((attemptErr as Error & { isMonthlyLimit?: boolean }).isMonthlyLimit);
+          if (isMonthlyLimitErr) {
+            countedAsImageError = true;
+            updateConversationMessages(convId, (msgs) =>
+              msgs.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      text: t.monthlyImageLimitReached,
+                      error: true,
+                      isImageError: false,
+                      isBusyError: false,
+                      isRetrying: false,
+                      isGeneratingImage: false,
+                    }
+                  : m
+              )
+            );
+            break;
+          }
+          const isNonRetryable =
+            attemptErr instanceof Error &&
+            Boolean((attemptErr as Error & { nonRetryable?: boolean }).nonRetryable);
+          if (isNonRetryable || retryAttempt >= MAX_CHAT_RETRIES) {
+            break;
+          }
+          updateConversationMessages(convId, (msgs) =>
+            msgs.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    text: "",
+                    error: false,
+                    isRetrying: true,
+                    isGeneratingImage: false,
+                  }
+                : m
+            )
+          );
+        }
+      }
+
+      if (succeeded) {
+        if (imagesToSend.length > 0) {
+          incrementImageUsage(imagesToSend.length);
+        }
+      } else if (!countedAsImageError && !controller.signal.aborted) {
+        if (trimmed) {
+          setComposerInput((prev) => (prev.trim() ? prev : trimmed));
+        }
+        updateConversationMessages(convId, (msgs) =>
+          msgs.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  text: t.busyTryAgain,
+                  error: true,
+                  isImageError: false,
+                  isBusyError: true,
+                  isRetrying: false,
+                  isGeneratingImage: false,
+                }
+              : m
+          )
+        );
+      }
+    } catch (err) {
+      if ((err as Error).name === "AbortError") return;
+      if (trimmed) {
+        setComposerInput((prev) => (prev.trim() ? prev : trimmed));
+      }
+      updateConversationMessages(convId, (msgs) =>
+        msgs.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                text: t.busyTryAgain,
+                error: true,
+                isImageError: false,
+                isBusyError: true,
+                isRetrying: false,
+                isGeneratingImage: false,
+              }
+            : m
+        )
+      );
+    } finally {
+      setIsLoading(false);
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleAskImageSubject = useCallback(() => {
+    if (isLoading || isProcessingImage || !user) return;
+    if (loadImageCount() >= MAX_MONTHLY_IMAGES) {
+      setUsedImages(loadImageCount());
+      return;
+    }
+    const currentMode = activeMode;
+    let convId = activeIdsByMode[currentMode];
+    const askMsg: Message = {
+      id: createId(),
+      role: "model",
+      text: t.askImageSubject,
+      createdAt: Date.now(),
+    };
+    if (!convId || !conversations.some((c) => c.id === convId)) {
+      convId = createId();
+      const newConv: Conversation = {
+        id: convId,
+        mode: currentMode,
+        title: t.generateImage,
+        messages: [askMsg],
+        updatedAt: Date.now(),
+      };
+      setConversations((prev) => [newConv, ...prev]);
+      setActiveIdsByMode((prev) => ({ ...prev, [currentMode]: convId! }));
+    } else {
+      updateConversationMessages(convId, (msgs) => [...msgs, askMsg]);
+    }
+  }, [activeIdsByMode, activeMode, conversations, isLoading, isProcessingImage, t.askImageSubject, t.generateImage, user]);
+
+  const generateImage = async (
+    customPrompt: string,
+    customImages?: MessageImage[]
+  ) => {
+    if (!user) {
+      clearAuthLocalState();
+      return;
+    }
+
+    const trimmed = customPrompt.trim();
+    const refImages = customImages !== undefined ? customImages : attachedImages;
+    if ((!trimmed && refImages.length === 0) || isLoading || isProcessingImage) return;
+    const latestImgUsed = loadImageCount();
+    if (
+      latestImgUsed >= MAX_MONTHLY_IMAGES ||
+      latestImgUsed + refImages.length + 1 > MAX_MONTHLY_IMAGES
+    ) {
+      setUsedImages(latestImgUsed);
+      setAttachError(t.monthlyImageLimitReached);
+      return;
+    }
+
+    const currentMode = activeMode;
+    let convId = activeIdsByMode[currentMode];
+
+    const userMessage: Message = {
+      id: createId(),
+      role: "user",
+      text: trimmed,
+      ...(refImages[0] ? { image: refImages[0] } : {}),
+      ...(refImages.length > 0 ? { images: refImages } : {}),
+      createdAt: Date.now(),
+    };
+
+    const assistantMsgId = createId();
+    const placeholderAssistant: Message = {
+      id: assistantMsgId,
+      role: "model",
+      text: "",
+      isGeneratingImage: true,
+      createdAt: Date.now(),
+    };
+
+    if (!convId || !conversations.some((c) => c.id === convId)) {
+      convId = createId();
+      const shortTitle = trimmed
+        ? trimmed.length > 36
+          ? `${trimmed.slice(0, 36)}...`
+          : trimmed
+        : t.imageOnlyTitle;
+      const newConv: Conversation = {
+        id: convId,
+        mode: currentMode,
+        title: shortTitle,
+        messages: [userMessage, placeholderAssistant],
+        updatedAt: Date.now(),
+      };
+      setConversations((prev) => [newConv, ...prev]);
+      setActiveIdsByMode((prev) => ({ ...prev, [currentMode]: convId! }));
+    } else {
+      updateConversationMessages(convId, (msgs) => [
+        ...msgs,
+        userMessage,
+        placeholderAssistant,
+      ]);
+    }
+
+    if (customImages === undefined) {
+      setAttachedImages([]);
+      setAttachError(null);
+    }
+    setIsLoading(true);
+
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, 90_000);
+
+    try {
+      const result = await requestImageWithSilentRetries({
+        prompt: trimmed,
+        refImages,
+        signal: controller.signal,
+      });
+
+      if (result?.requiresAuth) {
+        clearAuthLocalState();
+        return;
+      }
+
+      if (result?.monthlyLimitReached) {
+        updateConversationMessages(convId, (msgs) =>
+          msgs.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  text: t.monthlyImageLimitReached,
+                  error: true,
+                  isImageError: false,
+                  isBusyError: false,
+                  isGeneratingImage: false,
+                  imageUrl: undefined,
+                }
+              : m
+          )
+        );
+      } else if (result?.needsSubject) {
+        updateConversationMessages(convId, (msgs) =>
+          msgs.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  text: result.message || t.askImageSubject,
+                  isGeneratingImage: false,
+                  error: false,
+                }
+              : m
+          )
+        );
+      } else if (result?.imageUrl) {
+        if (refImages.length > 0) {
+          incrementImageUsage(refImages.length);
+        }
+        const fallbackCaption =
+          language === "ar"
+            ? `اتفضل، جهزتلك الصورة دي 🔮\n\n${t.askAnotherStyle}`
+            : language === "fr"
+              ? `Et voilà ! J'ai créé cette image pour toi 🔮\n\n${t.askAnotherStyle}`
+              : `Here you go! I created this image for you 🔮\n\n${t.askAnotherStyle}`;
+
+        updateConversationMessages(convId, (msgs) =>
+          msgs.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  text: result.caption || fallbackCaption,
+                  imageUrl: result.imageUrl,
+                  imagePrompt: result.imagePrompt || trimmed,
+                  isGeneratingImage: false,
+                  imageCounted: false,
+                }
+              : m
+          )
+        );
+      } else if (!controller.signal.aborted) {
+        updateConversationMessages(convId, (msgs) =>
+          msgs.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  text: t.imageFailedRetry,
+                  error: true,
+                  isImageError: true,
+                  isGeneratingImage: false,
+                  imageUrl: undefined,
+                }
+              : m
+          )
+        );
+      }
+    } finally {
+      window.clearTimeout(timeoutId);
+      setIsLoading(false);
+      abortControllerRef.current = null;
+    }
+  };
+
+  const handleRetryLast = (targetAssistantId?: string) => {
+    if (!activeConversation || isLoading || !user) return;
+    const msgs = activeConversation.messages;
+    const targetIdx = targetAssistantId
+      ? msgs.findIndex((m) => m.id === targetAssistantId)
+      : msgs.length - 1;
+    if (targetIdx < 0) return;
+
+    const targetMsg = msgs[targetIdx];
+    const shouldRetryAsImage = Boolean(targetMsg?.isImageError || targetMsg?.isGeneratingImage);
+
+    let userIdx = -1;
+    for (let i = targetIdx - 1; i >= 0; i--) {
+      if (msgs[i].role === "user") {
+        userIdx = i;
+        break;
+      }
+    }
+    if (userIdx < 0) return;
+    const lastUserMsg = msgs[userIdx];
+
+    const retryImages =
+      lastUserMsg.images && lastUserMsg.images.length > 0
+        ? lastUserMsg.images
+        : lastUserMsg.image
+          ? [lastUserMsg.image]
+          : [];
+
+    if (composerInput.trim() === lastUserMsg.text.trim()) {
+      setComposerInput("");
+    }
+    const remaining = msgs.filter((_, idx) => idx !== targetIdx && idx !== userIdx);
+    updateConversationMessages(activeConversation.id, () => remaining);
+    setTimeout(
+      () =>
+        shouldRetryAsImage
+          ? generateImage(lastUserMsg.text, retryImages)
+          : sendMessage(lastUserMsg.text, retryImages),
+      0
+    );
+  };
+
+  const routeFallback = <div className="w-surface min-h-[100dvh] w-full" />;
+
+  if (activePage === "admin") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <AdminView
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onBackHome={goHomePage}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activePage === "about") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <AboutUsView
+          onBackHome={goHomePage}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activePage === "privacy") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <PrivacyPolicyView
+          onBackHome={goHomePage}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activePage === "contact") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <ContactUsView
+          onBackHome={goHomePage}
+          defaultName={user?.name ?? ""}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activePage === "terms") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <TermsView
+          onBackHome={goHomePage}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activePage === "terms-of-use") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <TermsOfUseView
+          onBackHome={goHomePage}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activePage === "blog") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <BlogView
+          selectedSlug={blogSlug}
+          onSelectPost={(slug) => openBlogPage(slug)}
+          onBackHome={goHomePage}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
+    );
+  }
+
+  if (!user) {
+    if (showSplashCover) {
+      return (
+        <SplashCoverView
+          language={language}
+          onChangeLanguage={handleManualLanguageChange}
+          onContinue={() => setShowSplashCover(false)}
+        />
+      );
+    }
+    return (
+      <LoginView
+        language={language}
+        onChangeLanguage={handleManualLanguageChange}
+        onAuthSuccess={(profile, token) => {
+          setShowSplashCover(false);
+          handleAuthSuccess(profile, token);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="w-surface h-[100dvh] w-full flex overflow-hidden">
+      {/* Hamburger Side Menu */}
+      <Sidebar
+        conversations={conversations}
+        activeId={activeConversationId}
+        activeMode={activeMode}
+        language={language}
+        isOpen={sidebarOpen}
+        topOffset={headerHeight}
+        onClose={handleCloseSidebar}
+        onSelectConversation={handleSelectConversation}
+        onNewChat={handleNewChat}
+        onDeleteConversation={handleDeleteConversation}
+        onLogout={handleLogout}
+        onOpenAbout={openAboutPage}
+        onOpenPrivacy={openPrivacyPage}
+        onOpenTermsOfUse={openTermsOfUsePage}
+        onOpenContact={openContactPage}
+        onOpenBlog={() => openBlogPage(null)}
+        onOpenBlogPost={(slug) => openBlogPage(slug)}
+      />
+
+      {/* Main Chat Column */}
+      <div className="w-surface flex-1 flex flex-col min-w-0 h-full">
+        {/* Responsive Single-Row Header: Left Menu & Lang | Centered Brand | Top-Right Download App + Logout */}
+        <header
+          ref={headerRef}
+          dir="ltr"
+          className="w-header relative z-[9995] shrink-0 border-b pt-safe"
+        >
+          <div className="mx-auto max-w-6xl px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-3">
+            {/* Left Controls: Menu + Language + (New on md+) */}
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0">
+              <button
+                type="button"
+                data-wameed-menu-toggle="true"
+                onClick={handleToggleSidebar}
+                onDoubleClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                style={{ zIndex: 9999 }}
+                aria-label={sidebarOpen ? t.closeMenu : t.openMenu}
+                aria-expanded={sidebarOpen}
+                className="w-btn-secondary relative z-[9999] pointer-events-auto touch-manipulation select-none flex items-center justify-center min-h-[34px] min-w-[34px] sm:min-h-[44px] sm:min-w-[44px] rounded-full cursor-pointer shrink-0 transition-colors"
+              >
+                <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+
+              <div
+                ref={langMenuRef}
+                className={`relative shrink-0 ${
+                  sidebarOpen ? "pointer-events-none select-none" : ""
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setLangMenuOpen((prev) => !prev)}
+                  aria-label={t.languageSelectorAria}
+                  aria-expanded={langMenuOpen}
+                  aria-haspopup="listbox"
+                  className="w-btn-secondary inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-3 py-1 text-[10px] sm:text-xs font-bold min-h-[34px] sm:min-h-[40px] cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <Globe className="w-3.5 h-3.5 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
+                  <span>{currentLanguageOption.label}</span>
+                  <ChevronDown className="w-3 h-3 shrink-0 hidden sm:block" />
+                </button>
+
+                {langMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label={t.languageSelectorAria}
+                    className="w-card absolute left-0 top-full mt-2 z-50 min-w-[144px] rounded-2xl border p-1.5 space-y-1 shadow-xl"
+                  >
+                    {LANGUAGE_OPTIONS.map((opt) => {
+                      const isActive = language === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          role="option"
+                          aria-selected={isActive}
+                          onClick={() => {
+                            handleManualLanguageChange(opt.code);
+                            setLangMenuOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold min-h-[38px] cursor-pointer whitespace-nowrap ${
+                            isActive ? "w-btn-primary" : "w-btn-secondary"
+                          }`}
+                        >
+                          <span>{opt.nativeName}</span>
+                          {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleNewChat(activeMode)}
+                  aria-label={t.newShort}
+                  className={`w-btn-secondary hidden md:inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    sidebarOpen ? "pointer-events-none select-none" : ""
+                  }`}
+                >
+                  <SquarePen className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.newShort}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Centered Full App Name: Never Truncated on Mobile */}
+            <button
+              type="button"
+              onClick={() => {
+                goHomePage();
+                handleNewChat(activeMode);
+              }}
+              className={`flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 px-0.5 sm:px-2 py-1 cursor-pointer ${
+                sidebarOpen ? "pointer-events-none" : ""
+              }`}
+            >
+              <span className="w-card w-6 h-6 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center shrink-0">
+                <span aria-hidden="true" className="text-xs sm:text-base leading-none select-none">🔮</span>
+              </span>
+              <span
+                dir="auto"
+                className="font-display text-sm sm:text-xl font-extrabold tracking-tight text-[#000000] dark:text-[#FFFFFF] whitespace-nowrap"
+              >
+                {t.brandName}
+              </span>
+            </button>
+
+            {/* Top-Right Download App + Logout Button */}
+            <div
+              className={`flex items-center gap-1 sm:gap-2 shrink-0 ${
+                sidebarOpen ? "pointer-events-none select-none" : ""
+              }`}
+            >
+              <PWAInstallButton language={language} variant="header" />
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(true)}
+                className="w-btn-primary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-sm px-2 sm:px-4 min-h-[34px] sm:min-h-[40px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                <LogOut className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
+                <span>{t.logoutBtn}</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Scrollable Chat Viewport */}
+        <main
+          ref={scrollContainerRef}
+          dir={isRtl ? "rtl" : "ltr"}
+          className={`w-surface flex-1 overflow-y-auto ${
+            sidebarOpen ? "pointer-events-none select-none" : ""
+          }`}
+        >
+          {messages.length === 0 ? (
+            <div className="min-h-full flex flex-col items-center justify-center px-4 py-8 sm:py-12">
+              <div className="w-full max-w-2xl mx-auto flex flex-col items-center text-center">
+                <div
+                  className="w-card w-14 h-14 rounded-full border flex items-center justify-center mb-5 select-none"
+                  aria-hidden="true"
+                >
+                  <span className="text-2xl leading-none">🔮</span>
+                </div>
+
+                <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-[#000000] dark:text-[#FFFFFF] tracking-tight text-balance leading-tight">
+                  {t.welcomeTitle}
+                </h1>
+
+                <p className="w-muted mt-3 text-lg sm:text-2xl font-medium max-w-xl leading-relaxed">
+                  {t.brandTagline}
+                </p>
+
+                <div className="mt-8 w-full space-y-3 text-start">
+                  <OfflineIndicator language={language} />
+
+                  {isMonthlyImageLimitReached && (
+                    <div
+                      role="alert"
+                      className="w-card rounded-2xl border px-4 py-2.5 flex items-center gap-2 text-xs sm:text-sm font-bold"
+                    >
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
+                      <span>{t.monthlyImageLimitReached}</span>
+                    </div>
+                  )}
+
+                  <ChatComposer
+                    value={composerInput}
+                    onValueChange={setComposerInput}
+                    placeholder={modeMeta.placeholder}
+                    isLoading={isLoading}
+                    isProcessingImage={isProcessingImage}
+                    isMonthlyImageLimitReached={isMonthlyImageLimitReached}
+                    usedImages={usedImages}
+                    attachedImages={attachedImages}
+                    maxAttachedImages={MAX_MONTHLY_IMAGES}
+                    attachError={attachError}
+                    t={t}
+                    onAttachFiles={(files) => void handleAttachFiles(files)}
+                    onRemoveAttachedImage={handleRemoveAttachedImage}
+                    onClearAttachedImages={handleClearAttachedImages}
+                    onDismissAttachError={handleDismissAttachError}
+                    onSend={(text) => void sendMessage(text)}
+                    onGenerateImage={(prompt) => void generateImage(prompt)}
+                    onEnhancePhoto={() => void generateImage(t.enhancePhotoDefaultPrompt, attachedImages)}
+                    onAskImageSubject={handleAskImageSubject}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="mx-auto max-w-3xl w-full px-3 sm:px-6 py-5 sm:py-7 space-y-5">
+              {messages.map((msg, idx) => {
+                const isUser = msg.role === "user";
+                const isLastAssistantLoading =
+                  isLoading && idx === messages.length - 1 && !isUser;
+
+                if (isUser) {
+                  const userImages =
+                    msg.images && msg.images.length > 0
+                      ? msg.images
+                      : msg.image
+                        ? [msg.image]
+                        : [];
+                  const maxMessageThumbs = 5;
+                  const visibleMsgThumbs = userImages.slice(0, maxMessageThumbs);
+                  const hiddenMsgCount = Math.max(0, userImages.length - maxMessageThumbs);
+
+                  return (
+                    <React.Fragment key={msg.id}>
+                      <div className="flex justify-start">
+                        <div className="w-bubble-user max-w-[85%] sm:max-w-[75%] rounded-3xl rounded-se-md p-3 sm:p-3.5 text-base font-medium leading-[1.65] whitespace-pre-wrap break-words space-y-2 shadow-sm">
+                          {userImages.length === 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setLightboxImageUrl(userImages[0].dataUrl)}
+                              aria-label={t.viewFullImage}
+                              className="w-surface block w-full overflow-hidden rounded-2xl cursor-zoom-in"
+                            >
+                              <img
+                                src={userImages[0].dataUrl}
+                                alt={t.sentImageAlt}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="block w-full rounded-2xl max-h-72 object-contain"
+                              />
+                            </button>
+                          )}
+
+                          {userImages.length > 1 && (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#FFFFFF] dark:text-[#000000] px-0.5">
+                                <span className="inline-flex items-center gap-1 tabular-nums">
+                                  <Images className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{t.imagesCountLabel(userImages.length)}</span>
+                                </span>
+                                {hiddenMsgCount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setMessageGalleryImages(userImages)}
+                                    className="underline underline-offset-2 text-[#FFFFFF] dark:text-[#000000] cursor-pointer"
+                                  >
+                                    {t.viewAllImages}
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 overflow-x-auto">
+                                {visibleMsgThumbs.map((img, imgIdx) => (
+                                  <button
+                                    key={imgIdx}
+                                    type="button"
+                                    onClick={() => setLightboxImageUrl(img.dataUrl)}
+                                    aria-label={t.viewFullImage}
+                                    className="w-surface shrink-0 overflow-hidden rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] cursor-zoom-in"
+                                  >
+                                    <img
+                                      src={img.dataUrl}
+                                      alt={`${t.sentImageAlt} ${imgIdx + 1}`}
+                                      loading="lazy"
+                                      decoding="async"
+                                      referrerPolicy="no-referrer"
+                                      className="block h-12 w-12 object-cover"
+                                    />
+                                  </button>
+                                ))}
+                                {hiddenMsgCount > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setMessageGalleryImages(userImages)}
+                                    aria-label={t.viewAllImages}
+                                    className="w-card h-12 min-w-[48px] px-2 shrink-0 rounded-xl border text-xs font-extrabold tabular-nums flex items-center justify-center cursor-pointer"
+                                  >
+                                    +{hiddenMsgCount}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {msg.text && (
+                            <div dir="auto" className="px-1.5 py-0.5">{msg.text}</div>
+                          )}
+                        </div>
+                      </div>
+                    </React.Fragment>
+                  );
+                }
+
+                const errorDisplayText = msg.isImageError
+                  ? t.imageFailedRetry
+                  : msg.isBusyError
+                    ? t.busyTryAgain
+                    : msg.text;
+
+                return (
+                  <React.Fragment key={msg.id}>
+                    <div className="flex items-start gap-3">
+                      <div
+                        className="w-card w-8 h-8 rounded-full border text-[#000000] dark:text-[#FFFFFF] flex items-center justify-center text-sm shrink-0 mt-0.5 select-none"
+                        aria-hidden="true"
+                      >
+                        🔮
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        {msg.error ? (
+                          <div
+                            className={`rounded-3xl p-4 text-sm space-y-3 ${
+                              msg.isImageError
+                                ? "w-danger-btn"
+                                : "w-card border"
+                            }`}
+                          >
+                            <p dir="auto" className="leading-relaxed font-medium">{errorDisplayText}</p>
+                            {msg.text !== t.monthlyImageLimitReached && (
+                              <button
+                                type="button"
+                                onClick={() => handleRetryLast(msg.id)}
+                                className="w-btn-primary inline-flex items-center gap-1.5 rounded-full font-bold text-xs px-4 py-2 min-h-[42px] cursor-pointer"
+                              >
+                                <RotateCcw className="w-4 h-4" />
+                                <span>{msg.isImageError ? t.retryBtn : t.tryAgain}</span>
+                              </button>
+                            )}
+                          </div>
+                        ) : msg.isRetrying ? (
+                          <div className="w-bubble-assistant inline-flex items-center gap-2.5 rounded-3xl px-4 py-3 text-sm font-medium">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#000000] dark:text-[#FFFFFF] shrink-0" />
+                            <span>{t.retryingThinking}</span>
+                          </div>
+                        ) : msg.isGeneratingImage && !msg.imageUrl ? (
+                          <div className="w-bubble-assistant inline-flex items-center gap-2.5 rounded-3xl px-4 py-3 text-sm font-medium">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#000000] dark:text-[#FFFFFF] shrink-0" />
+                            <span>{t.generatingImageSimple}</span>
+                          </div>
+                        ) : isLastAssistantLoading && !msg.text && !msg.imageUrl ? (
+                          <div className="w-bubble-assistant rounded-3xl px-4 py-3.5 inline-flex items-center gap-2 text-sm font-medium">
+                            <span>{t.typing}</span>
+                          </div>
+                        ) : msg.socialData ? (
+                          <SocialCaptionsView data={msg.socialData} language={language} />
+                        ) : (
+                          <>
+                            {msg.text && (
+                              <div className="w-bubble-assistant rounded-3xl px-4 sm:px-5 py-3.5">
+                                <MarkdownRenderer
+                                  content={msg.text}
+                                  copyLabel={t.copy}
+                                  copiedLabel={t.copied}
+                                />
+                                {!isLastAssistantLoading && !msg.imageUrl && (
+                                  <div className="w-divider mt-2.5 pt-2 border-t flex items-center justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyMessage(msg.id, msg.text)}
+                                      className="w-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer min-h-[38px]"
+                                    >
+                                      {copiedMsgId === msg.id ? (
+                                        <>
+                                          <Check className="w-3.5 h-3.5 text-[#000000] dark:text-[#FFFFFF]" />
+                                          <span className="text-[#000000] dark:text-[#FFFFFF]">{t.copied}</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="w-3.5 h-3.5" />
+                                          <span>{t.copy}</span>
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {msg.imageUrl && activeConversation && (
+                              <GeneratedImageCard
+                                imageUrl={msg.imageUrl}
+                                prompt={msg.imagePrompt}
+                                language={language}
+                                onImageLoaded={
+                                  msg.imageCounted === false
+                                    ? () => handleGeneratedImageAppeared(activeConversation.id, msg.id)
+                                    : undefined
+                                }
+                                onImageError={() =>
+                                  handleGeneratedImageFailed(activeConversation.id, msg.id)
+                                }
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          )}
+        </main>
+
+        {/* Bottom Docked Chat Composer (only shown during active conversation) */}
+        {messages.length > 0 && (
+          <footer
+            dir={isRtl ? "rtl" : "ltr"}
+            className={`w-header shrink-0 border-t px-3 sm:px-6 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${
+              sidebarOpen ? "pointer-events-none select-none" : ""
+            }`}
+          >
+            <OfflineIndicator language={language} />
+
+            <div className="space-y-2">
+              {isMonthlyImageLimitReached && (
+                <div
+                  role="alert"
+                  className="w-card mx-auto max-w-3xl rounded-2xl border px-4 py-2.5 flex items-center gap-2 text-xs sm:text-sm font-bold"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
+                  <span>{t.monthlyImageLimitReached}</span>
+                </div>
+              )}
+
+              <ChatComposer
+                value={composerInput}
+                onValueChange={setComposerInput}
+                placeholder={modeMeta.placeholder}
+                isLoading={isLoading}
+                isProcessingImage={isProcessingImage}
+                isMonthlyImageLimitReached={isMonthlyImageLimitReached}
+                usedImages={usedImages}
+                attachedImages={attachedImages}
+                maxAttachedImages={MAX_MONTHLY_IMAGES}
+                attachError={attachError}
+                t={t}
+                onAttachFiles={(files) => void handleAttachFiles(files)}
+                onRemoveAttachedImage={handleRemoveAttachedImage}
+                onClearAttachedImages={handleClearAttachedImages}
+                onDismissAttachError={handleDismissAttachError}
+                onSend={(text) => void sendMessage(text)}
+                onGenerateImage={(prompt) => void generateImage(prompt)}
+                onEnhancePhoto={() => void generateImage(t.enhancePhotoDefaultPrompt, attachedImages)}
+                onAskImageSubject={handleAskImageSubject}
+              />
+            </div>
+          </footer>
+        )}
+      </div>
+
+      {/* Header Logout Confirmation Dialog */}
+      {logoutConfirmOpen && (
+        <div
+          dir={isRtl ? "rtl" : "ltr"}
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="wameed-header-logout-confirm-title"
+          onClick={() => setLogoutConfirmOpen(false)}
+          className="fixed inset-0 z-[10010] flex items-center justify-center bg-[#000000]/75 dark:bg-[#000000]/85 px-4 touch-manipulation"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-card w-full max-w-sm rounded-3xl border p-6 text-center space-y-5 shadow-2xl"
+          >
+            <div className="w-surface mx-auto w-14 h-14 rounded-2xl border border-[#E5E5E5] dark:border-[#2A2A2A] flex items-center justify-center">
+              <LogOut className="w-7 h-7" />
+            </div>
+
+            <p
+              id="wameed-header-logout-confirm-title"
+              className="text-base sm:text-lg font-bold text-[#000000] dark:text-[#FFFFFF] leading-relaxed"
+            >
+              {t.logoutConfirmTitle}
+            </p>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-btn-primary rounded-full font-bold text-sm sm:text-base py-3 min-h-[48px] cursor-pointer touch-manipulation"
+              >
+                {t.confirmYes}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                className="w-btn-secondary rounded-full font-bold text-sm sm:text-base py-3 min-h-[48px] cursor-pointer touch-manipulation"
+              >
+                {t.confirmNo}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Message Multi-Image Gallery Modal */}
+      {messageGalleryImages && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/75 dark:bg-[#000000]/85 p-4 pt-safe pb-safe"
+          onClick={() => setMessageGalleryImages(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.viewAllImages}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-card w-full max-w-lg rounded-3xl border p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-[#000000] dark:text-[#FFFFFF] tabular-nums">
+                {t.imagesCountLabel(messageGalleryImages.length)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMessageGalleryImages(null)}
+                aria-label={t.closePreview}
+                className="w-btn-secondary flex items-center justify-center min-h-[36px] min-w-[36px] rounded-full cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="max-h-[70dvh] overflow-y-auto grid grid-cols-3 sm:grid-cols-4 gap-2">
+              {messageGalleryImages.map((img, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setMessageGalleryImages(null);
+                    setLightboxImageUrl(img.dataUrl);
+                  }}
+                  aria-label={t.viewFullImage}
+                  className="w-surface aspect-square rounded-xl overflow-hidden border border-[#E5E5E5] dark:border-[#2A2A2A] cursor-zoom-in"
+                >
+                  <img
+                    src={img.dataUrl}
+                    alt={`${t.sentImageAlt} ${idx + 1}`}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover block"
+                  />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Preview for Sent Images */}
+      {lightboxImageUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/95 p-4 pt-safe pb-safe"
+          onClick={() => setLightboxImageUrl(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.viewFullImage}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImageUrl(null)}
+            aria-label={t.closePreview}
+            className="w-btn-secondary absolute top-4 end-4 flex items-center justify-center min-h-[48px] min-w-[48px] rounded-full cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={lightboxImageUrl}
+            alt={t.sentImageAlt}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[86dvh] max-w-[92vw] rounded-2xl border border-[#2A2A2A] object-contain"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
