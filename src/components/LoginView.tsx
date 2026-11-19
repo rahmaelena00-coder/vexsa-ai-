@@ -437,12 +437,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </div>
             )}
 
-            {error && (
+            {(error || supabaseConfigError) && (
               <div
                 role="alert"
+                data-vexsa-auth-error="true"
                 className="w-danger-btn rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-relaxed"
               >
-                {error}
+                {error || supabaseConfigError}
               </div>
             )}
 

@@ -1,8 +1,74 @@
+import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-registerSW({immediate: true});
+interface ErrorBoundaryState {
+  error: Error | null;
+}
 
-createRoot(document.getElementById('root')!).render(<App />);
+class AppErrorBoundary extends React.Component<
+  {children: React.ReactNode},
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = {error: null};
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {error};
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="w-surface min-h-[100dvh] w-full flex items-center justify-center p-6">
+          <div className="w-card w-full max-w-md rounded-3xl border p-6 space-y-4 text-center">
+            <div className="text-2xl select-none" aria-hidden="true">
+              🔮
+            </div>
+            <h1 className="font-display text-xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
+              Vexsa AI
+            </h1>
+            <p
+              role="alert"
+              className="w-surface rounded-2xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-3 text-xs font-semibold break-words text-[#000000] dark:text-[#FFFFFF]"
+            >
+              {this.state.error.message || 'Unexpected startup error'}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-btn-primary w-full min-h-[44px] rounded-full font-bold text-sm cursor-pointer"
+            >
+              Reload
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+try {
+  if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    registerSW({
+      immediate: true,
+      onRegisterError() {
+        // Never block app rendering if service worker registration fails
+      },
+    });
+  }
+} catch {
+  // Ignore service worker initialization errors in restricted environments
+}
+
+const rootElement = document.getElementById('root');
+if (rootElement) {
+  createRoot(rootElement).render(
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
+  );
+}

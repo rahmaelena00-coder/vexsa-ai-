@@ -426,23 +426,32 @@ export default function App() {
     let active = true;
 
     if (supabase) {
-      void supabase.auth.getSession().then(({ data }) => {
-        if (!active) return;
-        const session = data.session;
-        if (session?.user) {
-          const profile = mapSupabaseUser(session.user);
-          saveAuthToken(session.access_token);
-          try {
-            localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(profile));
-          } catch {
-            // Ignore storage errors
+      void supabase.auth
+        .getSession()
+        .then(({ data, error }) => {
+          if (!active) return;
+          if (error) {
+            clearAuthLocalState();
+            return;
           }
-          setUser(profile);
-          setShowSplashCover(false);
-        } else {
-          clearAuthLocalState();
-        }
-      });
+          const session = data.session;
+          if (session?.user) {
+            const profile = mapSupabaseUser(session.user);
+            saveAuthToken(session.access_token);
+            try {
+              localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(profile));
+            } catch {
+              // Ignore storage errors
+            }
+            setUser(profile);
+            setShowSplashCover(false);
+          } else {
+            clearAuthLocalState();
+          }
+        })
+        .catch(() => {
+          if (active) clearAuthLocalState();
+        });
 
       const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
         if (!active) return;
@@ -463,7 +472,7 @@ export default function App() {
 
       return () => {
         active = false;
-        authSub.subscription.unsubscribe();
+        authSub?.subscription?.unsubscribe();
       };
     }
 

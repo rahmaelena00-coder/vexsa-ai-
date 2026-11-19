@@ -118,16 +118,6 @@ export default defineConfig(() => {
     build: {
       target: 'es2020',
       cssMinify: true,
-      rollupOptions: {
-        output: {
-          manualChunks(id) {
-            if (id.includes('node_modules')) {
-              if (id.includes('lucide-react')) return 'icons';
-              if (id.includes('react-dom') || id.includes('/react/')) return 'vendor';
-            }
-          },
-        },
-      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
