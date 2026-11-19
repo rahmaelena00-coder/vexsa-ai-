@@ -225,6 +225,37 @@ function buildAuthHeaders(extra?: Record<string, string>): Record<string, string
   };
 }
 
+async function getFreshAuthHeaders(
+  forceRefresh = false,
+  extra?: Record<string, string>
+): Promise<Record<string, string>> {
+  let token = loadAuthToken();
+  if (supabase) {
+    try {
+      if (forceRefresh) {
+        const { data } = await supabase.auth.refreshSession();
+        if (data.session?.access_token) {
+          token = data.session.access_token;
+          saveAuthToken(token);
+        }
+      } else {
+        const { data } = await supabase.auth.getSession();
+        if (data.session?.access_token) {
+          token = data.session.access_token;
+          saveAuthToken(token);
+        }
+      }
+    } catch {
+      // Fallback to stored token
+    }
+  }
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(extra ?? {}),
+  };
+}
+
 function loadUserProfile(): UserProfile | null {
   try {
     const raw = localStorage.getItem(USER_STORAGE_KEY);
@@ -1307,9 +1338,10 @@ export default function App() {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (opts.signal.aborted) return null;
       try {
+        const headers = await getFreshAuthHeaders(attempt > 0);
         const res = await fetch("/api/image", {
           method: "POST",
-          headers: buildAuthHeaders(),
+          headers,
           credentials: "include",
           body: JSON.stringify({
             prompt: opts.prompt,
@@ -1322,6 +1354,9 @@ export default function App() {
           signal: opts.signal,
         });
         if (res.status === 401) {
+          if (supabase && attempt === 0) {
+            continue;
+          }
           return { requiresAuth: true };
         }
         const data = (await res.json().catch(() => ({}))) as {
@@ -1531,9 +1566,10 @@ export default function App() {
         }
 
         try {
-          const res = await fetch("/api/chat", {
+          let headers = await getFreshAuthHeaders(false);
+          let res = await fetch("/api/chat", {
             method: "POST",
-            headers: buildAuthHeaders(),
+            headers,
             credentials: "include",
             body: JSON.stringify({
               mode: currentMode,
@@ -1544,6 +1580,23 @@ export default function App() {
             }),
             signal: controller.signal,
           });
+
+          if (res.status === 401 && supabase) {
+            headers = await getFreshAuthHeaders(true);
+            res = await fetch("/api/chat", {
+              method: "POST",
+              headers,
+              credentials: "include",
+              body: JSON.stringify({
+                mode: currentMode,
+                messages: historyForApi,
+                language,
+                disableImageGen: isMonthlyImageLimitReached,
+                visitorId,
+              }),
+              signal: controller.signal,
+            });
+          }
 
           if (res.status === 401) {
             clearAuthLocalState();
@@ -1569,7 +1622,7 @@ export default function App() {
               throw monthlyErr;
             }
             const apiErr = new Error(
-              errData.error || t.connectionError
+              errData.error || `${t.connectionError} (HTTP ${res.status})`
             ) as Error & {
               nonRetryable?: boolean;
             };
@@ -1587,7 +1640,9 @@ export default function App() {
             !contentType.includes("text/event-stream") &&
             !contentType.includes("application/json")
           ) {
-            const unavailableErr = new Error(t.connectionError) as Error & {
+            const unavailableErr = new Error(
+              `${t.connectionError} (HTTP ${res.status})`
+            ) as Error & {
               nonRetryable?: boolean;
             };
             unavailableErr.nonRetryable = true;

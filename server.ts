@@ -1,5 +1,6 @@
 import "dotenv/config";
 import http from "http";
+import os from "os";
 import crypto from "crypto";
 import express from "express";
 import path from "path";
@@ -11,10 +12,15 @@ import { type FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from "@goo
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+const DATA_DIR = IS_SERVERLESS ? os.tmpdir() : __dirname;
+
 const PORT = Number(process.env.PORT) || 3000;
 const MANAGER_PASSWORD = process.env.MANAGER_PASSWORD || "2426";
-const STATS_FILE_PATH = path.resolve(__dirname, ".wameed-stats.json");
-const AUTH_FILE_PATH = path.resolve(__dirname, ".wameed-auth.json");
+const STATS_FILE_PATH = path.join(DATA_DIR, ".wameed-stats.json");
+const AUTH_FILE_PATH = path.join(DATA_DIR, ".wameed-auth.json");
 const SESSION_COOKIE_NAME = "wameed_session";
 
 const MAX_MONTHLY_IMAGES = 50;
@@ -67,10 +73,12 @@ const authStore: PersistedAuthStore = loadAuthStore();
 function persistAuthStore(): void {
   void fs
     .writeFile(AUTH_FILE_PATH, JSON.stringify(authStore), "utf8")
-    .catch((err) => console.error("Auth write error:", err));
+    .catch((err) => {
+      if (!IS_SERVERLESS) console.error("Auth write error:", err);
+    });
 }
 
-if (!existsSync(AUTH_FILE_PATH)) {
+if (!IS_SERVERLESS && !existsSync(AUTH_FILE_PATH)) {
   persistAuthStore();
 }
 
@@ -176,8 +184,15 @@ function extractAuthenticatedUser(req: express.Request): PublicAuthUser | null {
 const supabaseUserCache = new Map<string, { user: PublicAuthUser; expiresAt: number }>();
 
 async function verifySupabaseBearerToken(token: string): Promise<PublicAuthUser | null> {
-  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
-  const supabaseAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
+  const supabaseUrl = (
+    readValidEnvKey("VITE_SUPABASE_URL") ||
+    readValidEnvKey("SUPABASE_URL") ||
+    ""
+  ).replace(/\/+$/, "");
+  const supabaseAnonKey =
+    readValidEnvKey("VITE_SUPABASE_ANON_KEY") ||
+    readValidEnvKey("SUPABASE_ANON_KEY") ||
+    "";
   if (!supabaseUrl || !supabaseAnonKey || !token) return null;
 
   const cacheKey = crypto.createHash("sha256").update(token).digest("hex");
@@ -193,6 +208,7 @@ async function verifySupabaseBearerToken(token: string): Promise<PublicAuthUser 
         Authorization: `Bearer ${token}`,
         apikey: supabaseAnonKey,
       },
+      signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -594,13 +610,19 @@ function readValidEnvKey(name: string): string | undefined {
 }
 
 function getPrimaryGeminiApiKey(): string | undefined {
-  return readValidEnvKey("GEMINI_API_KEY");
+  return (
+    readValidEnvKey("GEMINI_API_KEY") ??
+    readValidEnvKey("VITE_GEMINI_API_KEY") ??
+    readValidEnvKey("API_KEY") ??
+    readValidEnvKey("VITE_API_KEY")
+  );
 }
 
 function getSecondaryApiKey(): { apiKey: string | undefined; source: string } {
   const directCandidates = [
     "Gemini API Key 2",
     "GEMINI_API_KEY_2",
+    "VITE_GEMINI_API_KEY_2",
     "GEMINI_API_KEY2",
     "Gemini_API_Key_2",
     "gemini_api_key_2",
@@ -613,7 +635,7 @@ function getSecondaryApiKey(): { apiKey: string | undefined; source: string } {
 
   for (const [envName, rawVal] of Object.entries(process.env)) {
     const normalized = envName.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (normalized === "geminiapikey2") {
+    if (normalized === "geminiapikey2" || normalized === "vitegeminiapikey2") {
       const val = typeof rawVal === "string" ? rawVal.trim() : "";
       if (val && !PLACEHOLDER_API_KEYS.has(val)) {
         return { apiKey: val, source: envName };
@@ -624,17 +646,76 @@ function getSecondaryApiKey(): { apiKey: string | undefined; source: string } {
   return { apiKey: undefined, source: "none" };
 }
 
-function getImageKeyCandidates(): Array<{ apiKey: string; source: string }> {
+function getGeminiKeyCandidates(): Array<{ apiKey: string; source: string }> {
   const candidates: Array<{ apiKey: string; source: string }> = [];
-  const primary = getPrimaryGeminiApiKey();
-  if (primary) {
-    candidates.push({ apiKey: primary, source: "GEMINI_API_KEY" });
+  const seenKeys = new Set<string>();
+  const primaryEnvNames = [
+    "GEMINI_API_KEY",
+    "VITE_GEMINI_API_KEY",
+    "API_KEY",
+    "VITE_API_KEY",
+  ];
+  for (const envName of primaryEnvNames) {
+    const keyVal = readValidEnvKey(envName);
+    if (keyVal && !seenKeys.has(keyVal)) {
+      seenKeys.add(keyVal);
+      candidates.push({ apiKey: keyVal, source: envName });
+    }
   }
   const secondary = getSecondaryApiKey();
-  if (secondary.apiKey && secondary.apiKey !== primary) {
+  if (secondary.apiKey && !seenKeys.has(secondary.apiKey)) {
+    seenKeys.add(secondary.apiKey);
     candidates.push({ apiKey: secondary.apiKey, source: secondary.source });
   }
   return candidates;
+}
+
+function getImageKeyCandidates(): Array<{ apiKey: string; source: string }> {
+  return getGeminiKeyCandidates();
+}
+
+function getTextKeyCandidates(): Array<{ apiKey: string; source: string }> {
+  return getGeminiKeyCandidates();
+}
+
+type TextModelId = "gemini-4-hydrogen" | "gemini-3.1-flash-lite";
+const TEXT_MODEL_CANDIDATES: TextModelId[] = [
+  "gemini-4-hydrogen",
+  "gemini-3.1-flash-lite",
+];
+
+function getThinkingLevelForTextModel(
+  model: TextModelId,
+  purpose: "chat" | "study" | "social" | "prep"
+): ThinkingLevel {
+  if (model === "gemini-3.1-flash-lite") {
+    return purpose === "study" ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
+  }
+  return purpose === "study" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW;
+}
+
+function isFallbackEligibleTextError(err: unknown): boolean {
+  const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    raw.includes("429") ||
+    raw.includes("resource_exhausted") ||
+    raw.includes("quota") ||
+    raw.includes("rate limit") ||
+    raw.includes("too many requests") ||
+    raw.includes("503") ||
+    raw.includes("500") ||
+    raw.includes("unavailable") ||
+    raw.includes("overloaded") ||
+    raw.includes("high demand") ||
+    raw.includes("etimedout") ||
+    raw.includes("econnreset") ||
+    raw.includes("timed out") ||
+    raw.includes("404") ||
+    raw.includes("not_found") ||
+    raw.includes("api_key") ||
+    raw.includes("permission_denied") ||
+    raw.includes("403")
+  );
 }
 
 function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
@@ -646,12 +727,6 @@ function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
       },
     },
   });
-}
-
-function getAiClient(): GoogleGenAI | null {
-  const key = getPrimaryGeminiApiKey() ?? getSecondaryApiKey().apiKey;
-  if (!key) return null;
-  return createGeminiClient(key);
 }
 
 type ChatMode = "chat" | "study" | "social";
@@ -1339,28 +1414,49 @@ async function prepareImagePrompt(
   const replyLangName = getLanguageDisplayName(detectedLang);
   const wantsText = wantsTextInsideImage(rawPrompt);
   try {
-    const ai = getAiClient();
-    if (!ai) {
+    const keyCandidates = getTextKeyCandidates();
+    if (keyCandidates.length === 0) {
       throw new Error("Gemini API key is missing.");
     }
     const guidance = hasReferenceImages
       ? `The user uploaded their own photo to edit/enhance. Convert their request into an English editing prompt that improves lighting (bright, crisp, flattering), makes the background cleaner and tidier, keeps bright vibrant colors suitable for TikTok and Facebook in 1:1 square format, and STRICTLY preserves the person's exact face and identity without any facial alteration.${wantsText ? "" : " Strictly NO text, words, or watermarks inside the image."}`
       : `Convert this user image request into a rich, vivid English visual prompt for a square 1:1, high-quality, bright colorful image suitable for TikTok and Facebook.${wantsText ? "" : " Strictly ensure NO text, words, or letters appear inside the image."}`;
-    const prepResponse = await withTimeout(
-      ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa AI in 100% the EXACT SAME language, dialect, and style as the user's request (whether Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, mixed, or any other language—NEVER translate to another language) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
-          maxOutputTokens: 320,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      }),
-      5000,
-      "prepareImagePrompt"
-    );
-    const parsed = JSON.parse((prepResponse.text ?? "{}").trim()) as {
+    let prepResponseText = "";
+    let lastPrepErr: unknown;
+    outerPrep: for (const candidate of keyCandidates) {
+      const ai = createGeminiClient(candidate.apiKey);
+      for (const model of TEXT_MODEL_CANDIDATES) {
+        try {
+          const prepResponse = await withTimeout(
+            ai.models.generateContent({
+              model,
+              contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa AI in 100% the EXACT SAME language, dialect, and style as the user's request (whether Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, mixed, or any other language—NEVER translate to another language) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
+              config: {
+                responseMimeType: "application/json",
+                responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
+                maxOutputTokens: 320,
+                thinkingConfig: {
+                  thinkingLevel: getThinkingLevelForTextModel(model, "prep"),
+                },
+              },
+            }),
+            5000,
+            `prepareImagePrompt(${model})`
+          );
+          prepResponseText = (prepResponse.text ?? "{}").trim();
+          break outerPrep;
+        } catch (err) {
+          lastPrepErr = err;
+          if (!isFallbackEligibleTextError(err)) {
+            break outerPrep;
+          }
+        }
+      }
+    }
+    if (!prepResponseText) {
+      throw lastPrepErr ?? new Error("Failed to prepare image prompt");
+    }
+    const parsed = JSON.parse(prepResponseText) as {
       prompt?: string;
       aspect_ratio?: string;
       reply_message?: string;
@@ -1540,9 +1636,8 @@ const DEFAULT_IMAGE_PROMPT_BY_LANG_AND_MODE: Record<Language, Record<ChatMode, s
   },
 };
 
-async function startServer() {
+export function createApiApp(): express.Express {
   const app = express();
-  const httpServer = http.createServer(app);
   app.use(express.json({ limit: "50mb" }));
 
   app.use("/api", (_req, res, next) => {
@@ -2216,8 +2311,8 @@ async function startServer() {
       return;
     }
 
-    const ai = getAiClient();
-    if (!ai) {
+    const textKeyCandidates = getTextKeyCandidates();
+    if (textKeyCandidates.length === 0) {
       res.status(500).json({
         error: "AI service is not configured on the server.",
         retryable: false,
@@ -2228,19 +2323,40 @@ async function startServer() {
 
     if (mode === "social" && !userWantsVagueImage && !forceImageInAnyMode) {
       try {
-        const response = await ai.models.generateContent({
-          model: "gemini-4-hydrogen",
-          contents: sanitizedHistory,
-          config: {
-            systemInstruction,
-            responseMimeType: "application/json",
-            responseSchema: SOCIAL_RESPONSE_SCHEMA,
-            maxOutputTokens: 1024,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          },
-        });
+        let responseText: string | undefined;
+        let lastSocialErr: unknown;
+        outerSocial: for (const candidate of textKeyCandidates) {
+          const ai = createGeminiClient(candidate.apiKey);
+          for (const model of TEXT_MODEL_CANDIDATES) {
+            try {
+              const response = await ai.models.generateContent({
+                model,
+                contents: sanitizedHistory,
+                config: {
+                  systemInstruction,
+                  responseMimeType: "application/json",
+                  responseSchema: SOCIAL_RESPONSE_SCHEMA,
+                  maxOutputTokens: 1024,
+                  thinkingConfig: {
+                    thinkingLevel: getThinkingLevelForTextModel(model, "social"),
+                  },
+                },
+              });
+              responseText = (response.text ?? "{}").trim();
+              break outerSocial;
+            } catch (err) {
+              lastSocialErr = err;
+              if (!isFallbackEligibleTextError(err)) {
+                throw err;
+              }
+            }
+          }
+        }
+        if (responseText === undefined) {
+          throw lastSocialErr ?? new Error("Social generation failed.");
+        }
 
-        const rawJson = (response.text ?? "{}").trim();
+        const rawJson = responseText;
         let parsed: { intro?: string; captions?: Array<{ vibe: string; text: string; hashtags: string[] }> };
         try {
           parsed = JSON.parse(rawJson);
@@ -2292,8 +2408,8 @@ async function startServer() {
           monthlyImageCount: syncUserMonthlyBucket(chatRequester),
         });
       } catch (err) {
-        console.error("Gemini Social API Error:", err);
         const formatted = formatApiError(err, effectiveLang);
+        console.warn("[chat:social] Gemini request failed:", formatted.message);
         res.status(formatted.status).json({
           error: formatted.message,
           retryable: formatted.retryable,
@@ -2305,6 +2421,7 @@ async function startServer() {
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders?.();
 
     if (userWantsVagueImage) {
@@ -2359,41 +2476,68 @@ async function startServer() {
           reply_message: prepared.replyMessage,
         };
       } else {
-        const stream = await ai.models.generateContentStream({
-          model: "gemini-4-hydrogen",
-          contents: sanitizedHistory,
-          config: {
-            systemInstruction: effectiveDisableImageGen
-              ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
-              : systemInstruction,
-            ...(effectiveDisableImageGen
-              ? {}
-              : { tools: [{ functionDeclarations: [generateImageDeclaration] }] }),
-            maxOutputTokens: mode === "study" ? 1536 : 1024,
-            thinkingConfig: {
-              thinkingLevel: mode === "study" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
-            },
-          },
-        });
+        let streamCompleted = false;
+        let lastStreamErr: unknown;
+        outerStream: for (const candidate of textKeyCandidates) {
+          const ai = createGeminiClient(candidate.apiKey);
+          for (const model of TEXT_MODEL_CANDIDATES) {
+            try {
+              const stream = await ai.models.generateContentStream({
+                model,
+                contents: sanitizedHistory,
+                config: {
+                  systemInstruction: effectiveDisableImageGen
+                    ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
+                    : systemInstruction,
+                  ...(effectiveDisableImageGen
+                    ? {}
+                    : { tools: [{ functionDeclarations: [generateImageDeclaration] }] }),
+                  maxOutputTokens: mode === "study" ? 1536 : 1024,
+                  thinkingConfig: {
+                    thinkingLevel: getThinkingLevelForTextModel(
+                      model,
+                      mode === "study" ? "study" : "chat"
+                    ),
+                  },
+                },
+              });
 
-        for await (const chunk of stream) {
-          const fnCalls = chunk.functionCalls;
-          if (fnCalls && fnCalls.length > 0) {
-            const imgCall = fnCalls.find((fc) => fc.name === "generate_image");
-            if (imgCall && imgCall.args) {
-              imageToolArgs = imgCall.args as {
-                prompt?: string;
-                aspect_ratio?: string;
-                reply_message?: string;
-              };
+              for await (const chunk of stream) {
+                const fnCalls = chunk.functionCalls;
+                if (fnCalls && fnCalls.length > 0) {
+                  const imgCall = fnCalls.find((fc) => fc.name === "generate_image");
+                  if (imgCall && imgCall.args) {
+                    imageToolArgs = imgCall.args as {
+                      prompt?: string;
+                      aspect_ratio?: string;
+                      reply_message?: string;
+                    };
+                  }
+                }
+
+                const text = chunk.text;
+                if (text) {
+                  accumulatedReply += text;
+                  res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
+                }
+              }
+
+              streamCompleted = true;
+              break outerStream;
+            } catch (err) {
+              lastStreamErr = err;
+              if (
+                accumulatedReply.length > 0 ||
+                imageToolArgs !== null ||
+                !isFallbackEligibleTextError(err)
+              ) {
+                throw err;
+              }
             }
           }
-
-          const text = chunk.text;
-          if (text) {
-            accumulatedReply += text;
-            res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
-          }
+        }
+        if (!streamCompleted) {
+          throw lastStreamErr ?? new Error("Gemini stream failed.");
         }
       }
 
@@ -2537,8 +2681,8 @@ async function startServer() {
       );
       res.end();
     } catch (err) {
-      console.error("Gemini Stream Error:", err);
       const formatted = formatApiError(err, effectiveLang);
+      console.warn("[chat:stream] Gemini request failed:", formatted.message);
       res.write(
         `data: ${JSON.stringify({
           error: formatted.message,
@@ -2549,14 +2693,42 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== "production") {
-    const { createServer: createViteServer } = await import("vite");
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      const status =
+        typeof (err as { status?: unknown })?.status === "number"
+          ? ((err as { status: number }).status)
+          : 500;
+      const message =
+        err instanceof Error && err.message ? err.message : "Internal server error";
+      if (!res.headersSent) {
+        res.status(status).json({ error: message });
+      }
+    }
+  );
+
+  return app;
+}
+
+export const app = createApiApp();
+
+async function startServer() {
+  const httpServer = http.createServer(app);
+
+  if (process.env.NODE_ENV !== "production" && !IS_SERVERLESS) {
+    const vitePkg = "vite";
+    const { createServer: createViteServer } = await import(vitePkg);
     const vite = await createViteServer({
       plugins: [
         {
           name: "wameed-safe-vite-client-no-hmr",
           enforce: "post",
-          transform(code, id) {
+          transform(code: string, id: string) {
             const cleanId = id.split("?")[0].replace(/\\/g, "/");
             if (cleanId.endsWith("/vite/dist/client/client.mjs")) {
               return code
@@ -2583,7 +2755,7 @@ async function startServer() {
       appType: "spa",
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (!IS_SERVERLESS) {
     const distPath = path.resolve(__dirname, "dist");
     app.use(
       "/assets",
@@ -2616,4 +2788,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!IS_SERVERLESS) {
+  void startServer();
+}
