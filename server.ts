@@ -580,9 +580,21 @@ const PLACEHOLDER_API_KEYS = new Set([
 ]);
 
 function readValidEnvKey(name: string): string | undefined {
-  const val = process.env[name]?.trim();
+  const raw = process.env[name];
+  if (typeof raw !== "string") return undefined;
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
   if (!val || PLACEHOLDER_API_KEYS.has(val)) return undefined;
   return val;
+}
+
+function getPrimaryGeminiApiKey(): string | undefined {
+  return readValidEnvKey("GEMINI_API_KEY");
 }
 
 function getSecondaryApiKey(): { apiKey: string | undefined; source: string } {
@@ -614,7 +626,7 @@ function getSecondaryApiKey(): { apiKey: string | undefined; source: string } {
 
 function getImageKeyCandidates(): Array<{ apiKey: string; source: string }> {
   const candidates: Array<{ apiKey: string; source: string }> = [];
-  const primary = readValidEnvKey("GEMINI_API_KEY");
+  const primary = getPrimaryGeminiApiKey();
   if (primary) {
     candidates.push({ apiKey: primary, source: "GEMINI_API_KEY" });
   }
@@ -636,8 +648,10 @@ function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
   });
 }
 
-function getAiClient(): GoogleGenAI {
-  return createGeminiClient(readValidEnvKey("GEMINI_API_KEY") ?? getSecondaryApiKey().apiKey);
+function getAiClient(): GoogleGenAI | null {
+  const key = getPrimaryGeminiApiKey() ?? getSecondaryApiKey().apiKey;
+  if (!key) return null;
+  return createGeminiClient(key);
 }
 
 type ChatMode = "chat" | "study" | "social";
@@ -1109,23 +1123,67 @@ function isNonRetryableQuotaOrKeyError(err: unknown): boolean {
   );
 }
 
+function extractRealGeminiError(err: unknown): string {
+  let current = (err instanceof Error ? err.message : String(err)).trim();
+  if (!current) return "Unknown Gemini API error.";
+  let meta = "";
+  for (let depth = 0; depth < 3; depth++) {
+    const idx = current.indexOf("{");
+    if (idx < 0) break;
+    try {
+      const parsed = JSON.parse(current.slice(idx)) as {
+        error?: { code?: number; message?: string; status?: string };
+        message?: string;
+      };
+      const nextMeta = [parsed?.error?.status, parsed?.error?.code]
+        .filter((v) => v !== undefined && v !== null && String(v).trim() !== "")
+        .join(" / ");
+      if (nextMeta && !meta) {
+        meta = nextMeta;
+      }
+      const apiMessage = parsed?.error?.message || parsed?.message;
+      if (typeof apiMessage === "string" && apiMessage.trim() && apiMessage.trim() !== current) {
+        current = apiMessage.trim();
+        continue;
+      }
+      break;
+    } catch {
+      break;
+    }
+  }
+  return meta && !current.includes(meta) ? `${current} (${meta})` : current;
+}
+
 function formatApiError(
   err: unknown,
-  lang: Language,
-  isImage = false
+  _lang: Language,
+  _isImage = false
 ): { status: number; message: string; retryable: boolean } {
-  const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
-  const copy = SERVER_MESSAGES[lang];
+  const realMessage = extractRealGeminiError(err);
+  const raw = realMessage.toLowerCase();
   if (
     raw.includes("limit: 0") ||
-    raw.includes("api_key_invalid") ||
+    raw.includes("api_key") ||
+    raw.includes("api key") ||
     raw.includes("permission_denied") ||
+    raw.includes("invalid_argument") ||
+    raw.includes("not_found") ||
     raw.includes("billing") ||
-    raw.includes("403")
+    raw.includes("400") ||
+    raw.includes("401") ||
+    raw.includes("403") ||
+    raw.includes("404")
   ) {
+    const status = raw.includes("limit: 0")
+      ? 429
+      : raw.includes("404") || raw.includes("not_found")
+        ? 404
+        : raw.includes("400") || raw.includes("invalid")
+          ? 400
+          : 403;
     return {
-      status: raw.includes("limit: 0") ? 429 : 403,
-      message: isImage ? copy.paidImageKey : copy.apiKeyError,
+      status,
+      message: realMessage,
       retryable: false,
     };
   }
@@ -1142,13 +1200,13 @@ function formatApiError(
   ) {
     return {
       status: raw.includes("503") || raw.includes("overloaded") ? 503 : 429,
-      message: isImage ? copy.rateLimitImage : copy.rateLimitChat,
-      retryable: true,
+      message: realMessage,
+      retryable: false,
     };
   }
   return {
     status: 500,
-    message: isImage ? copy.imageFailed : copy.chatFailed,
+    message: realMessage,
     retryable: true,
   };
 }
@@ -1282,6 +1340,9 @@ async function prepareImagePrompt(
   const wantsText = wantsTextInsideImage(rawPrompt);
   try {
     const ai = getAiClient();
+    if (!ai) {
+      throw new Error("Gemini API key is missing.");
+    }
     const guidance = hasReferenceImages
       ? `The user uploaded their own photo to edit/enhance. Convert their request into an English editing prompt that improves lighting (bright, crisp, flattering), makes the background cleaner and tidier, keeps bright vibrant colors suitable for TikTok and Facebook in 1:1 square format, and STRICTLY preserves the person's exact face and identity without any facial alteration.${wantsText ? "" : " Strictly NO text, words, or watermarks inside the image."}`
       : `Convert this user image request into a rich, vivid English visual prompt for a square 1:1, high-quality, bright colorful image suitable for TikTok and Facebook.${wantsText ? "" : " Strictly ensure NO text, words, or letters appear inside the image."}`;
@@ -2156,6 +2217,13 @@ async function startServer() {
     }
 
     const ai = getAiClient();
+    if (!ai) {
+      res.status(500).json({
+        error: "AI service is not configured on the server.",
+        retryable: false,
+      });
+      return;
+    }
     const systemInstruction = buildSystemInstruction(mode, uiLang);
 
     if (mode === "social" && !userWantsVagueImage && !forceImageInAnyMode) {
@@ -2453,8 +2521,8 @@ async function startServer() {
       } else {
         res.write(
           `data: ${JSON.stringify({
-            error: SERVER_MESSAGES[effectiveLang].rateLimitChat,
-            retryable: true,
+            error: "Gemini returned an empty response.",
+            retryable: false,
           })}\n\n`
         );
         res.end();

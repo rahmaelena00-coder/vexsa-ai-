@@ -42,6 +42,63 @@ import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 
+function extractApiErrorMessage(err: unknown): string {
+  let current = (
+    err instanceof Error
+      ? err.message
+      : typeof err === "string"
+        ? err
+        : JSON.stringify(err)
+  )?.trim();
+
+  if (!current) return "Request failed.";
+
+  let meta = "";
+  for (let depth = 0; depth < 3; depth++) {
+    const jsonStart = current.indexOf("{");
+    if (jsonStart < 0) break;
+    try {
+      const parsed = JSON.parse(current.slice(jsonStart)) as {
+        error?: { code?: number; message?: string; status?: string };
+        message?: string;
+      };
+      const nextMeta = [parsed?.error?.status, parsed?.error?.code]
+        .filter((v) => v !== undefined && v !== null && String(v).trim() !== "")
+        .join(" / ");
+      if (nextMeta && !meta) {
+        meta = nextMeta;
+      }
+      const apiMsg = parsed?.error?.message || parsed?.message;
+      if (typeof apiMsg === "string" && apiMsg.trim() && apiMsg.trim() !== current) {
+        current = apiMsg.trim();
+        continue;
+      }
+      break;
+    } catch {
+      break;
+    }
+  }
+
+  return meta && !current.includes(meta) ? `${current} (${meta})` : current;
+}
+
+function isNonRetryableApiError(err: unknown): boolean {
+  const msg = extractApiErrorMessage(err).toLowerCase();
+  return (
+    msg.includes("400") ||
+    msg.includes("401") ||
+    msg.includes("403") ||
+    msg.includes("404") ||
+    msg.includes("429") ||
+    msg.includes("permission_denied") ||
+    msg.includes("invalid_argument") ||
+    msg.includes("not_found") ||
+    msg.includes("unauthenticated") ||
+    msg.includes("quota") ||
+    msg.includes("resource_exhausted")
+  );
+}
+
 const AboutUsView = lazy(() =>
   import("./components/AboutUsView").then((m) => ({ default: m.AboutUsView }))
 );
@@ -1451,6 +1508,7 @@ export default function App() {
     try {
       let succeeded = false;
       let countedAsImageError = false;
+      let lastErrorMessage: string | null = null;
 
       for (let retryAttempt = 0; retryAttempt <= MAX_CHAT_RETRIES; retryAttempt++) {
         if (controller.signal.aborted) return;
@@ -1492,6 +1550,7 @@ export default function App() {
             return;
           }
 
+          const contentType = res.headers.get("content-type") || "";
           if (!res.ok) {
             const errData = (await res.json().catch(() => ({}))) as {
               error?: string;
@@ -1509,16 +1568,32 @@ export default function App() {
               monthlyErr.isMonthlyLimit = true;
               throw monthlyErr;
             }
-            const apiErr = new Error(errData.error || t.connectionError) as Error & {
+            const apiErr = new Error(
+              errData.error || t.connectionError
+            ) as Error & {
               nonRetryable?: boolean;
             };
-            if (res.status === 400 && errData.retryable !== true) {
+            if (
+              res.status === 404 ||
+              errData.retryable === false ||
+              (res.status >= 400 && res.status < 500)
+            ) {
               apiErr.nonRetryable = true;
             }
             throw apiErr;
           }
 
-          const contentType = res.headers.get("content-type") || "";
+          if (
+            !contentType.includes("text/event-stream") &&
+            !contentType.includes("application/json")
+          ) {
+            const unavailableErr = new Error(t.connectionError) as Error & {
+              nonRetryable?: boolean;
+            };
+            unavailableErr.nonRetryable = true;
+            throw unavailableErr;
+          }
+
           if (currentMode === "social" && contentType.includes("application/json")) {
             const json = (await res.json()) as {
               type: "social";
@@ -1791,6 +1866,7 @@ export default function App() {
           if ((attemptErr as Error).name === "AbortError" || controller.signal.aborted) {
             throw attemptErr;
           }
+          lastErrorMessage = extractApiErrorMessage(attemptErr);
           const isMonthlyLimitErr =
             attemptErr instanceof Error &&
             Boolean((attemptErr as Error & { isMonthlyLimit?: boolean }).isMonthlyLimit);
@@ -1814,8 +1890,9 @@ export default function App() {
             break;
           }
           const isNonRetryable =
-            attemptErr instanceof Error &&
-            Boolean((attemptErr as Error & { nonRetryable?: boolean }).nonRetryable);
+            (attemptErr instanceof Error &&
+              Boolean((attemptErr as Error & { nonRetryable?: boolean }).nonRetryable)) ||
+            isNonRetryableApiError(attemptErr);
           if (isNonRetryable || retryAttempt >= MAX_CHAT_RETRIES) {
             break;
           }
@@ -1848,10 +1925,10 @@ export default function App() {
             m.id === assistantMsgId
               ? {
                   ...m,
-                  text: t.busyTryAgain,
+                  text: lastErrorMessage || t.connectionError,
                   error: true,
                   isImageError: false,
-                  isBusyError: true,
+                  isBusyError: false,
                   isRetrying: false,
                   isGeneratingImage: false,
                 }
@@ -1864,15 +1941,16 @@ export default function App() {
       if (trimmed) {
         setComposerInput((prev) => (prev.trim() ? prev : trimmed));
       }
+      const realError = extractApiErrorMessage(err);
       updateConversationMessages(convId, (msgs) =>
         msgs.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
-                text: t.busyTryAgain,
+                text: realError || t.connectionError,
                 error: true,
                 isImageError: false,
-                isBusyError: true,
+                isBusyError: false,
                 isRetrying: false,
                 isGeneratingImage: false,
               }
