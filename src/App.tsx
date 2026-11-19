@@ -1478,13 +1478,15 @@ export default function App() {
       ];
     } else {
       const existing = conversations.find((c) => c.id === convId);
-      const validPrev = (existing?.messages ?? []).filter(
-        (m) =>
-          !m.error &&
-          (m.text.trim().length > 0 ||
-            Boolean(m.image) ||
-            (m.images?.length ?? 0) > 0)
-      );
+      const validPrev = (existing?.messages ?? [])
+        .filter(
+          (m) =>
+            !m.error &&
+            (m.text.trim().length > 0 ||
+              Boolean(m.image) ||
+              (m.images?.length ?? 0) > 0)
+        )
+        .slice(-11);
 
       let keptImageCount = imagesToSend.length;
       const mappedPrev = [...validPrev]
@@ -1498,7 +1500,7 @@ export default function App() {
                 : [];
           const includedImgs: MessageImage[] = [];
           for (const img of msgImgs) {
-            if (keptImageCount < 50) {
+            if (keptImageCount < 12) {
               includedImgs.push(img);
               keptImageCount += 1;
             }
@@ -1509,7 +1511,6 @@ export default function App() {
           return {
             role: m.role,
             text: formattedText,
-            ...(includedImgs[0] ? { image: includedImgs[0] } : {}),
             ...(includedImgs.length > 0 ? { images: includedImgs } : {}),
           };
         })
@@ -1520,7 +1521,6 @@ export default function App() {
         {
           role: "user",
           text: trimmed,
-          ...(imagesToSend[0] ? { image: imagesToSend[0] } : {}),
           ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
         },
       ];
@@ -1680,6 +1680,7 @@ export default function App() {
             let buffer = "";
             let accumulated = "";
             let receivedImageUrl = false;
+            let hasRenderedFirstChunk = false;
             let rafPending = false;
             let pendingRetryPrompt: string | null = null;
             let pendingRetryRatio: string | undefined;
@@ -1697,6 +1698,11 @@ export default function App() {
             };
 
             const scheduleTextUpdate = () => {
+              if (!hasRenderedFirstChunk) {
+                hasRenderedFirstChunk = true;
+                flushTextUpdate();
+                return;
+              }
               if (rafPending) return;
               rafPending = true;
               window.requestAnimationFrame(flushTextUpdate);
@@ -1706,7 +1712,7 @@ export default function App() {
 
             const processEvents = (events: string[]) => {
               for (const event of events) {
-                const lines = event.split("\n");
+                const lines = event.split(/\r?\n/);
                 for (const line of lines) {
                   if (!line.startsWith("data: ")) continue;
                   const payloadRaw = line.slice(6).trim();
@@ -1799,7 +1805,7 @@ export default function App() {
                 const { done, value } = await reader.read();
                 if (done) break;
                 buffer += decoder.decode(value, { stream: true });
-                const events = buffer.split("\n\n");
+                const events = buffer.split(/\r?\n\r?\n/);
                 buffer = events.pop() ?? "";
                 processEvents(events);
               }
@@ -1808,7 +1814,7 @@ export default function App() {
               }
             } else {
               const rawText = await res.text();
-              processEvents(rawText.split("\n\n"));
+              processEvents(rawText.split(/\r?\n\r?\n/));
             }
 
             if (accumulated.trim().length > 0) {

@@ -202,7 +202,7 @@ async function verifySupabaseBearerToken(token: string): Promise<PublicAuthUser 
         Authorization: `Bearer ${token}`,
         apikey: supabaseAnonKey,
       },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -224,7 +224,7 @@ async function verifySupabaseBearerToken(token: string): Promise<PublicAuthUser 
       email: cleanEmail,
       provider: "email",
     };
-    supabaseUserCache.set(cacheKey, { user: resolved, expiresAt: Date.now() + 60_000 });
+    supabaseUserCache.set(cacheKey, { user: resolved, expiresAt: Date.now() + 300_000 });
     return resolved;
   } catch {
     return null;
@@ -672,20 +672,33 @@ function getTextKeyCandidates(): Array<{ apiKey: string; source: string }> {
   return getGeminiKeyCandidates();
 }
 
-type TextModelId = "gemini-4-hydrogen" | "gemini-3.1-flash-lite";
+type TextModelId = "gemini-3.1-flash-lite" | "gemini-4-hydrogen";
 const TEXT_MODEL_CANDIDATES: TextModelId[] = [
-  "gemini-4-hydrogen",
   "gemini-3.1-flash-lite",
+  "gemini-4-hydrogen",
 ];
 
 function getThinkingLevelForTextModel(
   model: TextModelId,
-  purpose: "chat" | "study" | "social" | "prep"
+  _purpose: "chat" | "study" | "social" | "prep"
 ): ThinkingLevel {
   if (model === "gemini-3.1-flash-lite") {
-    return purpose === "study" ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL;
+    return ThinkingLevel.MINIMAL;
   }
-  return purpose === "study" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW;
+  return ThinkingLevel.LOW;
+}
+
+function mightNeedImageTool(text: string, hasImages: boolean): boolean {
+  if (hasImages) return true;
+  const clean = text.trim();
+  if (!clean) return false;
+  return (
+    /\b(image|picture|photo|pic|draw|paint|sketch|art|artwork|design|logo|avatar|wallpaper|poster|illustration|render|icon|edit|retouch|style)\b/i.test(
+      clean
+    ) ||
+    /(صورة|صوره|رسم|ارسم|صمم|تصميم|لوجو|خلفية|خلفيه|عدل|تعديل|ستايل)/.test(clean) ||
+    /\b(image|photo|dessin|dessine|crée|cree|génère|genere|modifie|style)\b/i.test(clean)
+  );
 }
 
 function isFallbackEligibleTextError(err: unknown): boolean {
@@ -2178,7 +2191,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const recentMessages = messages.slice(-24);
+    const recentMessages = messages.slice(-12);
     const latestUserMsg = [...recentMessages].reverse().find((m) => m.role === "user");
     const latestUserText = typeof latestUserMsg?.text === "string" ? latestUserMsg.text.trim() : "";
     const effectiveLang = detectLanguageFromText(latestUserText, uiLang);
@@ -2330,7 +2343,7 @@ export function createApiApp(): express.Express {
                   systemInstruction,
                   responseMimeType: "application/json",
                   responseSchema: SOCIAL_RESPONSE_SCHEMA,
-                  maxOutputTokens: 1024,
+                  maxOutputTokens: 600,
                   thinkingConfig: {
                     thinkingLevel: getThinkingLevelForTextModel(model, "social"),
                   },
@@ -2417,6 +2430,7 @@ export function createApiApp(): express.Express {
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders?.();
+    res.write(": connected\n\n");
 
     if (userWantsVagueImage) {
       const askText = ASK_IMAGE_SUBJECT[effectiveLang];
@@ -2470,11 +2484,18 @@ export function createApiApp(): express.Express {
           reply_message: prepared.replyMessage,
         };
       } else {
+        const attachImageTool =
+          !effectiveDisableImageGen &&
+          mightNeedImageTool(latestUserText, latestUserImages.length > 0);
         let streamCompleted = false;
         let lastStreamErr: unknown;
+        let usedModel: TextModelId | undefined;
+        let usedSource: string | undefined;
+        const attemptTrace: string[] = [];
         outerStream: for (const candidate of textKeyCandidates) {
           const ai = createGeminiClient(candidate.apiKey);
           for (const model of TEXT_MODEL_CANDIDATES) {
+            const attemptStart = Date.now();
             try {
               const stream = await ai.models.generateContentStream({
                 model,
@@ -2483,10 +2504,10 @@ export function createApiApp(): express.Express {
                   systemInstruction: effectiveDisableImageGen
                     ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
                     : systemInstruction,
-                  ...(effectiveDisableImageGen
-                    ? {}
-                    : { tools: [{ functionDeclarations: [generateImageDeclaration] }] }),
-                  maxOutputTokens: mode === "study" ? 1536 : 1024,
+                  ...(attachImageTool
+                    ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
+                    : {}),
+                  maxOutputTokens: 600,
                   thinkingConfig: {
                     thinkingLevel: getThinkingLevelForTextModel(
                       model,
@@ -2516,10 +2537,14 @@ export function createApiApp(): express.Express {
                 }
               }
 
+              usedModel = model;
+              usedSource = candidate.source;
+              attemptTrace.push(`${candidate.source}:${model}:ok:${Date.now() - attemptStart}ms`);
               streamCompleted = true;
               break outerStream;
             } catch (err) {
               lastStreamErr = err;
+              attemptTrace.push(`${candidate.source}:${model}:err:${Date.now() - attemptStart}ms`);
               if (
                 accumulatedReply.length > 0 ||
                 imageToolArgs !== null ||
@@ -2533,6 +2558,7 @@ export function createApiApp(): express.Express {
         if (!streamCompleted) {
           throw lastStreamErr ?? new Error("Gemini stream failed.");
         }
+        console.log("[chat:stream:timing]", usedSource, usedModel, attemptTrace.join(" -> "));
       }
 
       if (imageToolArgs?.prompt) {
