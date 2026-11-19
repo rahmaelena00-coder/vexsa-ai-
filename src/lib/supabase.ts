@@ -1,52 +1,37 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
+import type { UserProfile } from "../types";
 
-interface SupabaseConfig {
-  url: string;
-  anonKey: string;
-}
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim() || "";
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() || "";
 
-let clientPromise: Promise<SupabaseClient | null> | null = null;
+export const supabaseConfigError: string | null =
+  !supabaseUrl || !supabaseAnonKey
+    ? "Supabase environment variables are missing: please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY."
+    : null;
 
-function readBuildTimeConfig(): SupabaseConfig | null {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
-  const url = env.VITE_SUPABASE_URL?.trim();
-  const anonKey = env.VITE_SUPABASE_ANON_KEY?.trim();
-  return url && anonKey ? { url, anonKey } : null;
-}
-
-// Falls back to the server so the app still works when the VITE_ variables
-// were not present at build time (the server also reads SUPABASE_URL / SUPABASE_ANON_KEY).
-async function fetchRuntimeConfig(): Promise<SupabaseConfig | null> {
-  try {
-    const res = await fetch("/api/auth/config");
-    if (!res.ok) return null;
-    const data = (await res.json()) as { supabaseUrl?: string | null; supabaseAnonKey?: string | null };
-    return data.supabaseUrl && data.supabaseAnonKey
-      ? { url: data.supabaseUrl, anonKey: data.supabaseAnonKey }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-export function getSupabase(): Promise<SupabaseClient | null> {
-  if (!clientPromise) {
-    clientPromise = (async () => {
-      const config = readBuildTimeConfig() ?? (await fetchRuntimeConfig());
-      if (!config) {
-        console.error("Supabase config missing: set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.");
-        return null;
-      }
-      return createClient(config.url, config.anonKey, {
+export const supabase: SupabaseClient | null =
+  supabaseUrl && supabaseAnonKey
+    ? createClient(supabaseUrl, supabaseAnonKey, {
         auth: {
-          flowType: "pkce",
           persistSession: true,
           autoRefreshToken: true,
           detectSessionInUrl: true,
-          storageKey: "vexsa_supabase_auth",
         },
-      });
-    })();
-  }
-  return clientPromise;
+      })
+    : null;
+
+export function mapSupabaseUser(user: User): UserProfile {
+  const email = (user.email || "").trim().toLowerCase();
+  const metaName =
+    typeof user.user_metadata?.full_name === "string"
+      ? user.user_metadata.full_name.trim()
+      : typeof user.user_metadata?.name === "string"
+        ? user.user_metadata.name.trim()
+        : "";
+  return {
+    id: user.id,
+    name: metaName || (email ? email.split("@")[0] : "User"),
+    email,
+    provider: "email",
+  };
 }

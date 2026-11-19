@@ -1,5 +1,4 @@
-import dotenv from "dotenv";
-dotenv.config({ path: [".env.development.local", ".env.local", ".env"], quiet: true });
+import "dotenv/config";
 import http from "http";
 import crypto from "crypto";
 import express from "express";
@@ -8,12 +7,6 @@ import fs from "fs/promises";
 import { existsSync, readFileSync } from "fs";
 import { fileURLToPath } from "url";
 import { type FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
-import {
-  createClient as createSupabaseClient,
-  type Session,
-  type SupabaseClient,
-  type User as SupabaseUser,
-} from "@supabase/supabase-js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,55 +14,23 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const MANAGER_PASSWORD = process.env.MANAGER_PASSWORD || "2426";
 const STATS_FILE_PATH = path.resolve(__dirname, ".wameed-stats.json");
+const AUTH_FILE_PATH = path.resolve(__dirname, ".wameed-auth.json");
+const SESSION_COOKIE_NAME = "wameed_session";
+
 const MAX_MONTHLY_IMAGES = 50;
-const GEMINI_CHAT_MODEL = process.env.GEMINI_CHAT_MODEL?.trim() || "gemini-3.6-flash";
-const DAILY_MESSAGE_LIMIT = 1000;
-const DAILY_LIMIT_MESSAGE = "You finished your messages for today, try again tomorrow";
-const ACCOUNT_NOT_FOUND_MESSAGE = "Account not found, please create a new account";
 
-function readFirstEnv(...names: string[]): string {
-  for (const name of names) {
-    const val = process.env[name]?.trim();
-    if (val) return val;
-  }
-  return "";
+interface AuthAccount {
+  id: string;
+  name: string;
+  email: string;
+  provider: "email" | "google";
+  passwordHash?: string;
+  createdAt: number;
 }
 
-const SUPABASE_URL = readFirstEnv("VITE_SUPABASE_URL", "SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
-const SUPABASE_ANON_KEY = readFirstEnv(
-  "VITE_SUPABASE_ANON_KEY",
-  "SUPABASE_ANON_KEY",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY"
-);
-const SUPABASE_SERVICE_ROLE_KEY = readFirstEnv("SUPABASE_SERVICE_ROLE_KEY");
-
-if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-  console.error(
-    "Supabase is not configured: set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or SUPABASE_URL / SUPABASE_ANON_KEY)."
-  );
-}
-if (!SUPABASE_SERVICE_ROLE_KEY) {
-  console.error("SUPABASE_SERVICE_ROLE_KEY is missing: login checks and the daily message counter need it.");
-}
-
-const SERVER_AUTH_OPTIONS = {
-  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-} as const;
-
-let supabaseAdminClient: SupabaseClient | null = null;
-
-function getSupabaseAdmin(): SupabaseClient | null {
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return null;
-  if (!supabaseAdminClient) {
-    supabaseAdminClient = createSupabaseClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SERVER_AUTH_OPTIONS);
-  }
-  return supabaseAdminClient;
-}
-
-// A fresh client per sign-in keeps one user's session from leaking into another request.
-function createSupabaseAnon(): SupabaseClient | null {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
-  return createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, SERVER_AUTH_OPTIONS);
+interface PersistedAuthStore {
+  secret: string;
+  accounts: AuthAccount[];
 }
 
 interface PublicAuthUser {
@@ -79,93 +40,223 @@ interface PublicAuthUser {
   provider: "email" | "google";
 }
 
-function toPublicAuthUser(user: SupabaseUser): PublicAuthUser {
-  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-  const email = (user.email ?? "").toLowerCase();
-  const rawName =
-    (typeof meta.name === "string" && meta.name) ||
-    (typeof meta.full_name === "string" && meta.full_name) ||
-    email.split("@")[0] ||
-    "User";
+function loadAuthStore(): PersistedAuthStore {
+  try {
+    if (existsSync(AUTH_FILE_PATH)) {
+      const raw = readFileSync(AUTH_FILE_PATH, "utf8");
+      const parsed = JSON.parse(raw) as Partial<PersistedAuthStore>;
+      return {
+        secret:
+          typeof parsed.secret === "string" && parsed.secret.length >= 32
+            ? parsed.secret
+            : crypto.randomBytes(32).toString("hex"),
+        accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
+      };
+    }
+  } catch {
+    // Fallback to fresh store
+  }
   return {
-    id: user.id,
-    name: rawName.trim().slice(0, 80),
-    email,
-    provider: user.app_metadata?.provider === "google" ? "google" : "email",
+    secret: crypto.randomBytes(32).toString("hex"),
+    accounts: [],
   };
 }
 
-const VERIFIED_TOKEN_TTL_MS = 60_000;
-const verifiedTokenCache = new Map<string, { user: PublicAuthUser; expiresAt: number }>();
+const authStore: PersistedAuthStore = loadAuthStore();
 
-async function extractAuthenticatedUser(req: express.Request): Promise<PublicAuthUser | null> {
+function persistAuthStore(): void {
+  void fs
+    .writeFile(AUTH_FILE_PATH, JSON.stringify(authStore), "utf8")
+    .catch((err) => console.error("Auth write error:", err));
+}
+
+if (!existsSync(AUTH_FILE_PATH)) {
+  persistAuthStore();
+}
+
+function getSessionSecret(): string {
+  return process.env.SESSION_SECRET?.trim() || authStore.secret;
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const parts = stored.split(":");
+  if (parts.length !== 2) return false;
+  const [salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  const expectedBuf = Buffer.from(expectedHex, "hex");
+  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  if (expectedBuf.length !== derivedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, derivedBuf);
+}
+
+function createSessionToken(user: PublicAuthUser): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      provider: user.provider,
+      iat: Date.now(),
+    })
+  ).toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(payload)
+    .digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token?: string): PublicAuthUser | null {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  if (!payload || !sig) return null;
+  const expectedSig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(payload)
+    .digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8")
+    ) as Partial<PublicAuthUser>;
+    if (
+      typeof parsed.id === "string" &&
+      typeof parsed.email === "string" &&
+      typeof parsed.name === "string"
+    ) {
+      return {
+        id: parsed.id,
+        name: parsed.name,
+        email: parsed.email,
+        provider: parsed.provider === "google" ? "google" : "email",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(header?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = decodeURIComponent(part.slice(eq + 1).trim());
+    if (key) out[key] = val;
+  }
+  return out;
+}
+
+function extractAuthenticatedUser(req: express.Request): PublicAuthUser | null {
   const authHeader = req.headers.authorization;
-  if (typeof authHeader !== "string" || !authHeader.startsWith("Bearer ")) return null;
-  const token = authHeader.slice(7).trim();
-  if (!token) return null;
+  if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+    const bearerUser = verifySessionToken(authHeader.slice(7).trim());
+    if (bearerUser) return bearerUser;
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  return verifySessionToken(cookieToken);
+}
 
-  const cached = verifiedTokenCache.get(token);
-  if (cached && cached.expiresAt > Date.now()) return cached.user;
+const supabaseUserCache = new Map<string, { user: PublicAuthUser; expiresAt: number }>();
 
-  const client = getSupabaseAdmin() ?? createSupabaseAnon();
-  if (!client) return null;
+async function verifySupabaseBearerToken(token: string): Promise<PublicAuthUser | null> {
+  const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "");
+  const supabaseAnonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
+  if (!supabaseUrl || !supabaseAnonKey || !token) return null;
+
+  const cacheKey = crypto.createHash("sha256").update(token).digest("hex");
+  const cached = supabaseUserCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.user;
+  }
 
   try {
-    const { data, error } = await client.auth.getUser(token);
-    if (error || !data.user) {
-      verifiedTokenCache.delete(token);
-      return null;
+    const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: supabaseAnonKey,
+      },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      id?: string;
+      email?: string;
+      user_metadata?: { full_name?: string; name?: string };
+    };
+    if (!data?.id || !data?.email) return null;
+    const cleanEmail = data.email.trim().toLowerCase();
+    const metaName =
+      typeof data.user_metadata?.full_name === "string"
+        ? data.user_metadata.full_name.trim()
+        : typeof data.user_metadata?.name === "string"
+          ? data.user_metadata.name.trim()
+          : "";
+    const resolved: PublicAuthUser = {
+      id: data.id,
+      name: metaName || cleanEmail.split("@")[0] || "User",
+      email: cleanEmail,
+      provider: "email",
+    };
+    supabaseUserCache.set(cacheKey, { user: resolved, expiresAt: Date.now() + 60_000 });
+    return resolved;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveAuthenticatedUser(req: express.Request): Promise<PublicAuthUser | null> {
+  const local = extractAuthenticatedUser(req);
+  if (local) return local;
+
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token) {
+      return await verifySupabaseBearerToken(token);
     }
-    const user = toPublicAuthUser(data.user);
-    if (verifiedTokenCache.size > 1000) verifiedTokenCache.clear();
-    verifiedTokenCache.set(token, { user, expiresAt: Date.now() + VERIFIED_TOKEN_TTL_MS });
-    return user;
-  } catch (err) {
-    console.error("Supabase token verification failed:", err);
-    return null;
   }
+  return null;
 }
 
-function sessionPayload(user: SupabaseUser, session: Session) {
+function setSessionCookie(res: express.Response, token: string): void {
+  const maxAge = 30 * 24 * 60 * 60;
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+  );
+}
+
+function clearSessionCookie(res: express.Response): void {
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+  );
+}
+
+function toPublicAuthUser(account: AuthAccount): PublicAuthUser {
   return {
-    user: toPublicAuthUser(user),
-    token: session.access_token,
-    refreshToken: session.refresh_token,
+    id: account.id,
+    name: account.name,
+    email: account.email,
+    provider: account.provider,
   };
-}
-
-async function consumeDailyMessage(
-  userId: string
-): Promise<{ allowed: boolean; used: number } | null> {
-  const admin = getSupabaseAdmin();
-  if (!admin) return null;
-  const { data, error } = await admin.rpc("consume_daily_message", {
-    p_user_id: userId,
-    p_limit: DAILY_MESSAGE_LIMIT,
-  });
-  if (error) {
-    console.error("Daily message counter error:", error.message);
-    return null;
-  }
-  const row = (Array.isArray(data) ? data[0] : data) as { allowed?: boolean; used?: number } | null;
-  return { allowed: Boolean(row?.allowed), used: Number(row?.used ?? 0) };
-}
-
-async function getDailyMessageUsage(userId: string): Promise<number> {
-  const admin = getSupabaseAdmin();
-  if (!admin) return 0;
-  const { data, error } = await admin.rpc("get_daily_message_usage", { p_user_id: userId });
-  if (error) {
-    console.error("Daily message usage read error:", error.message);
-    return 0;
-  }
-  return Number(data ?? 0);
-}
-
-function msUntilUtcMidnight(): number {
-  const now = new Date();
-  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
-  return next - now.getTime();
 }
 
 interface AdminUserEntry {
@@ -523,7 +614,7 @@ function getSecondaryApiKey(): { apiKey: string | undefined; source: string } {
 
 function getImageKeyCandidates(): Array<{ apiKey: string; source: string }> {
   const candidates: Array<{ apiKey: string; source: string }> = [];
-  const primary = getPrimaryGeminiKey();
+  const primary = readValidEnvKey("GEMINI_API_KEY");
   if (primary) {
     candidates.push({ apiKey: primary, source: "GEMINI_API_KEY" });
   }
@@ -545,17 +636,8 @@ function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
   });
 }
 
-function getPrimaryGeminiKey(): string | undefined {
-  return readValidEnvKey("VITE_GEMINI_API_KEY") ?? readValidEnvKey("GEMINI_API_KEY");
-}
-
-let cachedAiClient: GoogleGenAI | null = null;
-
 function getAiClient(): GoogleGenAI {
-  if (!cachedAiClient) {
-    cachedAiClient = createGeminiClient(getPrimaryGeminiKey() ?? getSecondaryApiKey().apiKey);
-  }
-  return cachedAiClient;
+  return createGeminiClient(readValidEnvKey("GEMINI_API_KEY") ?? getSecondaryApiKey().apiKey);
 }
 
 type ChatMode = "chat" | "study" | "social";
@@ -1205,13 +1287,13 @@ async function prepareImagePrompt(
       : `Convert this user image request into a rich, vivid English visual prompt for a square 1:1, high-quality, bright colorful image suitable for TikTok and Facebook.${wantsText ? "" : " Strictly ensure NO text, words, or letters appear inside the image."}`;
     const prepResponse = await withTimeout(
       ai.models.generateContent({
-        model: GEMINI_CHAT_MODEL,
+        model: "gemini-4-hydrogen",
         contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa AI in 100% the EXACT SAME language, dialect, and style as the user's request (whether Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, mixed, or any other language—NEVER translate to another language) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
         config: {
           responseMimeType: "application/json",
           responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
           maxOutputTokens: 320,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       }),
       5000,
@@ -1413,16 +1495,15 @@ async function startServer() {
   });
 
   app.get("/api/auth/config", (_req, res) => {
-    res.setHeader("Cache-Control", "public, max-age=300");
+    const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim() || null;
     res.json({
-      supabaseUrl: SUPABASE_URL || null,
-      supabaseAnonKey: SUPABASE_ANON_KEY || null,
-      googleEnabled: Boolean(SUPABASE_URL && SUPABASE_ANON_KEY),
+      googleEnabled: Boolean(googleClientId),
+      googleClientId,
     });
   });
 
   app.get("/api/auth/me", async (req, res) => {
-    const authUser = await extractAuthenticatedUser(req);
+    const authUser = await resolveAuthenticatedUser(req);
     if (!authUser) {
       res.status(401).json({ error: "Please login to use Vexsa AI" });
       return;
@@ -1430,22 +1511,7 @@ async function startServer() {
     res.json({ user: authUser });
   });
 
-  app.get("/api/usage", async (req, res) => {
-    const authUser = await extractAuthenticatedUser(req);
-    if (!authUser) {
-      res.status(401).json({ error: "Please login to use Vexsa AI" });
-      return;
-    }
-    const used = await getDailyMessageUsage(authUser.id);
-    res.json({
-      used,
-      limit: DAILY_MESSAGE_LIMIT,
-      remaining: Math.max(0, DAILY_MESSAGE_LIMIT - used),
-      resetsInMs: msUntilUtcMidnight(),
-    });
-  });
-
-  app.post("/api/auth/register", async (req, res) => {
+  app.post("/api/auth/register", (req, res) => {
     const { name, email, password } = (req.body ?? {}) as {
       name?: string;
       email?: string;
@@ -1468,46 +1534,30 @@ async function startServer() {
       return;
     }
 
-    const admin = getSupabaseAdmin();
-    const anon = createSupabaseAnon();
-    if (!admin || !anon) {
-      res.status(503).json({ error: "Sign-up is temporarily unavailable. Please try again later." });
+    const existing = authStore.accounts.find((a) => a.email === cleanEmail);
+    if (existing) {
+      res.status(409).json({ error: "An account with this email already exists. Please login." });
       return;
     }
 
-    const { error: createError } = await admin.auth.admin.createUser({
+    const account: AuthAccount = {
+      id: `usr_${crypto.randomBytes(8).toString("hex")}`,
+      name: cleanName,
       email: cleanEmail,
-      password: rawPassword,
-      email_confirm: true,
-      user_metadata: { name: cleanName },
-    });
-    if (createError) {
-      if (createError.code === "email_exists" || /already/i.test(createError.message)) {
-        res.status(409).json({ error: "An account with this email already exists. Please login." });
-        return;
-      }
-      if (createError.code === "weak_password") {
-        res.status(400).json({ error: createError.message });
-        return;
-      }
-      console.error("Supabase createUser error:", createError.code, createError.message);
-      res.status(500).json({ error: "Could not create your account. Please try again." });
-      return;
-    }
+      provider: "email",
+      passwordHash: hashPassword(rawPassword),
+      createdAt: Date.now(),
+    };
+    authStore.accounts.unshift(account);
+    persistAuthStore();
 
-    const { data, error } = await anon.auth.signInWithPassword({
-      email: cleanEmail,
-      password: rawPassword,
-    });
-    if (error || !data.session || !data.user) {
-      console.error("Supabase sign-in after sign-up failed:", error?.code, error?.message);
-      res.status(500).json({ error: "Account created. Please login." });
-      return;
-    }
-    res.json(sessionPayload(data.user, data.session));
+    const publicUser = toPublicAuthUser(account);
+    const token = createSessionToken(publicUser);
+    setSessionCookie(res, token);
+    res.json({ user: publicUser, token });
   });
 
-  app.post("/api/auth/login", async (req, res) => {
+  app.post("/api/auth/login", (req, res) => {
     const { email, password } = (req.body ?? {}) as {
       email?: string;
       password?: string;
@@ -1520,54 +1570,86 @@ async function startServer() {
       return;
     }
 
-    const anon = createSupabaseAnon();
-    if (!anon) {
-      res.status(503).json({ error: "Login is temporarily unavailable. Please try again later." });
+    const account = authStore.accounts.find((a) => a.email === cleanEmail);
+    if (!account || !account.passwordHash || !verifyPassword(rawPassword, account.passwordHash)) {
+      res.status(401).json({ error: "Invalid email or password." });
       return;
     }
 
-    const { data, error } = await anon.auth.signInWithPassword({
-      email: cleanEmail,
-      password: rawPassword,
-    });
+    const publicUser = toPublicAuthUser(account);
+    const token = createSessionToken(publicUser);
+    setSessionCookie(res, token);
+    res.json({ user: publicUser, token });
+  });
 
-    if (!error && data.session && data.user) {
-      res.json(sessionPayload(data.user, data.session));
+  app.post("/api/auth/google", async (req, res) => {
+    const configuredClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    if (!configuredClientId) {
+      res.status(501).json({
+        error: "Google Sign-In is not configured on this server. Please login with Email and Password.",
+      });
       return;
     }
 
-    if (error?.code === "invalid_credentials" || /invalid login credentials/i.test(error?.message ?? "")) {
-      const admin = getSupabaseAdmin();
-      if (admin) {
-        const { data: exists, error: rpcError } = await admin.rpc("auth_email_exists", {
-          p_email: cleanEmail,
-        });
-        if (!rpcError && exists === false) {
-          res.status(404).json({ error: ACCOUNT_NOT_FOUND_MESSAGE, code: "account_not_found" });
-          return;
-        }
+    const { credential } = (req.body ?? {}) as { credential?: string };
+    if (typeof credential !== "string" || !credential.trim()) {
+      res.status(400).json({ error: "Missing Google credential token." });
+      return;
+    }
+
+    try {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential.trim())}`
+      );
+      if (!verifyRes.ok) {
+        res.status(401).json({ error: "Invalid Google sign-in token." });
+        return;
       }
-      res.status(401).json({ error: "Incorrect password, please try again.", code: "wrong_password" });
-      return;
+      const payload = (await verifyRes.json()) as {
+        aud?: string;
+        email?: string;
+        email_verified?: string | boolean;
+        name?: string;
+      };
+      if (
+        payload.aud !== configuredClientId ||
+        !payload.email ||
+        (payload.email_verified !== true && payload.email_verified !== "true")
+      ) {
+        res.status(401).json({ error: "Google account verification failed." });
+        return;
+      }
+
+      const cleanEmail = payload.email.trim().toLowerCase();
+      let account = authStore.accounts.find((a) => a.email === cleanEmail);
+      if (!account) {
+        account = {
+          id: `usr_${crypto.randomBytes(8).toString("hex")}`,
+          name: (payload.name || cleanEmail.split("@")[0] || "User").trim().slice(0, 80),
+          email: cleanEmail,
+          provider: "google",
+          createdAt: Date.now(),
+        };
+        authStore.accounts.unshift(account);
+        persistAuthStore();
+      }
+
+      const publicUser = toPublicAuthUser(account);
+      const token = createSessionToken(publicUser);
+      setSessionCookie(res, token);
+      res.json({ user: publicUser, token });
+    } catch {
+      res.status(500).json({ error: "Failed to verify Google Sign-In." });
     }
-    if (error?.code === "email_not_confirmed") {
-      res.status(403).json({ error: "Please confirm your email first, then login." });
-      return;
-    }
-    if (error?.status === 429) {
-      res.status(429).json({ error: "Too many attempts. Please wait a minute and try again." });
-      return;
-    }
-    console.error("Supabase login error:", error?.code, error?.message);
-    res.status(500).json({ error: "Login failed. Please try again." });
   });
 
   app.post("/api/auth/logout", (_req, res) => {
+    clearSessionCookie(res);
     res.json({ ok: true });
   });
 
   app.post("/api/analytics/visit", async (req, res) => {
-    const authUser = await extractAuthenticatedUser(req);
+    const authUser = await resolveAuthenticatedUser(req);
     const { visitorId, name, email } = (req.body ?? {}) as {
       visitorId?: string;
       name?: string;
@@ -1670,7 +1752,7 @@ async function startServer() {
   });
 
   app.post("/api/activation/status", async (req, res) => {
-    const authUser = await extractAuthenticatedUser(req);
+    const authUser = await resolveAuthenticatedUser(req);
     const { visitorId, name, email } = (req.body ?? {}) as {
       visitorId?: string;
       name?: string;
@@ -1696,7 +1778,7 @@ async function startServer() {
   });
 
   app.post("/api/activation/verify", async (req, res) => {
-    const authUser = await extractAuthenticatedUser(req);
+    const authUser = await resolveAuthenticatedUser(req);
     if (!authUser) {
       res.status(401).json({ ok: false, error: "Please login to use Vexsa AI", requiresAuth: true });
       return;
@@ -1801,7 +1883,7 @@ async function startServer() {
   });
 
   app.post("/api/image", async (req, res) => {
-    const authUser = await extractAuthenticatedUser(req);
+    const authUser = await resolveAuthenticatedUser(req);
     if (!authUser) {
       res.status(401).json({ error: "Please login to use Vexsa AI", requiresAuth: true });
       return;
@@ -1917,7 +1999,7 @@ async function startServer() {
   });
 
   app.post("/api/chat", async (req, res) => {
-    const authUser = await extractAuthenticatedUser(req);
+    const authUser = await resolveAuthenticatedUser(req);
     if (!authUser) {
       res.status(401).json({ error: "Please login to use Vexsa AI", requiresAuth: true });
       return;
@@ -1943,18 +2025,6 @@ async function startServer() {
 
     if (!Array.isArray(messages) || messages.length === 0) {
       res.status(400).json({ error: SERVER_MESSAGES[uiLang].emptyChat });
-      return;
-    }
-
-    const dailyUsage = await consumeDailyMessage(authUser.id);
-    if (dailyUsage && !dailyUsage.allowed) {
-      res.status(429).json({
-        error: DAILY_LIMIT_MESSAGE,
-        dailyLimitReached: true,
-        used: dailyUsage.used,
-        limit: DAILY_MESSAGE_LIMIT,
-        resetsInMs: msUntilUtcMidnight(),
-      });
       return;
     }
 
@@ -2091,14 +2161,14 @@ async function startServer() {
     if (mode === "social" && !userWantsVagueImage && !forceImageInAnyMode) {
       try {
         const response = await ai.models.generateContent({
-          model: GEMINI_CHAT_MODEL,
+          model: "gemini-4-hydrogen",
           contents: sanitizedHistory,
           config: {
             systemInstruction,
             responseMimeType: "application/json",
             responseSchema: SOCIAL_RESPONSE_SCHEMA,
             maxOutputTokens: 1024,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           },
         });
 
@@ -2222,7 +2292,7 @@ async function startServer() {
         };
       } else {
         const stream = await ai.models.generateContentStream({
-          model: GEMINI_CHAT_MODEL,
+          model: "gemini-4-hydrogen",
           contents: sanitizedHistory,
           config: {
             systemInstruction: effectiveDisableImageGen
@@ -2233,7 +2303,7 @@ async function startServer() {
               : { tools: [{ functionDeclarations: [generateImageDeclaration] }] }),
             maxOutputTokens: mode === "study" ? 1536 : 1024,
             thinkingConfig: {
-              thinkingLevel: mode === "study" ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
+              thinkingLevel: mode === "study" ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
             },
           },
         });

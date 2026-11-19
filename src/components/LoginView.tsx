@@ -15,7 +15,7 @@ import {
 import { Language, UserProfile } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
-import { getSupabase } from "../lib/supabase";
+import { mapSupabaseUser, supabase, supabaseConfigError } from "../lib/supabase";
 
 const LANGUAGE_OPTIONS: { code: Language; label: string; nativeName: string }[] = [
   { code: "ar", label: "عربي", nativeName: "العربية" },
@@ -81,35 +81,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }, 120);
   };
 
-  const handleGoogleSignUp = async () => {
-    setError(null);
-    setInfoNotice(null);
-    setSubmitting(true);
-    try {
-      const supabase = await getSupabase();
-      if (!supabase) {
-        setInfoNotice(t.googleNotConfigured);
-        focusLoginForm();
-        return;
-      }
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: window.location.origin },
-      });
-      if (oauthError) {
-        setError(
-          /provider is not enabled/i.test(oauthError.message)
-            ? t.googleNotConfigured
-            : oauthError.message || t.authGenericError
-        );
-      }
-    } catch {
-      setError(t.authGenericError);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -118,55 +89,82 @@ export const LoginView: React.FC<LoginViewProps> = ({
     const trimmedName = name.trim();
     const trimmedEmail = email.trim().toLowerCase();
 
-    if (authMode === "register" && !trimmedName) {
-      setError(t.loginNameRequired);
-      return;
-    }
-    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    if (!trimmedEmail) {
       setError(t.loginEmailInvalid);
       return;
     }
-    if (password.length < 6) {
+    if (!password) {
       setError(t.loginPasswordTooShort);
+      return;
+    }
+
+    if (!supabase) {
+      setError(supabaseConfigError || "Supabase client is not configured.");
       return;
     }
 
     setSubmitting(true);
     try {
-      const endpoint =
-        authMode === "register" ? "/api/auth/register" : "/api/auth/login";
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...(authMode === "register" ? { name: trimmedName } : {}),
+      if (authMode === "register") {
+        const { data, error: signUpError } = await supabase.auth.signUp({
           email: trimmedEmail,
           password,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        user?: UserProfile;
-        token?: string;
-        refreshToken?: string;
-        error?: string;
-        code?: string;
-      };
-      if (!res.ok || !data.user || !data.token) {
-        if (data.code === "account_not_found") {
-          setAuthMode("register");
-        }
-        throw new Error(data.error || t.authGenericError);
-      }
-      const supabase = await getSupabase();
-      if (supabase && data.refreshToken) {
-        await supabase.auth.setSession({
-          access_token: data.token,
-          refresh_token: data.refreshToken,
+          options: {
+            data: {
+              full_name: trimmedName || trimmedEmail.split("@")[0],
+            },
+          },
         });
+
+        if (signUpError) {
+          setError(signUpError.message);
+          return;
+        }
+
+        if (data.session && data.user) {
+          onAuthSuccess(mapSupabaseUser(data.user), data.session.access_token);
+          return;
+        }
+
+        // Attempt immediate sign-in when email confirmation is off or auto-confirmed
+        const { data: loginData, error: loginError } =
+          await supabase.auth.signInWithPassword({
+            email: trimmedEmail,
+            password,
+          });
+
+        if (loginError) {
+          setError(loginError.message);
+          return;
+        }
+
+        if (loginData.user && loginData.session) {
+          onAuthSuccess(mapSupabaseUser(loginData.user), loginData.session.access_token);
+          return;
+        }
+
+        setError("Account created, but no active session was returned by Supabase.");
+        return;
       }
-      onAuthSuccess(data.user, data.token);
+
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: trimmedEmail,
+        password,
+      });
+
+      if (signInError) {
+        setError(signInError.message);
+        return;
+      }
+
+      if (data.user && data.session) {
+        onAuthSuccess(mapSupabaseUser(data.user), data.session.access_token);
+        return;
+      }
+
+      setError("Login did not return an active Supabase session.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.authGenericError);
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }
@@ -307,41 +305,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </p>
           </div>
 
-          {/* Sign up with Google */}
-          <button
-            type="button"
-            onClick={handleGoogleSignUp}
-            disabled={submitting}
-            className="w-surface w-full min-h-[48px] rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-60 font-bold text-sm sm:text-base flex items-center justify-center gap-2.5 px-4 cursor-pointer transition-colors"
-          >
-            <svg className="w-5 h-5 shrink-0 text-[#000000] dark:text-[#FFFFFF]" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="currentColor"
-                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-              />
-              <path
-                fill="currentColor"
-                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-              />
-              <path
-                fill="currentColor"
-                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-              />
-              <path
-                fill="currentColor"
-                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-              />
-            </svg>
-            <span>{t.signUpGoogleBtn}</span>
-          </button>
-
-          <div className="w-muted flex items-center gap-3 text-xs font-semibold">
-            <div className="h-px flex-1 bg-[#E5E5E5] dark:bg-[#2A2A2A]" />
-            <span>{t.authDivider}</span>
-            <div className="h-px flex-1 bg-[#E5E5E5] dark:bg-[#2A2A2A]" />
-          </div>
-
-          {/* Login / Create Account Tabs */}
+          {/* Login / Create Account Tabs (Email & Password only) */}
           <div className="w-surface grid grid-cols-2 gap-1 rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] p-1">
             <button
               type="button"
