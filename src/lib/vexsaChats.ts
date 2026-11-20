@@ -5,8 +5,8 @@ const MAX_STORED_CHATS = 500;
 export interface VexsaChatEntry {
   id: string;
   date: string;
-  time: string;
-  timestamp: number;
+  time?: string;
+  timestamp?: number;
   visitorId: string;
   userMessage: string;
   botReply: string;
@@ -43,17 +43,80 @@ export function loadVexsaChats(): VexsaChatEntry[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is VexsaChatEntry =>
-        Boolean(item) &&
-        typeof item === "object" &&
-        typeof item.id === "string" &&
-        typeof item.visitorId === "string" &&
-        typeof item.userMessage === "string" &&
-        typeof item.botReply === "string"
-    );
+
+    const normalized: VexsaChatEntry[] = [];
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i] as Record<string, unknown> | null;
+      if (!item || typeof item !== "object") continue;
+
+      const rawDate = typeof item.date === "string" ? item.date.trim() : "";
+      const rawTime = typeof item.time === "string" ? item.time.trim() : "";
+      const date =
+        rawDate && rawTime && !rawDate.includes(rawTime)
+          ? `${rawDate} ${rawTime}`
+          : rawDate || rawTime;
+
+      const visitorId =
+        typeof item.visitorId === "string" && item.visitorId.trim()
+          ? item.visitorId.trim()
+          : "visitor-0000";
+      const userMessage =
+        typeof item.userMessage === "string" ? item.userMessage : "";
+      const botReply =
+        typeof item.botReply === "string" ? item.botReply : "";
+      const id =
+        typeof item.id === "string" && item.id.trim()
+          ? item.id
+          : `row_${i}_${date}_${visitorId}`;
+      const timestamp =
+        typeof item.timestamp === "number" && Number.isFinite(item.timestamp)
+          ? item.timestamp
+          : undefined;
+
+      normalized.push({
+        id,
+        date,
+        ...(rawTime ? { time: rawTime } : {}),
+        ...(timestamp !== undefined ? { timestamp } : {}),
+        visitorId,
+        userMessage,
+        botReply,
+      });
+    }
+    return normalized;
   } catch {
     return [];
+  }
+}
+
+export function loadVexsaChatsNewestFirst(): VexsaChatEntry[] {
+  const entries = loadVexsaChats();
+  return entries
+    .map((entry, idx) => ({ entry, idx }))
+    .sort((a, b) => {
+      if (
+        typeof a.entry.timestamp === "number" &&
+        typeof b.entry.timestamp === "number" &&
+        b.entry.timestamp !== a.entry.timestamp
+      ) {
+        return b.entry.timestamp - a.entry.timestamp;
+      }
+      return b.idx - a.idx;
+    })
+    .map((item) => item.entry);
+}
+
+function writeVexsaChatsArray(entries: VexsaChatEntry[]): void {
+  const limits = [MAX_STORED_CHATS, 150, 50, 15];
+  for (const limit of limits) {
+    const slice =
+      entries.length > limit ? entries.slice(entries.length - limit) : entries;
+    try {
+      localStorage.setItem(VEXSA_CHATS_STORAGE_KEY, JSON.stringify(slice));
+      return;
+    } catch {
+      // Try smaller slice if localStorage quota is tight
+    }
   }
 }
 
@@ -65,16 +128,29 @@ export function saveVexsaChatTurn(params: {
 }): void {
   try {
     const now = new Date();
-    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-      now.getDate()
-    ).padStart(2, "0")}`;
-    const time = `${String(now.getHours()).padStart(2, "0")}:${String(
+    const datePart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}-${String(now.getDate()).padStart(2, "0")}`;
+    const timePart = `${String(now.getHours()).padStart(2, "0")}:${String(
       now.getMinutes()
     ).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
+    const date = `${datePart} ${timePart}`;
 
-    const existing = loadVexsaChats();
-    const idx = existing.findIndex((entry) => entry.id === params.id);
+    const raw = localStorage.getItem(VEXSA_CHATS_STORAGE_KEY);
+    let existing: VexsaChatEntry[] = [];
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          existing = parsed as VexsaChatEntry[];
+        }
+      } catch {
+        existing = [];
+      }
+    }
 
+    const idx = existing.findIndex((entry) => entry && entry.id === params.id);
     if (idx >= 0) {
       existing[idx] = {
         ...existing[idx],
@@ -85,7 +161,6 @@ export function saveVexsaChatTurn(params: {
       existing.push({
         id: params.id,
         date,
-        time,
         timestamp: now.getTime(),
         visitorId: params.visitorId || getVexsaVisitorId(),
         userMessage: params.userMessage,
@@ -93,13 +168,8 @@ export function saveVexsaChatTurn(params: {
       });
     }
 
-    const trimmed =
-      existing.length > MAX_STORED_CHATS
-        ? existing.slice(existing.length - MAX_STORED_CHATS)
-        : existing;
-
-    localStorage.setItem(VEXSA_CHATS_STORAGE_KEY, JSON.stringify(trimmed));
+    writeVexsaChatsArray(existing);
   } catch {
-    // Ignore storage quota / private mode errors
+    // Ignore storage access errors
   }
 }

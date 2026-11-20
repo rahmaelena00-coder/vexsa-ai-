@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { Theme } from "../hooks/useTheme";
 import {
-  loadVexsaChats,
+  loadVexsaChatsNewestFirst,
   VEXSA_CHATS_STORAGE_KEY,
   VexsaChatEntry,
 } from "../lib/vexsaChats";
@@ -28,27 +29,41 @@ export const AdminView: React.FC<AdminViewProps> = () => {
   const [password, setPassword] = useState("");
   const [hasError, setHasError] = useState(false);
   const [chats, setChats] = useState<VexsaChatEntry[]>(() =>
-    readSessionLoggedIn() ? [...loadVexsaChats()].reverse() : []
+    readSessionLoggedIn() ? loadVexsaChatsNewestFirst() : []
   );
+
+  const refreshChats = useCallback(() => {
+    setChats(loadVexsaChatsNewestFirst());
+  }, []);
 
   useEffect(() => {
     if (!isLoggedIn) return;
 
-    const refresh = () => {
-      setChats([...loadVexsaChats()].reverse());
-    };
-
-    refresh();
+    refreshChats();
 
     const onStorage = (e: StorageEvent) => {
       if (!e.key || e.key === VEXSA_CHATS_STORAGE_KEY) {
-        refresh();
+        refreshChats();
+      }
+    };
+    const onFocus = () => {
+      refreshChats();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        refreshChats();
       }
     };
 
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [isLoggedIn]);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [isLoggedIn, refreshChats]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +76,7 @@ export const AdminView: React.FC<AdminViewProps> = () => {
       setHasError(false);
       setPassword("");
       setIsLoggedIn(true);
-      setChats([...loadVexsaChats()].reverse());
+      refreshChats();
     } else {
       setHasError(true);
     }
@@ -128,17 +143,33 @@ export const AdminView: React.FC<AdminViewProps> = () => {
     >
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
-            لوحة الادمن
-          </h1>
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
+              لوحة الادمن
+            </h1>
+            <p className="w-muted text-sm font-bold tabular-nums">
+              عدد الرسائل: {chats.length}
+            </p>
+          </div>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-btn-primary rounded-2xl font-bold text-sm px-5 py-2.5 min-h-[44px] cursor-pointer"
-          >
-            تسجيل خروج
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={refreshChats}
+              className="w-btn-secondary inline-flex items-center gap-1.5 rounded-2xl font-bold text-sm px-4 py-2.5 min-h-[44px] cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4 shrink-0" />
+              <span>تحديث</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-btn-primary rounded-2xl font-bold text-sm px-5 py-2.5 min-h-[44px] cursor-pointer"
+            >
+              تسجيل خروج
+            </button>
+          </div>
         </div>
 
         <div className="w-card rounded-2xl border overflow-hidden">
@@ -159,7 +190,7 @@ export const AdminView: React.FC<AdminViewProps> = () => {
                       colSpan={4}
                       className="w-muted px-4 py-8 text-center text-sm"
                     >
-                      لا توجد محادثات مسجلة بعد
+                      لا توجد رسائل بعد
                     </td>
                   </tr>
                 ) : (
@@ -169,7 +200,7 @@ export const AdminView: React.FC<AdminViewProps> = () => {
                         dir="ltr"
                         className="px-4 py-3.5 whitespace-nowrap tabular-nums text-xs sm:text-sm text-[#000000] dark:text-[#FFFFFF]"
                       >
-                        {`${entry.date} ${entry.time}`.trim()}
+                        {entry.date}
                       </td>
                       <td
                         dir="ltr"

@@ -1712,6 +1712,14 @@ export default function App() {
                     : m
                 )
               );
+              if (snapshot.trim().length > 0) {
+                saveVexsaChatTurn({
+                  id: assistantMsgId,
+                  visitorId: chatVisitorId,
+                  userMessage: loggedUserMessage,
+                  botReply: snapshot,
+                });
+              }
             };
 
             const scheduleTextUpdate = () => {
