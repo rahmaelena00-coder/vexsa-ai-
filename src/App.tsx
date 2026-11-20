@@ -41,6 +41,7 @@ import { ChatComposer } from "./components/ChatComposer";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
+import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
 
 function extractApiErrorMessage(err: unknown): string {
   let current = (
@@ -1445,6 +1446,16 @@ export default function App() {
       createdAt: Date.now(),
     };
 
+    const chatVisitorId = getVexsaVisitorId();
+    const loggedUserMessage =
+      trimmed || (imagesToSend.length > 0 ? `[${t.imageOnlyTitle}]` : "");
+    saveVexsaChatTurn({
+      id: assistantMsgId,
+      visitorId: chatVisitorId,
+      userMessage: loggedUserMessage,
+      botReply: "",
+    });
+
     let historyForApi: {
       role: "user" | "model";
       text: string;
@@ -1673,6 +1684,12 @@ export default function App() {
                   : m
               )
             );
+            saveVexsaChatTurn({
+              id: assistantMsgId,
+              visitorId: chatVisitorId,
+              userMessage: loggedUserMessage,
+              botReply: readableText,
+            });
             succeeded = true;
             break;
           } else {
@@ -1838,8 +1855,16 @@ export default function App() {
                     : m
                 )
               );
+              saveVexsaChatTurn({
+                id: assistantMsgId,
+                visitorId: chatVisitorId,
+                userMessage: loggedUserMessage,
+                botReply: t.imageFailedRetry,
+              });
               break;
             }
+
+            let retriedImageReplyText: string | null = null;
 
             if (pendingRetryPrompt && !controller.signal.aborted) {
               const retried = await requestImageWithSilentRetries({
@@ -1870,6 +1895,12 @@ export default function App() {
                       : m
                   )
                 );
+                saveVexsaChatTurn({
+                  id: assistantMsgId,
+                  visitorId: chatVisitorId,
+                  userMessage: loggedUserMessage,
+                  botReply: t.monthlyImageLimitReached,
+                });
                 break;
               }
               if (retried?.imageUrl) {
@@ -1880,12 +1911,14 @@ export default function App() {
                     : language === "fr"
                       ? `Et voilà ! J'ai créé cette image pour toi 🔮\n\n${t.askAnotherStyle}`
                       : `Here you go! I created this image for you 🔮\n\n${t.askAnotherStyle}`;
+                retriedImageReplyText =
+                  accumulated || retried.caption || fallbackCaption;
                 updateConversationMessages(convId, (msgs) =>
                   msgs.map((m) =>
                     m.id === assistantMsgId
                       ? {
                           ...m,
-                          text: accumulated || retried.caption || fallbackCaption,
+                          text: retriedImageReplyText ?? accumulated,
                           imageUrl: retried.imageUrl,
                           imagePrompt: retried.imagePrompt || pendingRetryPrompt || trimmed,
                           isGeneratingImage: false,
@@ -1912,6 +1945,12 @@ export default function App() {
                       : m
                   )
                 );
+                saveVexsaChatTurn({
+                  id: assistantMsgId,
+                  visitorId: chatVisitorId,
+                  userMessage: loggedUserMessage,
+                  botReply: t.imageFailedRetry,
+                });
                 break;
               }
             }
@@ -1919,6 +1958,15 @@ export default function App() {
             if (accumulated.trim().length === 0 && !receivedImageUrl) {
               throw new Error("Empty response from service");
             }
+
+            saveVexsaChatTurn({
+              id: assistantMsgId,
+              visitorId: chatVisitorId,
+              userMessage: loggedUserMessage,
+              botReply:
+                retriedImageReplyText ??
+                (accumulated.trim() || (receivedImageUrl ? `[${t.imageOnlyTitle}]` : "")),
+            });
 
             succeeded = true;
             break;
@@ -1948,6 +1996,12 @@ export default function App() {
                   : m
               )
             );
+            saveVexsaChatTurn({
+              id: assistantMsgId,
+              visitorId: chatVisitorId,
+              userMessage: loggedUserMessage,
+              botReply: t.monthlyImageLimitReached,
+            });
             break;
           }
           const isNonRetryable =
@@ -1981,12 +2035,13 @@ export default function App() {
         if (trimmed) {
           setComposerInput((prev) => (prev.trim() ? prev : trimmed));
         }
+        const finalErrText = lastErrorMessage || t.connectionError;
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
             m.id === assistantMsgId
               ? {
                   ...m,
-                  text: lastErrorMessage || t.connectionError,
+                  text: finalErrText,
                   error: true,
                   isImageError: false,
                   isBusyError: false,
@@ -1996,6 +2051,12 @@ export default function App() {
               : m
           )
         );
+        saveVexsaChatTurn({
+          id: assistantMsgId,
+          visitorId: chatVisitorId,
+          userMessage: loggedUserMessage,
+          botReply: finalErrText,
+        });
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -2003,12 +2064,13 @@ export default function App() {
         setComposerInput((prev) => (prev.trim() ? prev : trimmed));
       }
       const realError = extractApiErrorMessage(err);
+      const finalErrText = realError || t.connectionError;
       updateConversationMessages(convId, (msgs) =>
         msgs.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
-                text: realError || t.connectionError,
+                text: finalErrText,
                 error: true,
                 isImageError: false,
                 isBusyError: false,
@@ -2018,6 +2080,12 @@ export default function App() {
             : m
         )
       );
+      saveVexsaChatTurn({
+        id: assistantMsgId,
+        visitorId: chatVisitorId,
+        userMessage: loggedUserMessage,
+        botReply: finalErrText,
+      });
     } finally {
       setIsLoading(false);
       abortControllerRef.current = null;
@@ -2097,6 +2165,16 @@ export default function App() {
       createdAt: Date.now(),
     };
 
+    const chatVisitorId = getVexsaVisitorId();
+    const loggedUserMessage =
+      trimmed || (refImages.length > 0 ? `[${t.imageOnlyTitle}]` : "");
+    saveVexsaChatTurn({
+      id: assistantMsgId,
+      visitorId: chatVisitorId,
+      userMessage: loggedUserMessage,
+      botReply: "",
+    });
+
     if (!convId || !conversations.some((c) => c.id === convId)) {
       convId = createId();
       const shortTitle = trimmed
@@ -2161,19 +2239,32 @@ export default function App() {
               : m
           )
         );
+        saveVexsaChatTurn({
+          id: assistantMsgId,
+          visitorId: chatVisitorId,
+          userMessage: loggedUserMessage,
+          botReply: t.monthlyImageLimitReached,
+        });
       } else if (result?.needsSubject) {
+        const subjectReply = result.message || t.askImageSubject;
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
             m.id === assistantMsgId
               ? {
                   ...m,
-                  text: result.message || t.askImageSubject,
+                  text: subjectReply,
                   isGeneratingImage: false,
                   error: false,
                 }
               : m
           )
         );
+        saveVexsaChatTurn({
+          id: assistantMsgId,
+          visitorId: chatVisitorId,
+          userMessage: loggedUserMessage,
+          botReply: subjectReply,
+        });
       } else if (result?.imageUrl) {
         if (refImages.length > 0) {
           incrementImageUsage(refImages.length);
@@ -2184,13 +2275,14 @@ export default function App() {
             : language === "fr"
               ? `Et voilà ! J'ai créé cette image pour toi 🔮\n\n${t.askAnotherStyle}`
               : `Here you go! I created this image for you 🔮\n\n${t.askAnotherStyle}`;
+        const finalImgReply = result.caption || fallbackCaption;
 
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
             m.id === assistantMsgId
               ? {
                   ...m,
-                  text: result.caption || fallbackCaption,
+                  text: finalImgReply,
                   imageUrl: result.imageUrl,
                   imagePrompt: result.imagePrompt || trimmed,
                   isGeneratingImage: false,
@@ -2199,6 +2291,12 @@ export default function App() {
               : m
           )
         );
+        saveVexsaChatTurn({
+          id: assistantMsgId,
+          visitorId: chatVisitorId,
+          userMessage: loggedUserMessage,
+          botReply: finalImgReply,
+        });
       } else if (!controller.signal.aborted) {
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
@@ -2214,6 +2312,12 @@ export default function App() {
               : m
           )
         );
+        saveVexsaChatTurn({
+          id: assistantMsgId,
+          visitorId: chatVisitorId,
+          userMessage: loggedUserMessage,
+          botReply: t.imageFailedRetry,
+        });
       }
     } finally {
       window.clearTimeout(timeoutId);
