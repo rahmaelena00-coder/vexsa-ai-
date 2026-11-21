@@ -6,7 +6,6 @@ import {
   Images,
   ListMusic,
   Phone,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -34,7 +33,7 @@ interface ChatComposerProps {
   onClearAttachedImages?: () => void;
   onDismissAttachError: () => void;
   onSend: (text: string) => void;
-  onGenerateImage: (prompt: string) => void;
+  onGenerateImage?: (prompt: string) => void;
   onEnhancePhoto?: () => void;
   onAskImageSubject?: () => void;
   inCall?: boolean;
@@ -65,9 +64,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
     onClearAttachedImages,
     onDismissAttachError,
     onSend,
-    onGenerateImage,
     onEnhancePhoto,
-    onAskImageSubject,
     inCall = false,
     isRecording = false,
     recordingSeconds = 0,
@@ -176,11 +173,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
       !isLoading &&
       !isProcessingImage &&
       !isMessageQuotaReached;
-    const canGenerateImage =
-      !isMessageQuotaReached &&
-      !isMonthlyImageLimitReached &&
-      !isLoading &&
-      !isProcessingImage;
     const canAttach =
       !isLoading &&
       !isProcessingImage &&
@@ -203,24 +195,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
       }
       setInput("");
       onSend(trimmed);
-    };
-
-    const submitImageGeneration = () => {
-      if (isMessageQuotaReached || isMonthlyImageLimitReached || isLoading || isProcessingImage) {
-        return;
-      }
-      const trimmed = input.trim();
-      if (!trimmed) {
-        if (hasAttached && onEnhancePhoto) {
-          onEnhancePhoto();
-          return;
-        }
-        onAskImageSubject?.();
-        textareaRef.current?.focus();
-        return;
-      }
-      setInput("");
-      onGenerateImage(trimmed);
     };
 
     const handleGalleryClick = () => {
@@ -485,18 +459,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 >
                   <Camera className="w-4 h-4 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
                   <span className="hidden sm:inline">{t.takePhotoCamera}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={submitImageGeneration}
-                  disabled={!canGenerateImage}
-                  aria-label={t.generateImage}
-                  title={t.generateImage}
-                  className="w-surface inline-flex items-center justify-center gap-1.5 rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[#000000] dark:text-[#FFFFFF] text-xs font-semibold min-h-[42px] px-3 cursor-pointer whitespace-nowrap transition-colors"
-                >
-                  <Sparkles className="w-4 h-4 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
-                  <span className="hidden xs:inline sm:inline">{t.generateImage}</span>
                 </button>
               </div>
 
