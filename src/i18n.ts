@@ -140,6 +140,17 @@ export interface UiStrings {
   recordingLabel: string;
   recordingUnsupported: string;
   recordingMicDenied: string;
+  voiceSettings: string;
+  voiceSettingsDesc: string;
+  autoVoiceOption: string;
+  testVoiceBtn: string;
+  stopTestVoiceBtn: string;
+  selectedVoiceBadge: string;
+  naturalVoiceBadge: string;
+  noFemaleVoicesFound: string;
+  refreshVoicesBtn: string;
+  closeVoiceSettings: string;
+  activeVoiceLabel: string;
   modes: Record<ChatMode, ModeCopy>;
 }
 
@@ -279,6 +290,17 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingLabel: "جاري التسجيل",
     recordingUnsupported: "تسجيل الصوت غير مدعوم في هذا المتصفح",
     recordingMicDenied: "من فضلك اسمح بالوصول للميكروفون للتسجيل",
+    voiceSettings: "إعدادات الصوت",
+    voiceSettingsDesc: "اختاري صوت أنثوي طبيعي وهادئ مجاناً بدون أي مفتاح API (السرعة 0.95 · النبرة 1.1).",
+    autoVoiceOption: "تلقائي (أفضل صوت أنثوي طبيعي)",
+    testVoiceBtn: "تجربة الصوت",
+    stopTestVoiceBtn: "إيقاف",
+    selectedVoiceBadge: "مُختار",
+    naturalVoiceBadge: "طبيعي",
+    noFemaleVoicesFound: "لم يتم العثور على أصوات أنثوية بعد. اضغطي تحديث أو جرّبي Chrome أو Edge.",
+    refreshVoicesBtn: "تحديث الأصوات",
+    closeVoiceSettings: "إغلاق إعدادات الصوت",
+    activeVoiceLabel: "الصوت النشط:",
     modes: {
       chat: {
         id: "chat",
@@ -440,6 +462,17 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingLabel: "Recording",
     recordingUnsupported: "Audio recording is not supported in this browser.",
     recordingMicDenied: "Please allow microphone access to record audio.",
+    voiceSettings: "Voice Settings",
+    voiceSettingsDesc: "Pick a calm, natural female voice for free with no API key (Rate 0.95 · Pitch 1.1).",
+    autoVoiceOption: "Auto (Best Natural Female Voice)",
+    testVoiceBtn: "Test Voice",
+    stopTestVoiceBtn: "Stop",
+    selectedVoiceBadge: "Selected",
+    naturalVoiceBadge: "Natural",
+    noFemaleVoicesFound: "No female voices loaded yet. Tap Refresh or try Chrome / Edge.",
+    refreshVoicesBtn: "Refresh Voices",
+    closeVoiceSettings: "Close Voice Settings",
+    activeVoiceLabel: "Active voice:",
     modes: {
       chat: {
         id: "chat",
@@ -601,6 +634,17 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingLabel: "Enregistrement",
     recordingUnsupported: "L'enregistrement audio n'est pas pris en charge.",
     recordingMicDenied: "Veuillez autoriser l'accès au microphone pour enregistrer.",
+    voiceSettings: "Paramètres vocaux",
+    voiceSettingsDesc: "Choisissez une voix féminine naturelle et calme gratuitement sans clé API (Vitesse 0.95 · Ton 1.1).",
+    autoVoiceOption: "Auto (Meilleure voix féminine naturelle)",
+    testVoiceBtn: "Tester la voix",
+    stopTestVoiceBtn: "Arrêter",
+    selectedVoiceBadge: "Sélectionnée",
+    naturalVoiceBadge: "Naturelle",
+    noFemaleVoicesFound: "Aucune voix féminine chargée. Appuyez sur Actualiser ou essayez Chrome / Edge.",
+    refreshVoicesBtn: "Actualiser les voix",
+    closeVoiceSettings: "Fermer les paramètres vocaux",
+    activeVoiceLabel: "Voix active :",
     modes: {
       chat: {
         id: "chat",
