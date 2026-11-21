@@ -49,12 +49,13 @@ export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 export const VOICE_PITCH = 1.1;
 export const VOICE_RATE = 0.95;
 export const SAVED_VOICE_STORAGE_KEY = "vexsa_selected_voice_uri_v1";
+export const TEST_VOICE_PHRASE = "ازيك انا فيكسا";
 
 const PRIORITY_VOICE_RE = /google|neural|natural|wavenet|salma|zari/i;
 const FEMALE_CUE_RE =
-  /salma|zari|zariyah|amina|laila|layla|rana|hoda|mariam|amira|nour|noura|fatima|jamila|sara|hana|yasmin|aria|jenny|sonia|libby|samantha|victoria|karen|moira|tessa|fiona|ava|allison|susan|zira|eva|catherine|claire|amelie|audrey|aurelie|elena|helena|sabine|linda|hazel|emma|olivia|michelle|natasha|female|woman|girl|femme|أنثى|بنت|سلمى|زينة|ليلى|أميرة|مريم|نور/i;
+  /salma|zari|zariyah|amina|laila|layla|rana|hoda|mariam|amira|nour|noura|fatima|jamila|sara|hana|yasmin|aria|jenny|sonia|libby|samantha|victoria|karen|moira|tessa|fiona|ava|allison|susan|zira|eva|catherine|claire|amelie|audrey|aurelie|elena|helena|sabine|linda|hazel|emma|olivia|michelle|natasha|female|woman|girl|femme|google us english|google deutsch|google español|google français|google italiano|google العربية|أنثى|بنت|سلمى|زينة|ليلى|أميرة|مريم|نور/i;
 const MALE_CUE_RE =
-  /\bmale\b|\bman\b|\bboy\b|naayf|hamed|tarik|tariq|maged|shakir|hassan|omar|rami|khaled|karim|youssef|ibrahim|ahmad|mohamed|david|mark|guy|ryan|daniel|george|alex|fred|thomas|paul|nicolas|henri|eric|bruce|ralph|albert|junior|andrew|brian|christopher|steffan|roger|william|liam|james|rishi|aaron|arthur/i;
+  /\bmale\b|\bman\b|\bboy\b|naayf|hamed|tarik|tariq|maged|shakir|hassan|omar|rami|khaled|karim|youssef|ibrahim|ahmad|mohamed|david|mark|guy|ryan|daniel|george|alex|fred|thomas|paul|nicolas|henri|eric|bruce|ralph|albert|junior|andrew|brian|christopher|steffan|roger|william|liam|james|rishi|aaron|arthur|eddy|reed|grandpa|rocko|sandy|shelley/i;
 const ROBOTIC_VOICE_RE = /espeak|festival|mbrola|pico|compact/i;
 
 export interface FemaleVoiceOption {
@@ -68,6 +69,10 @@ export interface FemaleVoiceOption {
   score: number;
 }
 
+let cachedVoices: SpeechSynthesisVoice[] = [];
+let voicesLoadedPromise: Promise<SpeechSynthesisVoice[]> | null = null;
+let speakGeneration = 0;
+
 export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConstructor | null {
   if (typeof window === "undefined") return null;
   const win = window as unknown as {
@@ -77,38 +82,138 @@ export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConst
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
+export function getVoiceId(v: SpeechSynthesisVoice): string {
+  return v.voiceURI || `${v.name}__${v.lang}`;
+}
+
 export function getAllAvailableVoices(): SpeechSynthesisVoice[] {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return [];
   try {
-    return window.speechSynthesis.getVoices() || [];
+    const current = window.speechSynthesis.getVoices();
+    if (current && current.length > 0) {
+      cachedVoices = current;
+      return current;
+    }
+    return cachedVoices;
   } catch {
-    return [];
+    return cachedVoices;
   }
+}
+
+function logVoicesOnce(list: SpeechSynthesisVoice[], label: string): void {
+  if (typeof console === "undefined") return;
+  console.log(
+    `[Vexsa Voice] ${label} (${list.length}):`,
+    list.map((v, idx) => ({
+      index: idx,
+      name: v.name,
+      lang: v.lang,
+      voiceURI: v.voiceURI,
+      localService: v.localService,
+      default: v.default,
+    }))
+  );
+}
+
+/**
+ * Wait for window.speechSynthesis.onvoiceschanged before picking a voice.
+ * Never picks a voice synchronously while getVoices() is still empty.
+ */
+export function waitForVoices(timeoutMs = 3000): Promise<SpeechSynthesisVoice[]> {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return Promise.resolve([]);
+  }
+
+  const immediate = window.speechSynthesis.getVoices();
+  if (immediate && immediate.length > 0) {
+    cachedVoices = immediate;
+    logVoicesOnce(immediate, "Available speechSynthesis voices");
+    return Promise.resolve(immediate);
+  }
+
+  if (voicesLoadedPromise) {
+    return voicesLoadedPromise;
+  }
+
+  voicesLoadedPromise = new Promise<SpeechSynthesisVoice[]>((resolve) => {
+    let settled = false;
+    let pollTimer: number | null = null;
+    let timeoutTimer: number | null = null;
+
+    const cleanup = () => {
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (timeoutTimer !== null) {
+        window.clearTimeout(timeoutTimer);
+        timeoutTimer = null;
+      }
+      window.speechSynthesis.removeEventListener?.("voiceschanged", handleVoicesChanged);
+    };
+
+    const finish = (list: SpeechSynthesisVoice[], source: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      voicesLoadedPromise = null;
+      if (list.length > 0) {
+        cachedVoices = list;
+      }
+      logVoicesOnce(list, source);
+      resolve(list);
+    };
+
+    const handleVoicesChanged = () => {
+      const loaded = window.speechSynthesis.getVoices();
+      if (loaded && loaded.length > 0) {
+        finish(loaded, "Loaded speechSynthesis voices (onvoiceschanged)");
+      }
+    };
+
+    window.speechSynthesis.addEventListener?.("voiceschanged", handleVoicesChanged);
+    window.speechSynthesis.onvoiceschanged = handleVoicesChanged;
+
+    // Kick browser voice loading
+    window.speechSynthesis.getVoices();
+
+    pollTimer = window.setInterval(() => {
+      const loaded = window.speechSynthesis.getVoices();
+      if (loaded && loaded.length > 0) {
+        finish(loaded, "Loaded speechSynthesis voices (poll)");
+      }
+    }, 100);
+
+    timeoutTimer = window.setTimeout(() => {
+      const fallbackList = window.speechSynthesis.getVoices() || [];
+      finish(fallbackList, "speechSynthesis voices after timeout");
+    }, timeoutMs);
+  });
+
+  return voicesLoadedPromise;
 }
 
 export function subscribeVoicesChanged(callback: () => void): () => void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     return () => {};
   }
-  const synth = window.speechSynthesis;
-  const handler = () => callback();
-  synth.addEventListener?.("voiceschanged", handler);
 
-  const prevHandler = synth.onvoiceschanged;
-  synth.onvoiceschanged = (ev) => {
-    prevHandler?.call(synth, ev);
+  const synth = window.speechSynthesis;
+  const handler = () => {
+    const loaded = synth.getVoices();
+    if (loaded && loaded.length > 0) {
+      cachedVoices = loaded;
+    }
     callback();
   };
 
-  // Mobile browsers (especially iOS Safari & Android Chrome) often populate voices slightly after mount
-  const t1 = window.setTimeout(callback, 200);
-  const t2 = window.setTimeout(callback, 750);
-  const t3 = window.setTimeout(callback, 1800);
+  synth.addEventListener?.("voiceschanged", handler);
+
+  void waitForVoices().then(() => {
+    callback();
+  });
 
   return () => {
-    window.clearTimeout(t1);
-    window.clearTimeout(t2);
-    window.clearTimeout(t3);
     synth.removeEventListener?.("voiceschanged", handler);
   };
 }
@@ -134,10 +239,6 @@ export function saveSelectedVoiceUri(voiceId: string | null): void {
   } catch {
     // Ignore storage errors
   }
-}
-
-function getVoiceId(v: SpeechSynthesisVoice): string {
-  return v.voiceURI || `${v.name}__${v.lang}`;
 }
 
 function isArabicLang(lang: string): boolean {
@@ -201,8 +302,10 @@ export function isNaturalEnglishFemaleVoice(v: SpeechSynthesisVoice): boolean {
   return isPriorityNaturalName(v.name) || FEMALE_CUE_RE.test(v.name);
 }
 
-export function getFemaleVoiceOptions(): FemaleVoiceOption[] {
-  const voices = getAllAvailableVoices();
+export function getFemaleVoiceOptions(
+  providedVoices?: SpeechSynthesisVoice[]
+): FemaleVoiceOption[] {
+  const voices = providedVoices ?? getAllAvailableVoices();
   if (voices.length === 0) return [];
 
   const seen = new Set<string>();
@@ -215,7 +318,6 @@ export function getFemaleVoiceOptions(): FemaleVoiceOption[] {
     return true;
   });
 
-  // Prefer explicit female or priority natural voices; only fall back to non-male voices if none match
   const explicitFemale = nonMale.filter(
     (v) =>
       FEMALE_CUE_RE.test(v.name) ||
@@ -239,23 +341,70 @@ export function getFemaleVoiceOptions(): FemaleVoiceOption[] {
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 }
 
-export function getBestArabicVoice(): SpeechSynthesisVoice | null {
-  const voices = getAllAvailableVoices();
-  const naturalArabicFemales = voices
-    .filter(isNaturalArabicFemaleVoice)
-    .sort((a, b) => scoreVoiceForPriority(b) - scoreVoiceForPriority(a));
+/**
+ * Default voice rule:
+ * 1) First voice where name includes Google | Neural | Natural | Wavenet | Salma | Zari
+ *    AND lang starts with ar (preferring non-male if multiple exist).
+ * 2) If none, pick any female Google voice.
+ * 3) If none (e.g., browser has no Google voices), pick a natural female voice (never blindly voices[0]).
+ */
+export function pickDefaultNaturalVoice(
+  providedVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
+  const voices = providedVoices ?? getAllAvailableVoices();
+  if (voices.length === 0) return null;
 
-  if (naturalArabicFemales.length > 0) {
-    return naturalArabicFemales[0];
+  // Rule 1: Priority natural Arabic voice (preferring female / non-male first)
+  const priorityArabicMatches = voices.filter(
+    (v) => isArabicLang(v.lang) && PRIORITY_VOICE_RE.test(v.name)
+  );
+  if (priorityArabicMatches.length > 0) {
+    const femalePriorityAr = priorityArabicMatches.filter((v) => !isMaleVoice(v));
+    if (femalePriorityAr.length > 0) {
+      femalePriorityAr.sort((a, b) => scoreVoiceForPriority(b) - scoreVoiceForPriority(a));
+      return femalePriorityAr[0];
+    }
+    return priorityArabicMatches[0];
   }
 
-  // Requirement: If there is no natural Arabic female voice, pick a natural English female voice
-  // instead of falling back to the default annoying robotic browser voice.
-  return getBestEnglishVoice();
+  // Rule 2: Any female Google voice
+  const femaleGoogleVoices = voices.filter(
+    (v) => /google/i.test(v.name) && !isMaleVoice(v)
+  );
+  if (femaleGoogleVoices.length > 0) {
+    const preferredGoogle =
+      femaleGoogleVoices.find((v) => /female|us english|uk english female/i.test(v.name)) ||
+      femaleGoogleVoices[0];
+    return preferredGoogle;
+  }
+
+  // Rule 3: Natural non-male female voice (excluding index 0 default fallback if alternatives exist)
+  const nonDefaultPool = voices.length > 1 ? voices.slice(1) : voices;
+  const naturalFemales = nonDefaultPool
+    .filter((v) => !isMaleVoice(v) && (isPriorityNaturalName(v.name) || FEMALE_CUE_RE.test(v.name)))
+    .sort((a, b) => scoreVoiceForPriority(b) - scoreVoiceForPriority(a));
+
+  if (naturalFemales.length > 0) {
+    return naturalFemales[0];
+  }
+
+  const anyFemale = voices
+    .filter((v) => !isMaleVoice(v) && FEMALE_CUE_RE.test(v.name))
+    .sort((a, b) => scoreVoiceForPriority(b) - scoreVoiceForPriority(a));
+
+  return anyFemale[0] || null;
 }
 
-export function getBestEnglishVoice(): SpeechSynthesisVoice | null {
-  const voices = getAllAvailableVoices();
+export function getBestArabicVoice(
+  providedVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
+  return pickDefaultNaturalVoice(providedVoices);
+}
+
+export function getBestEnglishVoice(
+  providedVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
+  const voices = providedVoices ?? getAllAvailableVoices();
   const candidates = voices
     .filter(isNaturalEnglishFemaleVoice)
     .sort((a, b) => scoreVoiceForPriority(b) - scoreVoiceForPriority(a));
@@ -264,38 +413,38 @@ export function getBestEnglishVoice(): SpeechSynthesisVoice | null {
     return candidates[0];
   }
 
-  const fallbackNonMaleEnglish = voices
-    .filter(
-      (v) =>
-        isEnglishLang(v.lang) &&
-        !isMaleVoice(v) &&
-        !ROBOTIC_VOICE_RE.test(v.name)
-    )
-    .sort((a, b) => scoreVoiceForPriority(b) - scoreVoiceForPriority(a));
-
-  return fallbackNonMaleEnglish[0] || null;
+  return pickDefaultNaturalVoice(voices);
 }
 
-export function getSavedVoice(): SpeechSynthesisVoice | null {
+export function getSavedVoice(
+  providedVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
   const savedId = loadSavedVoiceUri();
   if (!savedId) return null;
-  const voices = getAllAvailableVoices();
+  const voices = providedVoices ?? getAllAvailableVoices();
   return (
     voices.find((v) => getVoiceId(v) === savedId || v.name === savedId) || null
   );
 }
 
-export function resolveActiveVoice(preferArabic: boolean): SpeechSynthesisVoice | null {
-  const saved = getSavedVoice();
+export function resolveActiveVoice(
+  preferArabic: boolean,
+  providedVoices?: SpeechSynthesisVoice[]
+): SpeechSynthesisVoice | null {
+  const voices = providedVoices ?? getAllAvailableVoices();
+  const saved = getSavedVoice(voices);
   if (saved) return saved;
-  return preferArabic ? getBestArabicVoice() : getBestEnglishVoice();
+  if (preferArabic) {
+    return pickDefaultNaturalVoice(voices);
+  }
+  const enCandidates = voices
+    .filter(isNaturalEnglishFemaleVoice)
+    .sort((a, b) => scoreVoiceForPriority(b) - scoreVoiceForPriority(a));
+  return enCandidates[0] || pickDefaultNaturalVoice(voices);
 }
 
 if (typeof window !== "undefined" && "speechSynthesis" in window) {
-  window.speechSynthesis.getVoices();
-  window.speechSynthesis.onvoiceschanged = () => {
-    window.speechSynthesis.getVoices();
-  };
+  void waitForVoices();
 }
 
 export function stripMarkdownForSpeech(text: string): string {
@@ -322,6 +471,7 @@ export function unlockSpeechSynthesis(): void {
 }
 
 export function stopSpeaking(): void {
+  speakGeneration += 1;
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   try {
     window.speechSynthesis.cancel();
@@ -330,18 +480,17 @@ export function stopSpeaking(): void {
   }
 }
 
-export function speakWithVoice(
-  text: string,
+function speakUtterance(
+  cleanText: string,
   voice: SpeechSynthesisVoice | null,
+  generation: number,
   onDone?: () => void
 ): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    onDone?.();
-    return;
-  }
-
-  const cleanText = stripMarkdownForSpeech(text);
-  if (!cleanText) {
+  if (
+    typeof window === "undefined" ||
+    !("speechSynthesis" in window) ||
+    generation !== speakGeneration
+  ) {
     onDone?.();
     return;
   }
@@ -384,24 +533,69 @@ export function speakWithVoice(
 }
 
 export function speakReply(text: string, onDone?: () => void): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    onDone?.();
+    return;
+  }
+
   const cleanText = stripMarkdownForSpeech(text);
   if (!cleanText) {
     onDone?.();
     return;
   }
 
-  const isArabic = /[\u0600-\u06FF]/.test(cleanText);
-  const chosenVoice = resolveActiveVoice(isArabic);
-  speakWithVoice(cleanText, chosenVoice, onDone);
+  const myGeneration = ++speakGeneration;
+
+  void waitForVoices().then((voices) => {
+    if (myGeneration !== speakGeneration) {
+      onDone?.();
+      return;
+    }
+    const isArabic = /[\u0600-\u06FF]/.test(cleanText);
+    const chosenVoice = resolveActiveVoice(isArabic, voices);
+    console.log(
+      "[Vexsa Voice] Speaking reply with:",
+      chosenVoice ? `${chosenVoice.name} (${chosenVoice.lang})` : "browser-fallback",
+      { pitch: VOICE_PITCH, rate: VOICE_RATE }
+    );
+    speakUtterance(cleanText, chosenVoice, myGeneration, onDone);
+  });
 }
 
 export function testFemaleVoice(
-  voice: SpeechSynthesisVoice,
+  voiceOrId?: SpeechSynthesisVoice | string | null,
   onDone?: () => void
 ): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    onDone?.();
+    return;
+  }
+
   unlockSpeechSynthesis();
-  const sample = isArabicLang(voice.lang)
-    ? "أهلاً، أنا فيكسا. صوتي هادئ وطبيعي لمساعدتك في أي وقت."
-    : "Hello, I am Vexsa AI. My voice is calm and natural to help you anytime.";
-  speakWithVoice(sample, voice, onDone);
+  const myGeneration = ++speakGeneration;
+
+  void waitForVoices().then((voices) => {
+    if (myGeneration !== speakGeneration) {
+      onDone?.();
+      return;
+    }
+
+    let chosenVoice: SpeechSynthesisVoice | null = null;
+    if (typeof voiceOrId === "string" && voiceOrId.trim()) {
+      chosenVoice =
+        voices.find((v) => getVoiceId(v) === voiceOrId || v.name === voiceOrId) || null;
+    } else if (voiceOrId && typeof voiceOrId === "object") {
+      chosenVoice = voiceOrId;
+    } else {
+      chosenVoice = resolveActiveVoice(true, voices);
+    }
+
+    console.log(
+      "[Vexsa Voice] Testing voice:",
+      chosenVoice ? `${chosenVoice.name} (${chosenVoice.lang})` : "default",
+      { phrase: TEST_VOICE_PHRASE, pitch: VOICE_PITCH, rate: VOICE_RATE }
+    );
+
+    speakUtterance(TEST_VOICE_PHRASE, chosenVoice, myGeneration, onDone);
+  });
 }

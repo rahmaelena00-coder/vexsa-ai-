@@ -3,6 +3,7 @@ import { Mic, MicOff, PhoneOff, Volume2 } from "lucide-react";
 import { UiStrings } from "../i18n";
 import { formatTimerSeconds } from "../lib/recordingsStore";
 import { VoiceOrbMood } from "../lib/voiceCall";
+import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 
 interface VoiceOrbModalProps {
   open: boolean;
@@ -129,6 +130,11 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
             </p>
           ) : null}
         </div>
+      </div>
+
+      {/* Visible Voice Settings Panel (Dropdown + Test Voice) */}
+      <div className="w-full max-w-md mb-3">
+        <VoiceSettingsPanel isRtl={isRtl} t={t} variant="dark" />
       </div>
 
       {/* Bottom Call Controls: Mute, Record (red circle), End Call (red) */}

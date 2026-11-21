@@ -42,6 +42,7 @@ import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
 import { VoiceSettingsModal } from "./components/VoiceSettingsModal";
+import { VoiceSettingsPanel } from "./components/VoiceSettingsPanel";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
@@ -3193,6 +3194,8 @@ export default function App() {
                     onToggleCall={handleToggleCall}
                     onToggleRecording={() => void handleToggleRecording()}
                   />
+
+                  <VoiceSettingsPanel isRtl={isRtl} t={t} variant="surface" />
                 </div>
               </div>
 

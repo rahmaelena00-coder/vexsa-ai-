@@ -63,6 +63,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     unlockSpeechSynthesis();
     saveSelectedVoiceUri(voiceId);
     setSelectedId(voiceId);
+    window.dispatchEvent(new Event("vexsa-voice-changed"));
     onVoiceChanged?.(voiceId);
   };
 
