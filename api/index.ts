@@ -790,11 +790,18 @@ interface IncomingImage {
   mimeType: string;
 }
 
+interface IncomingAudio {
+  dataUrl: string;
+  mimeType: string;
+  durationSec?: number;
+}
+
 interface IncomingMessage {
   role: "user" | "model";
   text: string;
   image?: IncomingImage;
   images?: IncomingImage[];
+  audio?: IncomingAudio;
 }
 
 const VALID_ASPECT_RATIOS = ["1:1", "3:4", "4:3", "9:16", "16:9"] as const;
@@ -1311,6 +1318,36 @@ function extractInlineImagePart(image?: IncomingImage): {
       inlineData: {
         mimeType: image.mimeType,
         data: image.dataUrl,
+      },
+    };
+  }
+  return null;
+}
+
+function extractInlineAudioPart(audio?: IncomingAudio): {
+  inlineData: { data: string; mimeType: string };
+} | null {
+  if (!audio || typeof audio.dataUrl !== "string") return null;
+  const match = audio.dataUrl.match(
+    /^data:(audio\/[a-zA-Z0-9+.-]+)(?:;[^;,]+)*;base64,(.+)$/
+  );
+  if (match) {
+    return {
+      inlineData: {
+        mimeType: match[1].toLowerCase(),
+        data: match[2],
+      },
+    };
+  }
+  if (
+    typeof audio.mimeType === "string" &&
+    audio.mimeType.startsWith("audio/") &&
+    audio.dataUrl.length > 0
+  ) {
+    return {
+      inlineData: {
+        mimeType: audio.mimeType.split(";")[0].trim().toLowerCase(),
+        data: audio.dataUrl,
       },
     };
   }
@@ -2281,7 +2318,8 @@ export function createApiApp(): express.Express {
         if (!m || (m.role !== "user" && m.role !== "model")) return false;
         const hasText = typeof m.text === "string" && m.text.trim().length > 0;
         const hasImage = extractMessageImageParts(m).length > 0;
-        return hasText || hasImage;
+        const hasAudio = Boolean(extractInlineAudioPart(m.audio));
+        return hasText || hasImage || hasAudio;
       })
       .map((m) => {
         const parts: Array<
@@ -2291,9 +2329,22 @@ export function createApiApp(): express.Express {
         for (const imagePart of imageParts) {
           parts.push(imagePart);
         }
+        const audioPart = extractInlineAudioPart(m.audio);
+        if (audioPart) {
+          parts.push(audioPart);
+        }
         const trimmedText = typeof m.text === "string" ? m.text.trim() : "";
         if (trimmedText.length > 0) {
           parts.push({ text: trimmedText });
+        } else if (audioPart && m.role === "user") {
+          parts.push({
+            text:
+              effectiveLang === "ar"
+                ? "المستخدم بعتلك رسالة صوتية. وضّحي بوضوح في أول ردك إنك استلمتي الرسالة الصوتية، واسمعي كلامه فيها وردي عليه بشكل طبيعي ومفيد بنفس لغته."
+                : effectiveLang === "fr"
+                  ? "L'utilisateur t'a envoyé un message vocal. Confirme clairement que tu as bien reçu son message vocal, écoute ce qu'il dit et réponds naturellement dans sa langue."
+                  : "The user sent you a voice message. Clearly confirm that you received their voice message, listen to what they said in the audio, and reply naturally and helpfully in their language.",
+          });
         } else if (imageParts.length > 0 && m.role === "user") {
           parts.push({
             text:

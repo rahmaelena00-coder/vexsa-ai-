@@ -1,5 +1,5 @@
 import React from "react";
-import { ListMusic, Mic, MicOff, PhoneOff } from "lucide-react";
+import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { UiStrings } from "../i18n";
 import { formatTimerSeconds } from "../lib/recordingsStore";
 import { VoiceOrbMood } from "../lib/voiceCall";
@@ -11,14 +11,12 @@ interface VoiceOrbModalProps {
   isMuted: boolean;
   isRecording: boolean;
   recordingSeconds: number;
-  recordingsCount: number;
   transcript: string;
   lastReply?: string;
   isRtl: boolean;
   t: UiStrings;
   onToggleMute: () => void;
   onToggleRecording: () => void;
-  onOpenRecordings: () => void;
   onTalkClick: () => void;
   onEndCall: () => void;
 }
@@ -30,14 +28,12 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
   isMuted,
   isRecording,
   recordingSeconds,
-  recordingsCount,
   transcript,
   lastReply,
   isRtl,
   t,
   onToggleMute,
   onToggleRecording,
-  onOpenRecordings,
   onTalkClick,
   onEndCall,
 }) => {
@@ -84,17 +80,6 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
               <span>{formatTimerSeconds(recordingSeconds)}</span>
             </span>
           )}
-
-          <button
-            type="button"
-            onClick={onOpenRecordings}
-            aria-label={t.recordingsListTitle}
-            title={t.recordingsListTitle}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#1A1A1A] border border-[#2A2A2A] px-3 min-h-[40px] text-xs font-bold text-[#FFFFFF] hover:bg-[#262626] cursor-pointer transition-colors"
-          >
-            <ListMusic className="w-4 h-4 shrink-0" />
-            <span className="tabular-nums">{recordingsCount}</span>
-          </button>
         </div>
       </div>
 

@@ -24,12 +24,19 @@ export interface MessageImage {
   mimeType: string;
 }
 
+export interface MessageAudio {
+  dataUrl: string;
+  mimeType: string;
+  durationSec: number;
+}
+
 export interface Message {
   id: string;
   role: "user" | "model";
   text: string;
   image?: MessageImage;
   images?: MessageImage[];
+  audio?: MessageAudio;
   imageUrl?: string;
   imagePrompt?: string;
   isGeneratingImage?: boolean;

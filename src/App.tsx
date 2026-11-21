@@ -18,6 +18,7 @@ import {
   Conversation,
   Language,
   Message,
+  MessageAudio,
   MessageImage,
   SocialPayload,
   UserProfile,
@@ -33,24 +34,18 @@ import {
 import { MarkdownRenderer } from "./components/MarkdownRenderer";
 import { SocialCaptionsView } from "./components/SocialCaptionsView";
 import { GeneratedImageCard } from "./components/GeneratedImageCard";
+import { VoiceMessagePlayer } from "./components/VoiceMessagePlayer";
 import { Sidebar } from "./components/Sidebar";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { LoginView } from "./components/LoginView";
 import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
-import { RecordingsModal } from "./components/RecordingsModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
-import {
-  deleteRecording,
-  getBestAudioMimeType,
-  loadRecordings,
-  SavedRecording,
-  saveRecording,
-} from "./lib/recordingsStore";
+import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
   BrowserSpeechRecognition,
   getSpeechRecognitionConstructor,
@@ -516,8 +511,6 @@ export default function App() {
 
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [recordings, setRecordings] = useState<SavedRecording[]>([]);
-  const [recordingsModalOpen, setRecordingsModalOpen] = useState(false);
 
   const inCallRef = useRef(false);
   const isCallMutedRef = useRef(false);
@@ -533,7 +526,11 @@ export default function App() {
   const recordTimerRef = useRef<number | null>(null);
   const languageRef = useRef<Language>(language);
   const sendMessageRef = useRef<
-    (customPrompt: string, customImages?: MessageImage[]) => Promise<void>
+    (
+      customPrompt: string,
+      customImages?: MessageImage[],
+      customAudio?: MessageAudio
+    ) => Promise<void>
   >(async () => {});
 
   useEffect(() => {
@@ -543,10 +540,6 @@ export default function App() {
   useEffect(() => {
     isLoadingRef.current = isLoading;
   }, [isLoading]);
-
-  useEffect(() => {
-    void loadRecordings().then(setRecordings);
-  }, []);
 
   useEffect(() => {
     if (!inCall) {
@@ -830,10 +823,18 @@ export default function App() {
           const finalMime = recorder.mimeType || mimeType || "audio/webm";
           const blob = new Blob(chunks, { type: finalMime });
           if (blob.size > 0) {
-            void saveRecording(blob, elapsedSec).then((saved) => {
-              setRecordings((prev) => [saved, ...prev]);
-              setRecordingsModalOpen(true);
-            });
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const dataUrl = typeof reader.result === "string" ? reader.result : "";
+              if (dataUrl) {
+                void sendMessageRef.current("", undefined, {
+                  dataUrl,
+                  mimeType: finalMime,
+                  durationSec: elapsedSec,
+                });
+              }
+            };
+            reader.readAsDataURL(blob);
           }
         }
       };
@@ -854,11 +855,6 @@ export default function App() {
       setAttachError(UI_TRANSLATIONS[languageRef.current].recordingMicDenied);
     }
   }, [stopRecordingTracks]);
-
-  const handleDeleteRecording = useCallback(async (id: string) => {
-    await deleteRecording(id);
-    setRecordings((prev) => prev.filter((item) => item.id !== id));
-  }, []);
 
   const orbMood: VoiceOrbMood = isLoading
     ? "thinking"
@@ -1133,6 +1129,7 @@ export default function App() {
               image: undefined,
               images: undefined,
               imageUrl: undefined,
+              audio: undefined,
             })),
           }));
           localStorage.setItem(STORAGE_KEY, JSON.stringify(textOnly));
@@ -1823,7 +1820,8 @@ export default function App() {
 
   const sendMessage = async (
     customPrompt: string,
-    customImages?: MessageImage[]
+    customImages?: MessageImage[],
+    customAudio?: MessageAudio
   ) => {
     if (!user) {
       sendingVoiceTurnRef.current = false;
@@ -1835,7 +1833,7 @@ export default function App() {
     const imagesToSend =
       customImages !== undefined ? customImages : attachedImages;
 
-    if ((!trimmed && imagesToSend.length === 0) || isLoading || isProcessingImage) {
+    if ((!trimmed && imagesToSend.length === 0 && !customAudio) || isLoading || isProcessingImage) {
       sendingVoiceTurnRef.current = false;
       return;
     }
@@ -1858,6 +1856,7 @@ export default function App() {
       text: trimmed,
       ...(imagesToSend[0] ? { image: imagesToSend[0] } : {}),
       ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
+      ...(customAudio ? { audio: customAudio } : {}),
       createdAt: Date.now(),
     };
 
@@ -1871,7 +1870,14 @@ export default function App() {
 
     const chatVisitorId = getVexsaVisitorId();
     const loggedUserMessage =
-      trimmed || (imagesToSend.length > 0 ? `[${t.imageOnlyTitle}]` : "");
+      trimmed ||
+      (customAudio
+        ? language === "ar"
+          ? "[رسالة صوتية]"
+          : "[Voice message]"
+        : imagesToSend.length > 0
+          ? `[${t.imageOnlyTitle}]`
+          : "");
     saveVexsaChatTurn({
       id: assistantMsgId,
       visitorId: chatVisitorId,
@@ -1884,6 +1890,7 @@ export default function App() {
       text: string;
       image?: MessageImage;
       images?: MessageImage[];
+      audio?: MessageAudio;
     }[] = [];
 
     if (!convId || !conversations.some((c) => c.id === convId)) {
@@ -1892,7 +1899,11 @@ export default function App() {
         ? trimmed.length > 36
           ? `${trimmed.slice(0, 36)}...`
           : trimmed
-        : t.imageOnlyTitle;
+        : customAudio
+          ? language === "ar"
+            ? "رسالة صوتية"
+            : "Voice message"
+          : t.imageOnlyTitle;
       const newConv: Conversation = {
         id: convId,
         mode: currentMode,
@@ -1908,6 +1919,7 @@ export default function App() {
           text: trimmed,
           ...(imagesToSend[0] ? { image: imagesToSend[0] } : {}),
           ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
+          ...(customAudio ? { audio: customAudio } : {}),
         },
       ];
     } else {
@@ -1918,7 +1930,8 @@ export default function App() {
             !m.error &&
             (m.text.trim().length > 0 ||
               Boolean(m.image) ||
-              (m.images?.length ?? 0) > 0)
+              (m.images?.length ?? 0) > 0 ||
+              Boolean(m.audio))
         )
         .slice(-11);
 
@@ -1941,7 +1954,9 @@ export default function App() {
           }
           const formattedText = m.imagePrompt
             ? `${m.text}\n[Generated image: ${m.imagePrompt}]`
-            : m.text;
+            : m.audio && !m.text
+              ? "[Voice message]"
+              : m.text;
           return {
             role: m.role,
             text: formattedText,
@@ -1956,6 +1971,7 @@ export default function App() {
           role: "user",
           text: trimmed,
           ...(imagesToSend.length > 0 ? { images: imagesToSend } : {}),
+          ...(customAudio ? { audio: customAudio } : {}),
         },
       ];
       updateConversationMessages(convId, (msgs) => [
@@ -2821,7 +2837,7 @@ export default function App() {
       () =>
         shouldRetryAsImage
           ? generateImage(lastUserMsg.text, retryImages)
-          : sendMessage(lastUserMsg.text, retryImages),
+          : sendMessage(lastUserMsg.text, retryImages, lastUserMsg.audio),
       0
     );
   };
@@ -3171,11 +3187,8 @@ export default function App() {
                     onAskImageSubject={handleAskImageSubject}
                     inCall={inCall}
                     isRecording={isRecording}
-                    recordingSeconds={recordingSeconds}
-                    recordingsCount={recordings.length}
                     onToggleCall={handleToggleCall}
                     onToggleRecording={() => void handleToggleRecording()}
-                    onOpenRecordings={() => setRecordingsModalOpen(true)}
                   />
                 </div>
               </div>
@@ -3314,6 +3327,14 @@ export default function App() {
                                 )}
                               </div>
                             </div>
+                          )}
+
+                          {msg.audio && (
+                            <VoiceMessagePlayer
+                              audio={msg.audio}
+                              playLabel={language === "ar" ? "تشغيل الرسالة الصوتية" : "Play voice message"}
+                              pauseLabel={language === "ar" ? "إيقاف مؤقت" : "Pause"}
+                            />
                           )}
 
                           {msg.text && (
@@ -3480,11 +3501,8 @@ export default function App() {
                 onAskImageSubject={handleAskImageSubject}
                 inCall={inCall}
                 isRecording={isRecording}
-                recordingSeconds={recordingSeconds}
-                recordingsCount={recordings.length}
                 onToggleCall={handleToggleCall}
                 onToggleRecording={() => void handleToggleRecording()}
-                onOpenRecordings={() => setRecordingsModalOpen(true)}
               />
 
               <div className="text-center pt-0.5">
@@ -3635,26 +3653,14 @@ export default function App() {
         isMuted={isCallMuted}
         isRecording={isRecording}
         recordingSeconds={recordingSeconds}
-        recordingsCount={recordings.length}
         transcript={callTranscript}
         lastReply={lastVoiceReply}
         isRtl={isRtl}
         t={t}
         onToggleMute={handleToggleCallMute}
         onToggleRecording={() => void handleToggleRecording()}
-        onOpenRecordings={() => setRecordingsModalOpen(true)}
         onTalkClick={handleTalkBtnClick}
         onEndCall={endCall}
-      />
-
-      {/* Saved Recordings Modal */}
-      <RecordingsModal
-        open={recordingsModalOpen}
-        recordings={recordings}
-        isRtl={isRtl}
-        t={t}
-        onClose={() => setRecordingsModalOpen(false)}
-        onDelete={(id) => void handleDeleteRecording(id)}
       />
     </div>
   );

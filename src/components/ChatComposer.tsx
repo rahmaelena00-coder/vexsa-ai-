@@ -4,14 +4,12 @@ import {
   Camera,
   ImagePlus,
   Images,
-  ListMusic,
   Phone,
   Trash2,
   X,
 } from "lucide-react";
 import { MessageImage } from "../types";
 import { UiStrings } from "../i18n";
-import { formatTimerSeconds } from "../lib/recordingsStore";
 
 const MAX_INLINE_COMPOSER_THUMBS = 6;
 
@@ -38,11 +36,8 @@ interface ChatComposerProps {
   onAskImageSubject?: () => void;
   inCall?: boolean;
   isRecording?: boolean;
-  recordingSeconds?: number;
-  recordingsCount?: number;
   onToggleCall?: () => void;
   onToggleRecording?: () => void;
-  onOpenRecordings?: () => void;
 }
 
 export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
@@ -67,11 +62,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
     onEnhancePhoto,
     inCall = false,
     isRecording = false,
-    recordingSeconds = 0,
-    recordingsCount = 0,
     onToggleCall,
     onToggleRecording,
-    onOpenRecordings,
   }) => {
     const [internalInput, setInternalInput] = useState("");
     const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -463,21 +455,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
               </div>
 
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                {onOpenRecordings && (recordingsCount > 0 || isRecording) && (
-                  <button
-                    type="button"
-                    onClick={onOpenRecordings}
-                    aria-label={t.recordingsListTitle}
-                    title={t.recordingsListTitle}
-                    className="w-surface inline-flex items-center justify-center gap-1 rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] hover:bg-[#EBEBEB] dark:hover:bg-[#262626] text-[#000000] dark:text-[#FFFFFF] text-xs font-bold h-[42px] px-2.5 cursor-pointer transition-colors"
-                  >
-                    <ListMusic className="w-4 h-4 shrink-0" />
-                    <span className="tabular-nums">
-                      {isRecording ? formatTimerSeconds(recordingSeconds) : recordingsCount}
-                    </span>
-                  </button>
-                )}
-
                 {onToggleRecording && (
                   <button
                     id="record-btn"

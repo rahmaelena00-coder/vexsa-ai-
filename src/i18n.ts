@@ -138,9 +138,6 @@ export interface UiStrings {
   startRecording: string;
   stopRecording: string;
   recordingLabel: string;
-  recordingsListTitle: string;
-  noRecordingsYet: string;
-  deleteRecording: string;
   recordingUnsupported: string;
   recordingMicDenied: string;
   modes: Record<ChatMode, ModeCopy>;
@@ -280,9 +277,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     startRecording: "بدء التسجيل",
     stopRecording: "إيقاف التسجيل",
     recordingLabel: "جاري التسجيل",
-    recordingsListTitle: "التسجيلات المحفوظة",
-    noRecordingsYet: "لا توجد تسجيلات بعد. اضغط على الدائرة الحمراء للتسجيل.",
-    deleteRecording: "حذف التسجيل",
     recordingUnsupported: "تسجيل الصوت غير مدعوم في هذا المتصفح",
     recordingMicDenied: "من فضلك اسمح بالوصول للميكروفون للتسجيل",
     modes: {
@@ -444,9 +438,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     startRecording: "Record conversation",
     stopRecording: "Stop recording",
     recordingLabel: "Recording",
-    recordingsListTitle: "Saved Recordings",
-    noRecordingsYet: "No recordings yet. Tap the red circle to record.",
-    deleteRecording: "Delete recording",
     recordingUnsupported: "Audio recording is not supported in this browser.",
     recordingMicDenied: "Please allow microphone access to record audio.",
     modes: {
@@ -608,9 +599,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     startRecording: "Enregistrer",
     stopRecording: "Arrêter l'enregistrement",
     recordingLabel: "Enregistrement",
-    recordingsListTitle: "Enregistrements sauvegardés",
-    noRecordingsYet: "Aucun enregistrement pour le moment.",
-    deleteRecording: "Supprimer",
     recordingUnsupported: "L'enregistrement audio n'est pas pris en charge.",
     recordingMicDenied: "Veuillez autoriser l'accès au microphone pour enregistrer.",
     modes: {
