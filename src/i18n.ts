@@ -140,6 +140,9 @@ export interface UiStrings {
   recordingLabel: string;
   recordingUnsupported: string;
   recordingMicDenied: string;
+  settingsHeading: string;
+  voiceLanguageLabel: string;
+  autoDetectLangLabel: string;
   modes: Record<ChatMode, ModeCopy>;
 }
 
@@ -279,6 +282,9 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingLabel: "جاري التسجيل",
     recordingUnsupported: "تسجيل الصوت غير مدعوم في هذا المتصفح",
     recordingMicDenied: "من فضلك اسمح بالوصول للميكروفون للتسجيل",
+    settingsHeading: "الإعدادات",
+    voiceLanguageLabel: "اللغة",
+    autoDetectLangLabel: "تلقائي (كشف اللغة)",
     modes: {
       chat: {
         id: "chat",
@@ -440,6 +446,9 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingLabel: "Recording",
     recordingUnsupported: "Audio recording is not supported in this browser.",
     recordingMicDenied: "Please allow microphone access to record audio.",
+    settingsHeading: "Settings",
+    voiceLanguageLabel: "Language",
+    autoDetectLangLabel: "Auto (Detect Language)",
     modes: {
       chat: {
         id: "chat",
@@ -601,6 +610,9 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingLabel: "Enregistrement",
     recordingUnsupported: "L'enregistrement audio n'est pas pris en charge.",
     recordingMicDenied: "Veuillez autoriser l'accès au microphone pour enregistrer.",
+    settingsHeading: "Paramètres",
+    voiceLanguageLabel: "Langue",
+    autoDetectLangLabel: "Auto (Détection automatique)",
     modes: {
       chat: {
         id: "chat",

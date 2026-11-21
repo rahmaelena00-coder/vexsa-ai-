@@ -49,6 +49,8 @@ import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
   BrowserSpeechRecognition,
   getSpeechRecognitionConstructor,
+  getVoiceLanguagePromptLabel,
+  resolveSpeechRecognitionLocale,
   speakReply,
   stopSpeaking,
   unlockSpeechSynthesis,
@@ -623,12 +625,7 @@ export default function App() {
 
     try {
       const recognition = new SpeechRecognitionCtor();
-      recognition.lang =
-        languageRef.current === "ar"
-          ? "ar-EG"
-          : languageRef.current === "fr"
-            ? "fr-FR"
-            : "en-US";
+      recognition.lang = resolveSpeechRecognitionLocale(languageRef.current);
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
@@ -2020,6 +2017,7 @@ export default function App() {
 
         try {
           let headers = await getFreshAuthHeaders(false);
+          const activeVoiceLang = getVoiceLanguagePromptLabel();
           let res = await fetch("/api/chat", {
             method: "POST",
             headers,
@@ -2028,6 +2026,7 @@ export default function App() {
               mode: currentMode,
               messages: historyForApi,
               language,
+              voiceLanguage: activeVoiceLang,
               disableImageGen: isMonthlyImageLimitReached,
               visitorId,
             }),
@@ -2044,6 +2043,7 @@ export default function App() {
                 mode: currentMode,
                 messages: historyForApi,
                 language,
+                voiceLanguage: activeVoiceLang,
                 disableImageGen: isMonthlyImageLimitReached,
                 visitorId,
               }),
@@ -3661,6 +3661,16 @@ export default function App() {
         onToggleRecording={() => void handleToggleRecording()}
         onTalkClick={handleTalkBtnClick}
         onEndCall={endCall}
+        onLanguagePreferenceChange={() => {
+          if (
+            inCallRef.current &&
+            !isCallMutedRef.current &&
+            !isLoadingRef.current &&
+            !isSpeakingRef.current
+          ) {
+            startCallListening();
+          }
+        }}
       />
     </div>
   );

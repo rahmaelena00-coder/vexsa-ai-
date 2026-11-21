@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileText,
+  Globe,
   Info,
   LogOut,
   Mail,
@@ -18,6 +19,12 @@ import {
 import { ChatMode, Conversation, Language } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { BLOG_POSTS } from "../data/blogPosts";
+import {
+  loadSpeechLanguagePreference,
+  saveSpeechLanguagePreference,
+  VOICE_LANG_CHANGED_EVENT,
+  WORLD_SPEECH_LANGUAGES,
+} from "../lib/voiceCall";
 
 interface SidebarProps {
   conversations: Conversation[];
@@ -64,6 +71,19 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const isRtl = language === "ar";
   const [blogMenuOpen, setBlogMenuOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [speechLang, setSpeechLang] = useState<string>(() =>
+    loadSpeechLanguagePreference()
+  );
+
+  useEffect(() => {
+    const syncSpeechLang = () => {
+      setSpeechLang(loadSpeechLanguagePreference());
+    };
+    window.addEventListener(VOICE_LANG_CHANGED_EVENT, syncSpeechLang);
+    return () => {
+      window.removeEventListener(VOICE_LANG_CHANGED_EVENT, syncSpeechLang);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -224,6 +244,37 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     );
                   })
                 )}
+              </div>
+
+              <div className="w-divider pt-3 border-t space-y-2">
+                <div className="w-muted px-2 py-0.5 text-xs font-bold">
+                  {t.settingsHeading}
+                </div>
+                <div className="w-card rounded-2xl border px-3 py-2.5 space-y-1.5">
+                  <label
+                    htmlFor="vexsa-sidebar-speech-lang"
+                    className="flex items-center gap-2 text-xs font-bold text-[#000000] dark:text-[#FFFFFF]"
+                  >
+                    <Globe className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.voiceLanguageLabel}</span>
+                  </label>
+                  <select
+                    id="vexsa-sidebar-speech-lang"
+                    tabIndex={isOpen ? 0 : -1}
+                    value={speechLang}
+                    onChange={(e) => {
+                      saveSpeechLanguagePreference(e.target.value);
+                      setSpeechLang(e.target.value);
+                    }}
+                    className="w-surface w-full rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] px-2.5 py-2 text-xs font-semibold text-[#000000] dark:text-[#FFFFFF] min-h-[38px] cursor-pointer focus:outline-none"
+                  >
+                    {WORLD_SPEECH_LANGUAGES.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.code === "auto" ? t.autoDetectLangLabel : item.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="w-divider pt-3 border-t space-y-1.5">

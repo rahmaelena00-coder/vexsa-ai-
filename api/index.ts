@@ -992,18 +992,31 @@ function buildEnhancedImagePrompt(
   return `${prompt}. Square 1:1 composition, ultra high quality, crisp sharp detail, vibrant bright colors, eye-catching aesthetic suitable for TikTok and Facebook.${noTextRule}`;
 }
 
-function buildSystemInstruction(mode: ChatMode, defaultLang: Language): string {
+function buildSystemInstruction(
+  mode: ChatMode,
+  defaultLang: Language,
+  voiceLanguage?: string
+): string {
   const fallbackName = getLanguageDisplayName(defaultLang);
+  const explicitVoiceLang =
+    typeof voiceLanguage === "string" &&
+    voiceLanguage.trim().length > 0 &&
+    voiceLanguage.trim().toLowerCase() !== "auto"
+      ? voiceLanguage.trim().slice(0, 60)
+      : "";
+  const explicitLangRule = explicitVoiceLang
+    ? `\n\nPREFERRED REPLY LANGUAGE OVERRIDE:\n- The user explicitly chose "${explicitVoiceLang}" in their Language Settings. Reply in ${explicitVoiceLang} naturally unless they explicitly ask you to translate into another language.`
+    : "";
   const coreIdentityAndLanguage = `You are Vexsa AI, a friendly AI assistant. Your most important rule is: ALWAYS detect the user's language automatically, and reply in the EXACT SAME language, dialect, and style the user used.
 
 Rules (CRITICAL — HIGHEST PRIORITY):
-1. Reply in 100% the same language the user wrote in, ANY language in the world: Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, or any other language.
+1. Reply in 100% the same language the user wrote or spoke in, ANY language in the world: Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Italian, Portuguese, Russian, Chinese, Korean, Japanese, or any other language.
 2. Match the dialect and register exactly. If user uses Egyptian slang, use Egyptian slang. If user uses Saudi/Gulf Arabic, use Saudi/Gulf Arabic. If user uses Moroccan Darija, use Moroccan Darija. If user uses formal language (Fusha / formal English / formal French / etc.), use formal language.
 3. Never translate to another language. Never reply in Arabic if user wrote in another language. Never reply in English if user wrote in another language.
 4. Never ask "which language do you want?". Just detect and reply automatically.
 5. If the user switches language or dialect in the middle of the chat, switch with them immediately based on their LATEST message, regardless of earlier messages in the conversation.
 6. If user writes in mixed languages (e.g. Franco-Arabic, Arabizi, Arabe+English, Spanglish, Hinglish), reply in the same mix.
-- Only if the user sends an image or images with zero text at all, reply in ${fallbackName}.`;
+- Only if the user sends an image or images with zero text at all, reply in ${fallbackName}.${explicitLangRule}`;
 
   const imageBehaviorRule = `IMAGE GENERATION & PHOTO EDITING RULES (CRITICAL — FOLLOW ALL 5):
 1. Whenever the user asks for an image (with a topic/subject), you MUST call the generate_image tool to generate and send the actual image directly in chat—NEVER reply with just a description or a link.
@@ -2206,10 +2219,11 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const { mode, messages, language, disableImageGen, visitorId } = req.body as {
+    const { mode, messages, language, voiceLanguage, disableImageGen, visitorId } = req.body as {
       mode?: ChatMode;
       messages?: IncomingMessage[];
       language?: string;
+      voiceLanguage?: string;
       disableImageGen?: boolean;
       visitorId?: string;
     };
@@ -2378,7 +2392,7 @@ export function createApiApp(): express.Express {
       });
       return;
     }
-    const systemInstruction = buildSystemInstruction(mode, uiLang);
+    const systemInstruction = buildSystemInstruction(mode, uiLang, voiceLanguage);
 
     if (mode === "social" && !userWantsVagueImage && !forceImageInAnyMode) {
       try {
@@ -2782,12 +2796,12 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const isArabic = /[\u0600-\u06FF]/.test(cleanText);
-    // HamedNeural (ar-SA-HamedNeural) is Edge TTS's official ID for HamedNeural (requested as ar-EG-HamedNeural),
-    // with ar-EG-ShakirNeural as secondary Arabic male backup if primary fails.
-    const voiceCandidates = isArabic
-      ? ["ar-SA-HamedNeural", "ar-EG-ShakirNeural"]
-      : ["en-US-GuyNeural"];
+    // ONE fixed multilingual calm male voice for all world languages (same man, never changes).
+    // Secondary multilingual male backup only if primary fails after retries.
+    const voiceCandidates = [
+      "en-US-AndrewMultilingualNeural",
+      "en-US-ChristopherNeural",
+    ];
 
     for (const voiceName of voiceCandidates) {
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -2812,6 +2826,9 @@ export function createApiApp(): express.Express {
             `[tts] Cloud TTS attempt ${attempt + 1} failed for ${voiceName}:`,
             err instanceof Error ? err.message : err
           );
+          if (attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 350));
+          }
         }
       }
     }
