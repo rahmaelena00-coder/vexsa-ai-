@@ -41,8 +41,6 @@ import { LoginView } from "./components/LoginView";
 import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
-import { VoiceSettingsModal } from "./components/VoiceSettingsModal";
-import { VoiceSettingsPanel } from "./components/VoiceSettingsPanel";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
@@ -513,7 +511,6 @@ export default function App() {
 
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
 
   const inCallRef = useRef(false);
   const isCallMutedRef = useRef(false);
@@ -2994,7 +2991,6 @@ export default function App() {
         onOpenContact={openContactPage}
         onOpenBlog={() => openBlogPage(null)}
         onOpenBlogPost={(slug) => openBlogPage(slug)}
-        onOpenVoiceSettings={() => setVoiceSettingsOpen(true)}
       />
 
       {/* Main Chat Column */}
@@ -3194,8 +3190,6 @@ export default function App() {
                     onToggleCall={handleToggleCall}
                     onToggleRecording={() => void handleToggleRecording()}
                   />
-
-                  <VoiceSettingsPanel isRtl={isRtl} t={t} variant="surface" />
                 </div>
               </div>
 
@@ -3667,15 +3661,6 @@ export default function App() {
         onToggleRecording={() => void handleToggleRecording()}
         onTalkClick={handleTalkBtnClick}
         onEndCall={endCall}
-        onOpenVoiceSettings={() => setVoiceSettingsOpen(true)}
-      />
-
-      {/* Voice Settings Modal */}
-      <VoiceSettingsModal
-        open={voiceSettingsOpen}
-        isRtl={isRtl}
-        t={t}
-        onClose={() => setVoiceSettingsOpen(false)}
       />
     </div>
   );

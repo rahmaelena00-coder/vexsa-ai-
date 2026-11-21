@@ -13,7 +13,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Trash2,
-  Volume2,
   X,
 } from "lucide-react";
 import { ChatMode, Conversation, Language } from "../types";
@@ -39,7 +38,6 @@ interface SidebarProps {
   onOpenContact?: () => void;
   onOpenBlog?: () => void;
   onOpenBlogPost?: (slug: string) => void;
-  onOpenVoiceSettings?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
@@ -61,7 +59,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onOpenContact,
   onOpenBlog,
   onOpenBlogPost,
-  onOpenVoiceSettings,
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
@@ -228,26 +225,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   })
                 )}
               </div>
-
-              {onOpenVoiceSettings && (
-                <div className="w-divider pt-3 border-t space-y-1.5">
-                  <div className="w-muted px-2 py-0.5 text-xs font-bold">
-                    {t.voiceSettings}
-                  </div>
-                  <button
-                    type="button"
-                    tabIndex={isOpen ? 0 : -1}
-                    onClick={() => {
-                      onClose();
-                      onOpenVoiceSettings();
-                    }}
-                    className="w-btn-secondary w-full flex items-center gap-2.5 rounded-2xl px-3 py-2 text-sm font-semibold cursor-pointer min-h-[42px] transition-colors"
-                  >
-                    <Volume2 className="w-4 h-4 text-[#000000] dark:text-[#FFFFFF] shrink-0" />
-                    <span>{t.voiceSettings}</span>
-                  </button>
-                </div>
-              )}
 
               <div className="w-divider pt-3 border-t space-y-1.5">
                 {onOpenAbout && (

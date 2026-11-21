@@ -6,6 +6,7 @@ import path from "path";
 import fs from "fs/promises";
 import { existsSync, readFileSync } from "fs";
 import { type FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { EdgeTTS } from "@andresaya/edge-tts";
 
 const IS_SERVERLESS = Boolean(
   process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
@@ -2762,6 +2763,60 @@ export function createApiApp(): express.Express {
       );
       res.end();
     }
+  });
+
+  app.post("/api/tts", async (req, res) => {
+    const rawText = typeof req.body?.text === "string" ? req.body.text : "";
+    const cleanText = rawText
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/[#*_~>]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 1800);
+
+    if (!cleanText) {
+      res.status(400).json({ error: "Missing text for speech synthesis." });
+      return;
+    }
+
+    const isArabic = /[\u0600-\u06FF]/.test(cleanText);
+    // HamedNeural (ar-SA-HamedNeural) is Edge TTS's official ID for HamedNeural (requested as ar-EG-HamedNeural),
+    // with ar-EG-ShakirNeural as secondary Arabic male backup if primary fails.
+    const voiceCandidates = isArabic
+      ? ["ar-SA-HamedNeural", "ar-EG-ShakirNeural"]
+      : ["en-US-GuyNeural"];
+
+    for (const voiceName of voiceCandidates) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const tts = new EdgeTTS();
+          await tts.synthesize(cleanText, voiceName, {
+            pitch: "-10Hz",
+            rate: "-5%",
+            outputFormat: "audio-24khz-48kbitrate-mono-mp3",
+            timeout: 12_000,
+          });
+          const audioBuffer = tts.toBuffer();
+          if (audioBuffer && audioBuffer.length > 0) {
+            res.setHeader("Content-Type", "audio/mpeg");
+            res.setHeader("Cache-Control", "no-store");
+            res.setHeader("X-TTS-Voice", voiceName);
+            res.send(audioBuffer);
+            return;
+          }
+        } catch (err) {
+          console.warn(
+            `[tts] Cloud TTS attempt ${attempt + 1} failed for ${voiceName}:`,
+            err instanceof Error ? err.message : err
+          );
+        }
+      }
+    }
+
+    res.status(502).json({ error: "Cloud TTS unavailable." });
   });
 
   app.use(

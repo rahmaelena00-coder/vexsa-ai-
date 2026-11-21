@@ -1,9 +1,8 @@
 import React from "react";
-import { Mic, MicOff, PhoneOff, Volume2 } from "lucide-react";
+import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { UiStrings } from "../i18n";
 import { formatTimerSeconds } from "../lib/recordingsStore";
 import { VoiceOrbMood } from "../lib/voiceCall";
-import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 
 interface VoiceOrbModalProps {
   open: boolean;
@@ -20,7 +19,6 @@ interface VoiceOrbModalProps {
   onToggleRecording: () => void;
   onTalkClick: () => void;
   onEndCall: () => void;
-  onOpenVoiceSettings?: () => void;
 }
 
 export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
@@ -38,7 +36,6 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
   onToggleRecording,
   onTalkClick,
   onEndCall,
-  onOpenVoiceSettings,
 }) => {
   if (!open) return null;
 
@@ -83,18 +80,6 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
               <span>{formatTimerSeconds(recordingSeconds)}</span>
             </span>
           )}
-          {onOpenVoiceSettings && (
-            <button
-              type="button"
-              onClick={onOpenVoiceSettings}
-              aria-label={t.voiceSettings}
-              title={t.voiceSettings}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#262626] border border-[#3F3F46] px-3 py-1.5 text-xs font-bold text-[#FFFFFF] hover:bg-[#3F3F46] min-h-[38px] cursor-pointer transition-colors touch-manipulation"
-            >
-              <Volume2 className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">{t.voiceSettings}</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -130,11 +115,6 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
             </p>
           ) : null}
         </div>
-      </div>
-
-      {/* Visible Voice Settings Panel (Dropdown + Test Voice) */}
-      <div className="w-full max-w-md mb-3">
-        <VoiceSettingsPanel isRtl={isRtl} t={t} variant="dark" />
       </div>
 
       {/* Bottom Call Controls: Mute, Record (red circle), End Call (red) */}
