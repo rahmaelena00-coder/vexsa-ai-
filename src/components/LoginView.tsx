@@ -27,12 +27,14 @@ interface LoginViewProps {
   language: Language;
   onChangeLanguage: (lang: Language) => void;
   onAuthSuccess: (user: UserProfile, token: string) => void;
+  onOpenDisclaimer?: () => void;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
   language,
   onChangeLanguage,
   onAuthSuccess,
+  onOpenDisclaimer,
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
@@ -466,6 +468,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </div>
         </div>
       </main>
+
+      {onOpenDisclaimer && (
+        <footer
+          dir={isRtl ? "rtl" : "ltr"}
+          className="relative z-10 w-full py-3 px-4 text-center pb-safe"
+        >
+          <button
+            type="button"
+            onClick={onOpenDisclaimer}
+            className="w-muted text-xs font-medium hover:underline underline-offset-4 cursor-pointer"
+          >
+            {t.disclaimer}
+          </button>
+        </footer>
+      )}
     </div>
   );
 };

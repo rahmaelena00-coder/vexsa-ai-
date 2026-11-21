@@ -108,6 +108,11 @@ const PrivacyPolicyView = lazy(() =>
     default: m.PrivacyPolicyView,
   }))
 );
+const DisclaimerView = lazy(() =>
+  import("./components/DisclaimerView").then((m) => ({
+    default: m.DisclaimerView,
+  }))
+);
 const ContactUsView = lazy(() =>
   import("./components/ContactUsView").then((m) => ({
     default: m.ContactUsView,
@@ -453,13 +458,14 @@ export default function App() {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<
-    "home" | "about" | "privacy" | "contact" | "terms" | "terms-of-use" | "blog" | "admin"
+    "home" | "about" | "privacy" | "disclaimer" | "contact" | "terms" | "terms-of-use" | "blog" | "admin"
   >(() => {
     if (typeof window === "undefined") return "home";
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
     if (path === "/admin") return "admin";
     if (path === "/about") return "about";
     if (path === "/privacy" || path === "/privacy-policy") return "privacy";
+    if (path === "/disclaimer") return "disclaimer";
     if (path === "/contact" || path === "/contact-us") return "contact";
     if (path === "/terms-of-use") return "terms-of-use";
     if (path === "/terms" || path === "/terms-and-conditions") return "terms";
@@ -998,6 +1004,9 @@ export default function App() {
       } else if (path === "/privacy" || path === "/privacy-policy") {
         setActivePage("privacy");
         setBlogSlug(null);
+      } else if (path === "/disclaimer") {
+        setActivePage("disclaimer");
+        setBlogSlug(null);
       } else if (path === "/contact" || path === "/contact-us") {
         setActivePage("contact");
         setBlogSlug(null);
@@ -1036,6 +1045,14 @@ export default function App() {
     setActivePage("privacy");
     if (window.location.pathname !== "/privacy-policy") {
       window.history.pushState(null, "", "/privacy-policy");
+    }
+  }, []);
+
+  const openDisclaimerPage = useCallback(() => {
+    setBlogSlug(null);
+    setActivePage("disclaimer");
+    if (window.location.pathname !== "/disclaimer") {
+      window.history.pushState(null, "", "/disclaimer");
     }
   }, []);
 
@@ -2414,6 +2431,20 @@ export default function App() {
     );
   }
 
+  if (activePage === "disclaimer") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <DisclaimerView
+          language={language}
+          onChangeLanguage={handleManualLanguageChange}
+          onBackHome={goHomePage}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      </Suspense>
+    );
+  }
+
   if (activePage === "contact") {
     return (
       <Suspense fallback={routeFallback}>
@@ -2472,6 +2503,7 @@ export default function App() {
           language={language}
           onChangeLanguage={handleManualLanguageChange}
           onContinue={() => setShowSplashCover(false)}
+          onOpenDisclaimer={openDisclaimerPage}
         />
       );
     }
@@ -2479,6 +2511,7 @@ export default function App() {
       <LoginView
         language={language}
         onChangeLanguage={handleManualLanguageChange}
+        onOpenDisclaimer={openDisclaimerPage}
         onAuthSuccess={(profile, token) => {
           setShowSplashCover(false);
           handleAuthSuccess(profile, token);
@@ -2504,6 +2537,7 @@ export default function App() {
         onLogout={handleLogout}
         onOpenAbout={openAboutPage}
         onOpenPrivacy={openPrivacyPage}
+        onOpenDisclaimer={openDisclaimerPage}
         onOpenTermsOfUse={openTermsOfUsePage}
         onOpenContact={openContactPage}
         onOpenBlog={() => openBlogPage(null)}
@@ -2705,6 +2739,51 @@ export default function App() {
                   />
                 </div>
               </div>
+
+              <footer className="mt-8 w-full max-w-2xl mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs w-muted">
+                <button
+                  type="button"
+                  onClick={openAboutPage}
+                  className="hover:underline underline-offset-4 cursor-pointer py-1"
+                >
+                  {t.aboutUs}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openBlogPage(null)}
+                  className="hover:underline underline-offset-4 cursor-pointer py-1"
+                >
+                  {t.blog}
+                </button>
+                <button
+                  type="button"
+                  onClick={openPrivacyPage}
+                  className="hover:underline underline-offset-4 cursor-pointer py-1"
+                >
+                  {t.privacyPolicy}
+                </button>
+                <button
+                  type="button"
+                  onClick={openDisclaimerPage}
+                  className="hover:underline underline-offset-4 cursor-pointer py-1"
+                >
+                  {t.disclaimer}
+                </button>
+                <button
+                  type="button"
+                  onClick={openTermsOfUsePage}
+                  className="hover:underline underline-offset-4 cursor-pointer py-1"
+                >
+                  {t.termsOfUse}
+                </button>
+                <button
+                  type="button"
+                  onClick={openContactPage}
+                  className="hover:underline underline-offset-4 cursor-pointer py-1"
+                >
+                  {t.contactUs}
+                </button>
+              </footer>
             </div>
           ) : (
             <div className="mx-auto max-w-3xl w-full px-3 sm:px-6 py-5 sm:py-7 space-y-5">
@@ -2960,6 +3039,16 @@ export default function App() {
                 onEnhancePhoto={() => void generateImage(t.enhancePhotoDefaultPrompt, attachedImages)}
                 onAskImageSubject={handleAskImageSubject}
               />
+
+              <div className="text-center pt-0.5">
+                <button
+                  type="button"
+                  onClick={openDisclaimerPage}
+                  className="w-muted text-[11px] font-medium hover:underline underline-offset-4 cursor-pointer"
+                >
+                  {t.disclaimer}
+                </button>
+              </div>
             </div>
           </footer>
         )}

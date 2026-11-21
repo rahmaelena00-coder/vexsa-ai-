@@ -17,12 +17,14 @@ interface SplashCoverViewProps {
   language: Language;
   onChangeLanguage: (lang: Language) => void;
   onContinue: () => void;
+  onOpenDisclaimer?: () => void;
 }
 
 export const SplashCoverView: React.FC<SplashCoverViewProps> = ({
   language,
   onChangeLanguage,
   onContinue,
+  onOpenDisclaimer,
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
@@ -139,6 +141,16 @@ export const SplashCoverView: React.FC<SplashCoverViewProps> = ({
         </button>
 
         <PWAInstallButton language={language} variant="splash" />
+
+        {onOpenDisclaimer && (
+          <button
+            type="button"
+            onClick={onOpenDisclaimer}
+            className="mt-1 text-center text-xs font-medium text-[#A3A3A3] hover:text-[#FFFFFF] underline underline-offset-4 cursor-pointer py-1"
+          >
+            {t.disclaimer}
+          </button>
+        )}
       </footer>
     </div>
   );

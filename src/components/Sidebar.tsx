@@ -10,6 +10,7 @@ import {
   MessageCircleHeart,
   Plus,
   ScrollText,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   X,
@@ -32,6 +33,7 @@ interface SidebarProps {
   onLogout?: () => void;
   onOpenAbout?: () => void;
   onOpenPrivacy?: () => void;
+  onOpenDisclaimer?: () => void;
   onOpenTermsOfUse?: () => void;
   onOpenContact?: () => void;
   onOpenBlog?: () => void;
@@ -52,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onLogout,
   onOpenAbout,
   onOpenPrivacy,
+  onOpenDisclaimer,
   onOpenTermsOfUse,
   onOpenContact,
   onOpenBlog,
@@ -308,6 +311,21 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   >
                     <ShieldCheck className="w-4 h-4 text-[#000000] dark:text-[#FFFFFF] shrink-0" />
                     <span>{t.privacyPolicy}</span>
+                  </button>
+                )}
+
+                {onOpenDisclaimer && (
+                  <button
+                    type="button"
+                    tabIndex={isOpen ? 0 : -1}
+                    onClick={() => {
+                      onClose();
+                      onOpenDisclaimer();
+                    }}
+                    className="w-btn-secondary w-full flex items-center gap-2.5 rounded-2xl px-3 py-2 text-sm font-semibold cursor-pointer min-h-[42px] transition-colors"
+                  >
+                    <ShieldAlert className="w-4 h-4 text-[#000000] dark:text-[#FFFFFF] shrink-0" />
+                    <span>{t.disclaimer}</span>
                   </button>
                 )}
 

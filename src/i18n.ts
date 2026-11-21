@@ -119,6 +119,7 @@ export interface UiStrings {
   blog: string;
   toggleBlogMenu: string;
   privacyPolicy: string;
+  disclaimer: string;
   termsOfUse: string;
   contactUs: string;
   termsAndConditions: string;
@@ -240,6 +241,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     blog: "المدونة",
     toggleBlogMenu: "فتح قائمة المدونة",
     privacyPolicy: "سياسة الخصوصية",
+    disclaimer: "إخلاء المسؤولية",
     termsOfUse: "شروط الاستخدام",
     contactUs: "اتصل بنا",
     termsAndConditions: "الشروط والأحكام",
@@ -383,6 +385,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     blog: "Blog",
     toggleBlogMenu: "Toggle blog menu",
     privacyPolicy: "Privacy Policy",
+    disclaimer: "Disclaimer",
     termsOfUse: "Terms of Use",
     contactUs: "Contact Us",
     termsAndConditions: "Terms & Conditions",
@@ -526,6 +529,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     blog: "Blog",
     toggleBlogMenu: "Basculer le menu du blog",
     privacyPolicy: "Confidentialité",
+    disclaimer: "Disclaimer",
     termsOfUse: "Conditions d'utilisation",
     contactUs: "Contact",
     termsAndConditions: "Conditions",
