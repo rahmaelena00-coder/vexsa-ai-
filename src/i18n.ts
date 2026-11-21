@@ -123,6 +123,13 @@ export interface UiStrings {
   termsOfUse: string;
   contactUs: string;
   termsAndConditions: string;
+  startCall: string;
+  endCall: string;
+  callListening: string;
+  callSpeaking: string;
+  callThinking: string;
+  callUnsupported: string;
+  callMicDenied: string;
   modes: Record<ChatMode, ModeCopy>;
 }
 
@@ -245,6 +252,13 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     termsOfUse: "شروط الاستخدام",
     contactUs: "اتصل بنا",
     termsAndConditions: "الشروط والأحكام",
+    startCall: "بدء مكالمة صوتية",
+    endCall: "إنهاء المكالمة",
+    callListening: "المكالمة شغالة — اتكلم دلوقتي...",
+    callSpeaking: "فيكسا بتتكلم...",
+    callThinking: "فيكسا بتفكر...",
+    callUnsupported: "المكالمة الصوتية غير مدعومة في المتصفح ده، جرّب Chrome أو Edge",
+    callMicDenied: "من فضلك اسمح بالوصول للميكروفون عشان تبدأ المكالمة",
     modes: {
       chat: {
         id: "chat",
@@ -389,6 +403,13 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     termsOfUse: "Terms of Use",
     contactUs: "Contact Us",
     termsAndConditions: "Terms & Conditions",
+    startCall: "Start voice call",
+    endCall: "End call",
+    callListening: "In call — speak now...",
+    callSpeaking: "Vexsa AI is speaking...",
+    callThinking: "Vexsa AI is thinking...",
+    callUnsupported: "Voice call is not supported in this browser. Try Chrome or Edge.",
+    callMicDenied: "Please allow microphone access to start the voice call.",
     modes: {
       chat: {
         id: "chat",
@@ -533,6 +554,13 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     termsOfUse: "Conditions d'utilisation",
     contactUs: "Contact",
     termsAndConditions: "Conditions",
+    startCall: "Démarrer un appel vocal",
+    endCall: "Terminer l'appel",
+    callListening: "En appel — parlez maintenant...",
+    callSpeaking: "Vexsa AI parle...",
+    callThinking: "Vexsa AI réfléchit...",
+    callUnsupported: "L'appel vocal n'est pas pris en charge par ce navigateur. Essayez Chrome ou Edge.",
+    callMicDenied: "Veuillez autoriser l'accès au microphone pour démarrer l'appel.",
     modes: {
       chat: {
         id: "chat",

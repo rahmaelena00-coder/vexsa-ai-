@@ -26,6 +26,10 @@ interface ChatComposerProps {
   onGenerateImage: (prompt: string) => void;
   onEnhancePhoto?: () => void;
   onAskImageSubject?: () => void;
+  inCall?: boolean;
+  isCallSpeaking?: boolean;
+  callTranscript?: string;
+  onToggleCall?: () => void;
 }
 
 export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
@@ -50,6 +54,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
     onGenerateImage,
     onEnhancePhoto,
     onAskImageSubject,
+    inCall = false,
+    isCallSpeaking = false,
+    callTranscript = "",
+    onToggleCall,
   }) => {
     const [internalInput, setInternalInput] = useState("");
     const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -333,6 +341,37 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
             </div>
           )}
 
+          {inCall && (
+            <div className="w-card flex items-center justify-between gap-2 rounded-2xl border border-[#4CAF50]/60 px-4 py-2 text-xs font-semibold">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className={`h-2.5 w-2.5 rounded-full shrink-0 animate-pulse ${
+                    isCallSpeaking ? "bg-[#4CAF50]" : "bg-[#EF4444]"
+                  }`}
+                />
+                <span className="truncate text-[#000000] dark:text-[#FFFFFF]">
+                  {isCallSpeaking
+                    ? t.callSpeaking
+                    : isLoading
+                      ? t.callThinking
+                      : callTranscript.trim()
+                        ? callTranscript
+                        : t.callListening}
+                </span>
+              </div>
+              {onToggleCall && (
+                <button
+                  type="button"
+                  onClick={onToggleCall}
+                  className="shrink-0 rounded-full bg-[#EF4444] text-[#FFFFFF] px-3 py-1 text-[11px] font-bold cursor-pointer hover:brightness-110 transition-all"
+                >
+                  {t.endCall}
+                </button>
+              )}
+            </div>
+          )}
+
           <div
             className={`w-card rounded-3xl border px-3.5 py-3 transition-colors shadow-lg ${
               isDraggingOver
@@ -475,15 +514,35 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 </button>
               </div>
 
-              <button
-                type="submit"
-                disabled={!canSend}
-                aria-label={t.send}
-                className="w-btn-primary inline-flex items-center justify-center gap-1.5 rounded-full active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none font-bold text-sm sm:text-base min-h-[44px] px-5 cursor-pointer whitespace-nowrap transition-all shrink-0 shadow-sm"
-              >
-                <span>{t.send}</span>
-                <ArrowUp className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onToggleCall && (
+                  <button
+                    id="call-btn"
+                    type="button"
+                    onClick={onToggleCall}
+                    disabled={isMessageQuotaReached}
+                    aria-label={inCall ? t.endCall : t.startCall}
+                    title={inCall ? t.endCall : t.startCall}
+                    className={`w-[45px] h-[45px] rounded-full border-0 text-[22px] cursor-pointer shrink-0 flex items-center justify-center leading-none transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none shadow-sm ${
+                      inCall
+                        ? "bg-[#EF4444] animate-pulse"
+                        : "bg-[#4CAF50] hover:brightness-105"
+                    }`}
+                  >
+                    📞
+                  </button>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={!canSend}
+                  aria-label={t.send}
+                  className="w-btn-primary inline-flex items-center justify-center gap-1.5 rounded-full active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none font-bold text-sm sm:text-base min-h-[44px] px-5 cursor-pointer whitespace-nowrap transition-all shrink-0 shadow-sm"
+                >
+                  <span>{t.send}</span>
+                  <ArrowUp className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
+                </button>
+              </div>
             </div>
           </div>
         </form>

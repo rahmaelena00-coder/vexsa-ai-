@@ -42,6 +42,13 @@ import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
+import {
+  BrowserSpeechRecognition,
+  getSpeechRecognitionConstructor,
+  speakReply,
+  stopSpeaking,
+  unlockSpeechSynthesis,
+} from "./lib/voiceCall";
 
 function extractApiErrorMessage(err: unknown): string {
   let current = (
@@ -488,6 +495,185 @@ export default function App() {
   const countedImageMsgIdsRef = useRef<Set<string>>(new Set());
   const langMenuRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
+
+  const [inCall, setInCall] = useState(false);
+  const [isCallSpeaking, setIsCallSpeaking] = useState(false);
+  const [callTranscript, setCallTranscript] = useState("");
+  const inCallRef = useRef(false);
+  const isSpeakingRef = useRef(false);
+  const isLoadingRef = useRef(false);
+  const sendingVoiceTurnRef = useRef(false);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const callRestartTimerRef = useRef<number | null>(null);
+  const languageRef = useRef<Language>(language);
+  const sendMessageRef = useRef<
+    (customPrompt: string, customImages?: MessageImage[]) => Promise<void>
+  >(async () => {});
+
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
+
+  useEffect(() => {
+    isLoadingRef.current = isLoading;
+  }, [isLoading]);
+
+  const stopCallRecognition = useCallback(() => {
+    if (callRestartTimerRef.current !== null) {
+      window.clearTimeout(callRestartTimerRef.current);
+      callRestartTimerRef.current = null;
+    }
+    const rec = recognitionRef.current;
+    if (rec) {
+      recognitionRef.current = null;
+      try {
+        rec.onstart = null;
+        rec.onresult = null;
+        rec.onerror = null;
+        rec.onend = null;
+        rec.abort();
+      } catch {
+        // Ignore recognition stop errors
+      }
+    }
+  }, []);
+
+  const endCall = useCallback(() => {
+    inCallRef.current = false;
+    isSpeakingRef.current = false;
+    sendingVoiceTurnRef.current = false;
+    setInCall(false);
+    setIsCallSpeaking(false);
+    setCallTranscript("");
+    stopCallRecognition();
+    stopSpeaking();
+  }, [stopCallRecognition]);
+
+  const startCallListening = useCallback(() => {
+    if (
+      !inCallRef.current ||
+      isLoadingRef.current ||
+      isSpeakingRef.current ||
+      sendingVoiceTurnRef.current
+    ) {
+      return;
+    }
+    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+    if (!SpeechRecognitionCtor) {
+      endCall();
+      return;
+    }
+
+    stopCallRecognition();
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang =
+        languageRef.current === "ar"
+          ? "ar-EG"
+          : languageRef.current === "fr"
+            ? "fr-FR"
+            : "en-US";
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+
+      let handledFinal = false;
+
+      recognition.onstart = () => {
+        if (!inCallRef.current) return;
+        setCallTranscript("");
+      };
+
+      recognition.onresult = (event) => {
+        if (!inCallRef.current) return;
+        let combined = "";
+        let finalText = "";
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = result[0]?.transcript ?? "";
+          combined += text;
+          if (result.isFinal) {
+            finalText += text;
+          }
+        }
+        const trimmedCombined = combined.trim();
+        if (trimmedCombined) {
+          setCallTranscript(trimmedCombined);
+        }
+        const trimmedFinal = finalText.trim();
+        if (trimmedFinal && !handledFinal) {
+          handledFinal = true;
+          sendingVoiceTurnRef.current = true;
+          stopCallRecognition();
+          setCallTranscript("");
+          void sendMessageRef.current(trimmedFinal);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        if (!inCallRef.current) return;
+        if (
+          event.error === "not-allowed" ||
+          event.error === "service-not-allowed"
+        ) {
+          setAttachError(UI_TRANSLATIONS[languageRef.current].callMicDenied);
+          endCall();
+        }
+      };
+
+      recognition.onend = () => {
+        if (recognitionRef.current === recognition) {
+          recognitionRef.current = null;
+        }
+        if (
+          inCallRef.current &&
+          !handledFinal &&
+          !isLoadingRef.current &&
+          !isSpeakingRef.current &&
+          !sendingVoiceTurnRef.current
+        ) {
+          callRestartTimerRef.current = window.setTimeout(() => {
+            callRestartTimerRef.current = null;
+            startCallListening();
+          }, 250);
+        }
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      if (inCallRef.current) {
+        endCall();
+      }
+    }
+  }, [endCall, stopCallRecognition]);
+
+  const handleToggleCall = useCallback(() => {
+    if (inCallRef.current) {
+      endCall();
+      return;
+    }
+    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
+    if (!SpeechRecognitionCtor) {
+      setAttachError(UI_TRANSLATIONS[languageRef.current].callUnsupported);
+      return;
+    }
+    unlockSpeechSynthesis();
+    inCallRef.current = true;
+    isSpeakingRef.current = false;
+    sendingVoiceTurnRef.current = false;
+    setInCall(true);
+    setIsCallSpeaking(false);
+    setCallTranscript("");
+    startCallListening();
+  }, [endCall, startCallListening]);
+
+  useEffect(() => {
+    return () => {
+      endCall();
+    };
+  }, [endCall]);
 
   const handleToggleSidebar = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -1118,6 +1304,7 @@ export default function App() {
   );
 
   const handleLogout = useCallback(() => {
+    endCall();
     if (isLoading) {
       abortControllerRef.current?.abort();
       setIsLoading(false);
@@ -1145,7 +1332,7 @@ export default function App() {
     setAttachedImages([]);
     setAttachError(null);
     setSidebarOpen(false);
-  }, [isLoading]);
+  }, [endCall, isLoading]);
 
   const incrementImageUsage = useCallback((count = 1) => {
     const latestUsed = loadImageCount();
@@ -1423,6 +1610,7 @@ export default function App() {
     customImages?: MessageImage[]
   ) => {
     if (!user) {
+      sendingVoiceTurnRef.current = false;
       clearAuthLocalState();
       return;
     }
@@ -1432,11 +1620,13 @@ export default function App() {
       customImages !== undefined ? customImages : attachedImages;
 
     if ((!trimmed && imagesToSend.length === 0) || isLoading || isProcessingImage) {
+      sendingVoiceTurnRef.current = false;
       return;
     }
     if (imagesToSend.length > 0) {
       const latestImgUsed = loadImageCount();
       if (latestImgUsed >= MAX_MONTHLY_IMAGES || latestImgUsed + imagesToSend.length > MAX_MONTHLY_IMAGES) {
+        sendingVoiceTurnRef.current = false;
         setUsedImages(latestImgUsed);
         setAttachError(t.monthlyImageLimitReached);
         return;
@@ -1564,9 +1754,12 @@ export default function App() {
       setAttachError(null);
     }
     setIsLoading(true);
+    isLoadingRef.current = true;
+    sendingVoiceTurnRef.current = false;
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    let callReplyToSpeak = "";
 
     try {
       let succeeded = false;
@@ -1707,6 +1900,7 @@ export default function App() {
               userMessage: loggedUserMessage,
               botReply: readableText,
             });
+            callReplyToSpeak = readableText;
             succeeded = true;
             break;
           } else {
@@ -1984,14 +2178,16 @@ export default function App() {
               throw new Error("Empty response from service");
             }
 
+            const finalSavedReply =
+              retriedImageReplyText ??
+              (accumulated.trim() || (receivedImageUrl ? `[${t.imageOnlyTitle}]` : ""));
             saveVexsaChatTurn({
               id: assistantMsgId,
               visitorId: chatVisitorId,
               userMessage: loggedUserMessage,
-              botReply:
-                retriedImageReplyText ??
-                (accumulated.trim() || (receivedImageUrl ? `[${t.imageOnlyTitle}]` : "")),
+              botReply: finalSavedReply,
             });
+            callReplyToSpeak = retriedImageReplyText ?? accumulated.trim();
 
             succeeded = true;
             break;
@@ -2113,9 +2309,29 @@ export default function App() {
       });
     } finally {
       setIsLoading(false);
+      isLoadingRef.current = false;
+      sendingVoiceTurnRef.current = false;
       abortControllerRef.current = null;
+
+      if (inCallRef.current) {
+        if (callReplyToSpeak) {
+          stopCallRecognition();
+          isSpeakingRef.current = true;
+          setIsCallSpeaking(true);
+          speakReply(callReplyToSpeak, () => {
+            isSpeakingRef.current = false;
+            setIsCallSpeaking(false);
+            if (inCallRef.current && !isLoadingRef.current) {
+              startCallListening();
+            }
+          });
+        } else if (!controller.signal.aborted) {
+          startCallListening();
+        }
+      }
     }
   };
+  sendMessageRef.current = sendMessage;
 
   const handleAskImageSubject = useCallback(() => {
     if (isLoading || isProcessingImage || !user) return;
@@ -2736,6 +2952,10 @@ export default function App() {
                     onGenerateImage={(prompt) => void generateImage(prompt)}
                     onEnhancePhoto={() => void generateImage(t.enhancePhotoDefaultPrompt, attachedImages)}
                     onAskImageSubject={handleAskImageSubject}
+                    inCall={inCall}
+                    isCallSpeaking={isCallSpeaking}
+                    callTranscript={callTranscript}
+                    onToggleCall={handleToggleCall}
                   />
                 </div>
               </div>
@@ -3038,6 +3258,10 @@ export default function App() {
                 onGenerateImage={(prompt) => void generateImage(prompt)}
                 onEnhancePhoto={() => void generateImage(t.enhancePhotoDefaultPrompt, attachedImages)}
                 onAskImageSubject={handleAskImageSubject}
+                inCall={inCall}
+                isCallSpeaking={isCallSpeaking}
+                callTranscript={callTranscript}
+                onToggleCall={handleToggleCall}
               />
 
               <div className="text-center pt-0.5">
