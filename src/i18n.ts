@@ -37,6 +37,15 @@ export interface UiStrings {
   loginPasswordTooShort: string;
   loginSubmitBtn: string;
   signUpSubmitBtn: string;
+  authMethodPhone: string;
+  authMethodEmail: string;
+  loginWithPhoneTitle: string;
+  loginPhoneLabel: string;
+  loginPhonePlaceholder: string;
+  loginPhoneInvalid: string;
+  countrySearchPlaceholder: string;
+  countryNotFound: string;
+  savedPhonePreview: string;
   authDivider: string;
   googleNotConfigured: string;
   authGenericError: string;
@@ -178,6 +187,15 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     loginPasswordTooShort: "كلمة المرور يجب أن تكون 6 أحرف على الأقل.",
     loginSubmitBtn: "تسجيل الدخول",
     signUpSubmitBtn: "إنشاء حساب والبدء",
+    authMethodPhone: "رقم الهاتف",
+    authMethodEmail: "البريد الإلكتروني",
+    loginWithPhoneTitle: "تسجيل الدخول برقم الهاتف وكلمة المرور",
+    loginPhoneLabel: "رقم الهاتف",
+    loginPhonePlaceholder: "أدخل رقم الهاتف",
+    loginPhoneInvalid: "من فضلك أدخل رقم هاتف صحيح مع رمز الدولة.",
+    countrySearchPlaceholder: "ابحث عن الدولة أو الرمز (+20, مصر...)",
+    countryNotFound: "لا توجد دولة مطابقة",
+    savedPhonePreview: "الرقم الدولي:",
     authDivider: "أو",
     googleNotConfigured: "تسجيل الدخول بجوجل غير مفعّل حالياً على الخادم. يرجى التسجيل أو الدخول بالبريد الإلكتروني وكلمة المرور بالأسفل.",
     authGenericError: "تعذر إتمام تسجيل الدخول، تأكد من البيانات وحاول مرة أخرى.",
@@ -341,6 +359,15 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     loginPasswordTooShort: "Password must be at least 6 characters.",
     loginSubmitBtn: "Login",
     signUpSubmitBtn: "Create account",
+    authMethodPhone: "Phone",
+    authMethodEmail: "Email",
+    loginWithPhoneTitle: "Login with Phone Number and Password",
+    loginPhoneLabel: "Phone Number",
+    loginPhonePlaceholder: "Enter phone number",
+    loginPhoneInvalid: "Please enter a valid international phone number.",
+    countrySearchPlaceholder: "Search country or code...",
+    countryNotFound: "No matching country",
+    savedPhonePreview: "International number:",
     authDivider: "or",
     googleNotConfigured: "Google Sign-In is not enabled on this server yet. Please use Email and Password below.",
     authGenericError: "Authentication failed. Please check your details and try again.",
@@ -505,6 +532,15 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     loginPasswordTooShort: "Le mot de passe doit contenir au moins 6 caractères.",
     loginSubmitBtn: "Connexion",
     signUpSubmitBtn: "Créer un compte",
+    authMethodPhone: "Téléphone",
+    authMethodEmail: "E-mail",
+    loginWithPhoneTitle: "Connexion par téléphone et mot de passe",
+    loginPhoneLabel: "Numéro de téléphone",
+    loginPhonePlaceholder: "Entrez votre numéro",
+    loginPhoneInvalid: "Veuillez entrer un numéro international valide.",
+    countrySearchPlaceholder: "Rechercher un pays ou indicatif...",
+    countryNotFound: "Aucun pays trouvé",
+    savedPhonePreview: "Numéro international :",
     authDivider: "ou",
     googleNotConfigured: "La connexion Google n'est pas activée sur ce serveur. Veuillez utiliser l'e-mail et le mot de passe ci-dessous.",
     authGenericError: "Échec de la connexion. Vérifiez vos identifiants et réessayez.",

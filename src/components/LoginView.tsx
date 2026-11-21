@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
   Check,
@@ -10,12 +10,20 @@ import {
   Lock,
   LogIn,
   Mail,
+  Phone,
+  Search,
   User,
 } from "lucide-react";
 import { Language, UserProfile } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
-import { mapSupabaseUser, supabase, supabaseConfigError } from "../lib/supabase";
+import { mapSupabaseUser, supabase } from "../lib/supabase";
+import {
+  ALL_COUNTRIES,
+  CountryDialCode,
+  formatInternationalPhone,
+  isValidInternationalPhone,
+} from "../data/countries";
 
 const LANGUAGE_OPTIONS: { code: Language; label: string; nativeName: string }[] = [
   { code: "ar", label: "عربي", nativeName: "العربية" },
@@ -40,8 +48,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const isRtl = language === "ar";
 
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authMethod, setAuthMethod] = useState<"email" | "phone">("phone");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [selectedCountry, setSelectedCountry] = useState<CountryDialCode>(ALL_COUNTRIES[0]);
+  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState("");
+  const [phoneInput, setPhoneInput] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -50,11 +63,41 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [langOpen, setLangOpen] = useState(false);
 
   const langRef = useRef<HTMLDivElement | null>(null);
+  const countryDropdownRef = useRef<HTMLDivElement | null>(null);
+  const countrySearchInputRef = useRef<HTMLInputElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   const currentLangOpt =
     LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0];
+
+  const filteredCountries = useMemo(() => {
+    const q = countrySearch.trim().toLowerCase();
+    if (!q) return ALL_COUNTRIES;
+    const qNoPlus = q.replace(/^\+/, "");
+    return ALL_COUNTRIES.filter((c) => {
+      const en = c.nameEn.toLowerCase();
+      const ar = c.nameAr.toLowerCase();
+      const iso = c.iso2.toLowerCase();
+      const dial = c.dialCode.toLowerCase();
+      const dialNoPlus = dial.slice(1);
+      const kw = c.keywords?.toLowerCase() ?? "";
+      return (
+        en.includes(q) ||
+        ar.includes(q) ||
+        iso === q ||
+        dial.includes(q) ||
+        (qNoPlus.length > 0 && dialNoPlus.includes(qNoPlus)) ||
+        kw.includes(q)
+      );
+    });
+  }, [countrySearch]);
+
+  const fullInternationalPhone = useMemo(
+    () => formatInternationalPhone(selectedCountry.dialCode, phoneInput),
+    [selectedCountry.dialCode, phoneInput]
+  );
 
   useEffect(() => {
     if (!langOpen) return;
@@ -76,11 +119,63 @@ export const LoginView: React.FC<LoginViewProps> = ({
     };
   }, [langOpen]);
 
+  useEffect(() => {
+    if (!countryDropdownOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      countrySearchInputRef.current?.focus();
+    }, 30);
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (
+        countryDropdownRef.current &&
+        !countryDropdownRef.current.contains(e.target as Node)
+      ) {
+        setCountryDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCountryDropdownOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("touchstart", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("touchstart", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [countryDropdownOpen]);
+
   const focusLoginForm = () => {
     cardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     window.setTimeout(() => {
-      emailInputRef.current?.focus();
+      if (authMethod === "phone") {
+        phoneInputRef.current?.focus();
+      } else {
+        emailInputRef.current?.focus();
+      }
     }, 120);
+  };
+
+  const submitServerAuth = async (
+    endpoint: "/api/auth/register" | "/api/auth/login",
+    payload: Record<string, string>
+  ) => {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      user?: UserProfile;
+      token?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.user || !data.token) {
+      throw new Error(data.error || t.authGenericError);
+    }
+    onAuthSuccess(data.user, data.token);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -89,24 +184,73 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setInfoNotice(null);
 
     const trimmedName = name.trim();
-    const trimmedEmail = email.trim().toLowerCase();
 
-    if (!trimmedEmail) {
+    if (authMode === "register" && !trimmedName) {
+      setError(t.loginNameRequired);
+      return;
+    }
+
+    if (authMethod === "phone") {
+      if (!isValidInternationalPhone(fullInternationalPhone)) {
+        setError(t.loginPhoneInvalid);
+        return;
+      }
+      if (password.length < 6) {
+        setError(t.loginPasswordTooShort);
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        if (authMode === "register") {
+          await submitServerAuth("/api/auth/register", {
+            name: trimmedName,
+            phone: fullInternationalPhone,
+            countryIso: selectedCountry.iso2,
+            password,
+          });
+        } else {
+          await submitServerAuth("/api/auth/login", {
+            phone: fullInternationalPhone,
+            password,
+          });
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError(t.loginEmailInvalid);
       return;
     }
-    if (!password) {
+    if (password.length < 6) {
       setError(t.loginPasswordTooShort);
-      return;
-    }
-
-    if (!supabase) {
-      setError(supabaseConfigError || "Supabase client is not configured.");
       return;
     }
 
     setSubmitting(true);
     try {
+      if (!supabase) {
+        if (authMode === "register") {
+          await submitServerAuth("/api/auth/register", {
+            name: trimmedName || trimmedEmail.split("@")[0],
+            email: trimmedEmail,
+            password,
+          });
+        } else {
+          await submitServerAuth("/api/auth/login", {
+            email: trimmedEmail,
+            password,
+          });
+        }
+        return;
+      }
+
       if (authMode === "register") {
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: trimmedEmail,
@@ -128,7 +272,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
           return;
         }
 
-        // Attempt immediate sign-in when email confirmation is off or auto-confirmed
         const { data: loginData, error: loginError } =
           await supabase.auth.signInWithPassword({
             email: trimmedEmail,
@@ -307,7 +450,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </p>
           </div>
 
-          {/* Login / Create Account Tabs (Email & Password only) */}
+          {/* Login / Create Account Tabs */}
           <div className="w-surface grid grid-cols-2 gap-1 rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] p-1">
             <button
               type="button"
@@ -339,9 +482,44 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </button>
           </div>
 
+          {/* Auth Method Toggle: Phone (All Countries) or Email */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMethod("phone");
+                setError(null);
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border py-2 text-xs font-bold min-h-[40px] cursor-pointer transition-colors ${
+                authMethod === "phone"
+                  ? "w-btn-primary border-transparent"
+                  : "w-btn-secondary"
+              }`}
+            >
+              <Phone className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.authMethodPhone}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMethod("email");
+                setCountryDropdownOpen(false);
+                setError(null);
+              }}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border py-2 text-xs font-bold min-h-[40px] cursor-pointer transition-colors ${
+                authMethod === "email"
+                  ? "w-btn-primary border-transparent"
+                  : "w-btn-secondary"
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.authMethodEmail}</span>
+            </button>
+          </div>
+
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5" noValidate>
             <p className="w-muted text-xs font-semibold text-center">
-              {t.loginWithEmailTitle}
+              {authMethod === "phone" ? t.loginWithPhoneTitle : t.loginWithEmailTitle}
             </p>
 
             {authMode === "register" && (
@@ -370,32 +548,175 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="wameed-auth-email"
-                className="block text-xs font-semibold text-[#000000] dark:text-[#FFFFFF]"
-              >
-                {t.loginEmailLabel}
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-[#525252] dark:text-[#A3A3A3] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  ref={emailInputRef}
-                  id="wameed-auth-email"
-                  type="email"
-                  inputMode="email"
-                  dir="ltr"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  placeholder={t.loginEmailPlaceholder}
-                  autoComplete="email"
-                  className="w-surface w-full min-h-[46px] rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] ps-10 pe-4 py-2.5 text-base sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none text-start"
-                />
+            {authMethod === "phone" ? (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="wameed-auth-phone"
+                  className="block text-xs font-semibold text-[#000000] dark:text-[#FFFFFF]"
+                >
+                  {t.loginPhoneLabel}
+                </label>
+
+                <div ref={countryDropdownRef} className="relative space-y-2">
+                  <div dir="ltr" className="flex items-stretch gap-2">
+                    {/* Country Code Selector Trigger */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCountryDropdownOpen((prev) => !prev);
+                        setCountrySearch("");
+                      }}
+                      aria-expanded={countryDropdownOpen}
+                      aria-haspopup="listbox"
+                      className="w-surface shrink-0 inline-flex items-center gap-1.5 rounded-2xl border border-[#E5E5E5] hover:border-[#000000] dark:border-[#2A2A2A] dark:hover:border-[#FFFFFF] px-3 py-2.5 min-h-[46px] text-sm font-bold text-[#000000] dark:text-[#FFFFFF] cursor-pointer transition-colors max-w-[165px]"
+                    >
+                      <span className="text-base leading-none shrink-0" aria-hidden="true">
+                        {selectedCountry.flag}
+                      </span>
+                      <span className="tabular-nums shrink-0">{selectedCountry.dialCode}</span>
+                      <span className="hidden sm:inline truncate text-xs w-muted">
+                        {language === "ar" ? selectedCountry.nameAr : selectedCountry.nameEn}
+                      </span>
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                    </button>
+
+                    {/* Phone Number Input */}
+                    <div className="relative flex-1 min-w-0">
+                      <Phone className="w-4 h-4 text-[#525252] dark:text-[#A3A3A3] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        ref={phoneInputRef}
+                        id="wameed-auth-phone"
+                        type="tel"
+                        inputMode="tel"
+                        dir="ltr"
+                        value={phoneInput}
+                        onChange={(e) => {
+                          setPhoneInput(e.target.value);
+                          if (error) setError(null);
+                        }}
+                        placeholder={t.loginPhonePlaceholder}
+                        autoComplete="tel-national"
+                        className="w-surface w-full min-h-[46px] rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] pl-10 pr-4 py-2.5 text-base sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none text-left"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Full Searchable All-Countries Dropdown */}
+                  {countryDropdownOpen && (
+                    <div
+                      role="listbox"
+                      dir={isRtl ? "rtl" : "ltr"}
+                      className="w-card absolute inset-x-0 top-[50px] z-50 rounded-2xl border shadow-2xl overflow-hidden"
+                    >
+                      <div className="p-2 border-b w-divider">
+                        <div className="relative">
+                          <Search className="w-4 h-4 text-[#525252] dark:text-[#A3A3A3] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            ref={countrySearchInputRef}
+                            type="text"
+                            value={countrySearch}
+                            onChange={(e) => setCountrySearch(e.target.value)}
+                            placeholder={t.countrySearchPlaceholder}
+                            aria-label={t.countrySearchPlaceholder}
+                            className="w-surface w-full min-h-[40px] rounded-xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] ps-9 pe-3 py-1.5 text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="max-h-64 overflow-y-auto divide-y w-divider">
+                        {filteredCountries.length === 0 ? (
+                          <div className="w-muted px-4 py-6 text-center text-xs font-medium">
+                            {t.countryNotFound}
+                          </div>
+                        ) : (
+                          filteredCountries.map((country) => {
+                            const isSelected = country.iso2 === selectedCountry.iso2;
+                            return (
+                              <button
+                                key={country.iso2}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                onClick={() => {
+                                  setSelectedCountry(country);
+                                  setCountryDropdownOpen(false);
+                                  setCountrySearch("");
+                                  setError(null);
+                                  window.setTimeout(() => {
+                                    phoneInputRef.current?.focus();
+                                  }, 20);
+                                }}
+                                className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs sm:text-sm font-semibold cursor-pointer transition-colors ${
+                                  isSelected
+                                    ? "bg-[#000000] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:text-[#000000]"
+                                    : "hover:bg-black/5 dark:hover:bg-white/10 text-[#000000] dark:text-[#FFFFFF]"
+                                }`}
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0 text-start">
+                                  <span className="text-base leading-none shrink-0" aria-hidden="true">
+                                    {country.flag}
+                                  </span>
+                                  <span className="truncate">
+                                    {language === "ar"
+                                      ? `${country.nameAr} (${country.nameEn})`
+                                      : country.nameEn}
+                                  </span>
+                                </span>
+                                <span
+                                  dir="ltr"
+                                  className="tabular-nums font-mono text-xs shrink-0 opacity-80"
+                                >
+                                  {country.dialCode}
+                                </span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {fullInternationalPhone && (
+                    <p
+                      dir={isRtl ? "rtl" : "ltr"}
+                      className="w-muted text-[11px] font-medium flex items-center gap-1.5 px-1"
+                    >
+                      <span>{t.savedPhonePreview}</span>
+                      <span dir="ltr" className="font-mono font-bold tabular-nums">
+                        {fullInternationalPhone}
+                      </span>
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="wameed-auth-email"
+                  className="block text-xs font-semibold text-[#000000] dark:text-[#FFFFFF]"
+                >
+                  {t.loginEmailLabel}
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#525252] dark:text-[#A3A3A3] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    ref={emailInputRef}
+                    id="wameed-auth-email"
+                    type="email"
+                    inputMode="email"
+                    dir="ltr"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder={t.loginEmailPlaceholder}
+                    autoComplete="email"
+                    className="w-surface w-full min-h-[46px] rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] ps-10 pe-4 py-2.5 text-base sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none text-start"
+                  />
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <label
@@ -439,13 +760,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </div>
             )}
 
-            {(error || supabaseConfigError) && (
+            {error && (
               <div
                 role="alert"
                 data-vexsa-auth-error="true"
                 className="w-danger-btn rounded-2xl px-3.5 py-2.5 text-xs font-semibold leading-relaxed"
               >
-                {error || supabaseConfigError}
+                {error}
               </div>
             )}
 

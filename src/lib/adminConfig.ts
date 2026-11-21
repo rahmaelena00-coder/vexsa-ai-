@@ -1,0 +1,25 @@
+const DEFAULT_ADMIN_EMAIL = "rahmaelena00@gmail.com";
+
+function parseAdminEmails(raw: unknown): Set<string> {
+  const result = new Set<string>([DEFAULT_ADMIN_EMAIL]);
+  if (typeof raw !== "string") return result;
+  for (const part of raw.split(",")) {
+    const clean = part.trim().toLowerCase();
+    if (clean && clean.includes("@")) {
+      result.add(clean);
+    }
+  }
+  return result;
+}
+
+export function getAllowedAdminEmails(): Set<string> {
+  const env = (import.meta as { env?: Record<string, unknown> }).env;
+  return parseAdminEmails(env?.VITE_ADMIN_EMAIL);
+}
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (typeof email !== "string") return false;
+  const clean = email.trim().toLowerCase();
+  if (!clean) return false;
+  return getAllowedAdminEmails().has(clean);
+}

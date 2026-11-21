@@ -20,11 +20,45 @@ const SESSION_COOKIE_NAME = "wameed_session";
 
 const MAX_MONTHLY_IMAGES = 50;
 
+const DEFAULT_ADMIN_EMAIL = "rahmaelena00@gmail.com";
+
+function getAllowedAdminEmails(): Set<string> {
+  const allowed = new Set<string>([DEFAULT_ADMIN_EMAIL]);
+  const raw =
+    process.env.ADMIN_EMAIL ||
+    process.env.VITE_ADMIN_EMAIL ||
+    "";
+  for (const part of raw.split(",")) {
+    const clean = part.trim().toLowerCase();
+    if (clean && clean.includes("@")) {
+      allowed.add(clean);
+    }
+  }
+  return allowed;
+}
+
+function isAdminEmail(email?: string | null): boolean {
+  if (typeof email !== "string") return false;
+  const clean = email.trim().toLowerCase();
+  if (!clean || !clean.includes("@")) return false;
+  return getAllowedAdminEmails().has(clean);
+}
+
+function normalizeInternationalPhone(raw?: string): string {
+  if (typeof raw !== "string") return "";
+  const cleaned = raw.trim().replace(/[\s\-().]+/g, "");
+  if (!cleaned) return "";
+  const normalized = cleaned.startsWith("00") ? `+${cleaned.slice(2)}` : cleaned;
+  return /^\+[1-9]\d{6,14}$/.test(normalized) ? normalized : "";
+}
+
 interface AuthAccount {
   id: string;
   name: string;
   email: string;
-  provider: "email" | "google";
+  phone?: string;
+  countryIso?: string;
+  provider: "email" | "phone" | "google";
   passwordHash?: string;
   createdAt: number;
 }
@@ -38,7 +72,8 @@ interface PublicAuthUser {
   id: string;
   name: string;
   email: string;
-  provider: "email" | "google";
+  phone?: string;
+  provider: "email" | "phone" | "google";
 }
 
 function loadAuthStore(): PersistedAuthStore {
@@ -104,6 +139,7 @@ function createSessionToken(user: PublicAuthUser): string {
       id: user.id,
       name: user.name,
       email: user.email,
+      ...(user.phone ? { phone: user.phone } : {}),
       provider: user.provider,
       iat: Date.now(),
     })
@@ -134,21 +170,75 @@ function verifySessionToken(token?: string): PublicAuthUser | null {
     const parsed = JSON.parse(
       Buffer.from(payload, "base64url").toString("utf8")
     ) as Partial<PublicAuthUser>;
+    const cleanEmail = typeof parsed.email === "string" ? parsed.email.trim().toLowerCase() : "";
+    const cleanPhone = normalizeInternationalPhone(
+      typeof parsed.phone === "string" ? parsed.phone : ""
+    );
     if (
       typeof parsed.id === "string" &&
-      typeof parsed.email === "string" &&
-      typeof parsed.name === "string"
+      typeof parsed.name === "string" &&
+      (cleanEmail.includes("@") || Boolean(cleanPhone))
     ) {
       return {
         id: parsed.id,
         name: parsed.name,
-        email: parsed.email,
-        provider: parsed.provider === "google" ? "google" : "email",
+        email: cleanEmail,
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        provider:
+          parsed.provider === "google"
+            ? "google"
+            : parsed.provider === "phone"
+              ? "phone"
+              : "email",
       };
     }
     return null;
   } catch {
     return null;
+  }
+}
+
+function createAdminAccessToken(email: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      email: email.trim().toLowerCase(),
+      exp: Date.now() + 12 * 60 * 60 * 1000,
+    })
+  ).toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(`admin:${payload}`)
+    .digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminAccessToken(token: string | undefined, expectedEmail: string): boolean {
+  if (!token || typeof token !== "string") return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  if (!payload || !sig) return false;
+  const expectedSig = crypto
+    .createHmac("sha256", getSessionSecret())
+    .update(`admin:${payload}`)
+    .digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8")
+    ) as { email?: string; exp?: number };
+    return (
+      typeof parsed.email === "string" &&
+      parsed.email.trim().toLowerCase() === expectedEmail.trim().toLowerCase() &&
+      typeof parsed.exp === "number" &&
+      parsed.exp > Date.now()
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -266,6 +356,7 @@ function toPublicAuthUser(account: AuthAccount): PublicAuthUser {
     id: account.id,
     name: account.name,
     email: account.email,
+    ...(account.phone ? { phone: account.phone } : {}),
     provider: account.provider,
   };
 }
@@ -275,6 +366,7 @@ interface AdminUserEntry {
   visitorId: string;
   name: string;
   email: string;
+  phone?: string;
   enteredAt: number;
   lastSeenAt: number;
   messageCount: number;
@@ -290,10 +382,12 @@ interface AdminChatEntry {
   userId: string;
   userName: string;
   userEmail: string;
+  userPhone?: string;
   text: string;
   reply: string;
   mode: string;
   hasImage?: boolean;
+  hasAudio?: boolean;
   createdAt: number;
   visitorTag: string;
 }
@@ -366,22 +460,16 @@ function loadPersistedStats(): PersistedStats {
       imagesByDate: parsed.imagesByDate && typeof parsed.imagesByDate === "object" ? parsed.imagesByDate : {},
       totalImagesCreated: typeof parsed.totalImagesCreated === "number" ? parsed.totalImagesCreated : 0,
       users: Array.isArray(parsed.users)
-        ? parsed.users.slice(0, 500).map((u) => {
-            const { phone: _legacyPhone, ...rest } = u as AdminUserEntry & { phone?: string };
-            return {
-              ...rest,
-              email: rest.email || "visitor",
-            };
-          })
+        ? parsed.users.slice(0, 5000).map((u) => ({
+            ...u,
+            email: u.email || "",
+          }))
         : [],
       messages: Array.isArray(parsed.messages)
-        ? parsed.messages.slice(0, 500).map((m) => {
-            const { userPhone: _legacyPhone, ...rest } = m as AdminChatEntry & { userPhone?: string };
-            return {
-              ...rest,
-              userEmail: rest.userEmail || "visitor",
-            };
-          })
+        ? parsed.messages.slice(0, 5000).map((m) => ({
+            ...m,
+            userEmail: m.userEmail || "",
+          }))
         : [],
       activationCodes: Array.isArray(parsed.activationCodes)
         ? parsed.activationCodes.slice(0, 500).map((c) => {
@@ -420,21 +508,261 @@ function scheduleStatsPersist(immediate = false): void {
   }, 400);
 }
 
+function getSupabaseDbConfig(overrideBearer?: string): {
+  url: string;
+  apikey: string;
+  authBearer: string;
+} | null {
+  const url = (
+    readValidEnvKey("SUPABASE_URL") ||
+    readValidEnvKey("VITE_SUPABASE_URL") ||
+    ""
+  ).replace(/\/+$/, "");
+  if (!url) return null;
+
+  const serviceRoleKey = readValidEnvKey("SUPABASE_SERVICE_ROLE_KEY");
+  const anonKey =
+    readValidEnvKey("SUPABASE_ANON_KEY") ||
+    readValidEnvKey("VITE_SUPABASE_ANON_KEY") ||
+    "";
+
+  if (serviceRoleKey) {
+    return {
+      url,
+      apikey: serviceRoleKey,
+      authBearer: serviceRoleKey,
+    };
+  }
+  if (anonKey && overrideBearer) {
+    return {
+      url,
+      apikey: anonKey,
+      authBearer: overrideBearer,
+    };
+  }
+  return null;
+}
+
+function getRequestBearerToken(req: express.Request): string | undefined {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token) return token;
+  }
+  return undefined;
+}
+
+async function syncUserToSupabase(user: AdminUserEntry, userBearer?: string): Promise<void> {
+  const cfg = getSupabaseDbConfig(userBearer);
+  if (!cfg) return;
+  try {
+    await fetch(`${cfg.url}/rest/v1/users?on_conflict=id`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: cfg.apikey,
+        Authorization: `Bearer ${cfg.authBearer}`,
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        id: user.id,
+        visitor_id: user.visitorId,
+        name: user.name,
+        email: user.email,
+        phone: user.phone ?? "",
+        entered_at: user.enteredAt,
+        last_seen_at: user.lastSeenAt,
+        message_count: user.messageCount,
+        image_count: user.imageCount,
+        monthly_image_count: user.monthlyImageCount ?? 0,
+        image_month_key: user.imageMonthKey ?? "",
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch {
+    // Non-fatal mirror failure
+  }
+}
+
+async function syncMessageToSupabase(entry: AdminChatEntry, userBearer?: string): Promise<void> {
+  const cfg = getSupabaseDbConfig(userBearer);
+  if (!cfg) return;
+  try {
+    await fetch(`${cfg.url}/rest/v1/messages?on_conflict=id`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: cfg.apikey,
+        Authorization: `Bearer ${cfg.authBearer}`,
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        id: entry.id,
+        user_id: entry.userId,
+        user_name: entry.userName,
+        user_email: entry.userEmail,
+        user_phone: entry.userPhone ?? "",
+        text: entry.text,
+        reply: entry.reply,
+        mode: entry.mode,
+        has_image: Boolean(entry.hasImage),
+        has_audio: Boolean(entry.hasAudio),
+        visitor_tag: entry.visitorTag,
+        created_at: entry.createdAt,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch {
+    // Non-fatal mirror failure
+  }
+}
+
+interface SupabaseUserRow {
+  id?: string;
+  visitor_id?: string;
+  name?: string;
+  email?: string;
+  phone?: string;
+  entered_at?: number | string;
+  last_seen_at?: number | string;
+  message_count?: number;
+  image_count?: number;
+  monthly_image_count?: number;
+  image_month_key?: string;
+}
+
+interface SupabaseMessageRow {
+  id?: string;
+  user_id?: string;
+  user_name?: string;
+  user_email?: string;
+  user_phone?: string;
+  text?: string;
+  reply?: string;
+  mode?: string;
+  has_image?: boolean;
+  has_audio?: boolean;
+  visitor_tag?: string;
+  created_at?: number | string;
+}
+
+function parseTimestampMs(val: number | string | undefined, fallback: number): number {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string") {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) return num;
+    const ms = Date.parse(val);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return fallback;
+}
+
+async function fetchAllFromSupabase(adminBearer?: string): Promise<{
+  users: AdminUserEntry[];
+  messages: AdminChatEntry[];
+} | null> {
+  const cfg = getSupabaseDbConfig(adminBearer);
+  if (!cfg) return null;
+
+  try {
+    const [usersRes, msgsRes] = await Promise.all([
+      fetch(`${cfg.url}/rest/v1/users?select=*&order=last_seen_at.desc&limit=5000`, {
+        method: "GET",
+        headers: {
+          apikey: cfg.apikey,
+          Authorization: `Bearer ${cfg.authBearer}`,
+        },
+        signal: AbortSignal.timeout(5000),
+      }),
+      fetch(`${cfg.url}/rest/v1/messages?select=*&order=created_at.desc&limit=5000`, {
+        method: "GET",
+        headers: {
+          apikey: cfg.apikey,
+          Authorization: `Bearer ${cfg.authBearer}`,
+        },
+        signal: AbortSignal.timeout(5000),
+      }),
+    ]);
+
+    const users: AdminUserEntry[] = [];
+    const messages: AdminChatEntry[] = [];
+
+    if (usersRes.ok) {
+      const rows = (await usersRes.json()) as SupabaseUserRow[];
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (!r?.id) continue;
+          const now = Date.now();
+          users.push({
+            id: r.id,
+            visitorId: r.visitor_id || "anon",
+            name: r.name || "User",
+            email: (r.email || "").trim().toLowerCase(),
+            ...(r.phone ? { phone: r.phone } : {}),
+            enteredAt: parseTimestampMs(r.entered_at, now),
+            lastSeenAt: parseTimestampMs(r.last_seen_at, now),
+            messageCount: typeof r.message_count === "number" ? r.message_count : 0,
+            imageCount: typeof r.image_count === "number" ? r.image_count : 0,
+            ...(typeof r.monthly_image_count === "number"
+              ? { monthlyImageCount: r.monthly_image_count }
+              : {}),
+            ...(r.image_month_key ? { imageMonthKey: r.image_month_key } : {}),
+          });
+        }
+      }
+    }
+
+    if (msgsRes.ok) {
+      const rows = (await msgsRes.json()) as SupabaseMessageRow[];
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (!r?.id) continue;
+          messages.push({
+            id: r.id,
+            userId: r.user_id || "",
+            userName: r.user_name || "User",
+            userEmail: (r.user_email || "").trim().toLowerCase(),
+            ...(r.user_phone ? { userPhone: r.user_phone } : {}),
+            text: r.text || "",
+            reply: r.reply || "",
+            mode: r.mode || "chat",
+            ...(r.has_image ? { hasImage: true } : {}),
+            ...(r.has_audio ? { hasAudio: true } : {}),
+            createdAt: parseTimestampMs(r.created_at, Date.now()),
+            visitorTag: r.visitor_tag || "",
+          });
+        }
+      }
+    }
+
+    return { users, messages };
+  } catch {
+    return null;
+  }
+}
+
 function resolveUserIdentity(opts: {
   visitorId?: string;
   name?: string;
   email?: string;
-}): { userId: string; visitorId: string; name: string; email: string } {
+  phone?: string;
+}): { userId: string; visitorId: string; name: string; email: string; phone: string } {
   const cleanVisitor = (opts.visitorId || "").trim().slice(0, 64) || "anon";
   const cleanName = (opts.name || "").trim().slice(0, 80);
   const rawEmail = (opts.email || "").trim().toLowerCase().slice(0, 120);
   const isRealEmail = Boolean(rawEmail && rawEmail.includes("@"));
-  const userId = isRealEmail ? `email:${rawEmail}` : `visitor:${cleanVisitor}`;
+  const cleanPhone = normalizeInternationalPhone(opts.phone);
+  const userId = isRealEmail
+    ? `email:${rawEmail}`
+    : cleanPhone
+      ? `phone:${cleanPhone}`
+      : `visitor:${cleanVisitor}`;
   return {
     userId,
     visitorId: cleanVisitor,
-    name: cleanName || "User",
-    email: isRealEmail ? rawEmail : "visitor",
+    name: cleanName || (cleanPhone ? cleanPhone : "User"),
+    email: isRealEmail ? rawEmail : "",
+    phone: cleanPhone,
   };
 }
 
@@ -442,8 +770,10 @@ function upsertAdminUser(opts: {
   visitorId?: string;
   name?: string;
   email?: string;
+  phone?: string;
   incrementMessage?: boolean;
   incrementImage?: number | boolean;
+  userBearer?: string;
 }): AdminUserEntry {
   const resolved = resolveUserIdentity(opts);
   const now = Date.now();
@@ -455,10 +785,15 @@ function upsertAdminUser(opts: {
         ? 1
         : 0;
 
-  let existing = serverStats.users.find((u) => u.id === resolved.userId);
+  let existing = serverStats.users.find(
+    (u) =>
+      u.id === resolved.userId ||
+      (resolved.email && u.email?.toLowerCase() === resolved.email) ||
+      (resolved.phone && u.phone === resolved.phone)
+  );
   if (!existing && resolved.visitorId !== "anon") {
     const anonMatch = serverStats.users.find(
-      (u) => u.visitorId === resolved.visitorId && u.email === "visitor"
+      (u) => u.visitorId === resolved.visitorId && (!u.email || u.email === "visitor") && !u.phone
     );
     if (anonMatch) {
       anonMatch.id = resolved.userId;
@@ -470,8 +805,11 @@ function upsertAdminUser(opts: {
     if (resolved.name !== "User") {
       existing.name = resolved.name;
     }
-    if (resolved.email !== "visitor") {
+    if (resolved.email) {
       existing.email = resolved.email;
+    }
+    if (resolved.phone) {
+      existing.phone = resolved.phone;
     }
     if (resolved.visitorId !== "anon") {
       existing.visitorId = resolved.visitorId;
@@ -486,6 +824,7 @@ function upsertAdminUser(opts: {
       existing.monthlyImageCount = (existing.monthlyImageCount ?? 0) + imgDelta;
     }
     scheduleStatsPersist();
+    void syncUserToSupabase(existing, opts.userBearer);
     return existing;
   }
 
@@ -494,6 +833,7 @@ function upsertAdminUser(opts: {
     visitorId: resolved.visitorId,
     name: resolved.name,
     email: resolved.email,
+    ...(resolved.phone ? { phone: resolved.phone } : {}),
     enteredAt: now,
     lastSeenAt: now,
     messageCount: opts.incrementMessage ? 1 : 0,
@@ -502,14 +842,21 @@ function upsertAdminUser(opts: {
     imageMonthKey: monthKey,
   };
   serverStats.users.unshift(created);
-  if (serverStats.users.length > 500) {
-    serverStats.users.length = 500;
+  if (serverStats.users.length > 5000) {
+    serverStats.users.length = 5000;
   }
   scheduleStatsPersist();
+  void syncUserToSupabase(created, opts.userBearer);
   return created;
 }
 
-function recordAppVisit(visitorId: string, name?: string, email?: string): void {
+function recordAppVisit(
+  visitorId: string,
+  name?: string,
+  email?: string,
+  phone?: string,
+  userBearer?: string
+): void {
   const today = getTodayDateKey();
   const cleanId = visitorId.trim().slice(0, 64) || "anon";
   if (!Array.isArray(serverStats.visitorsByDate[today])) {
@@ -519,7 +866,7 @@ function recordAppVisit(visitorId: string, name?: string, email?: string): void 
     serverStats.visitorsByDate[today].push(cleanId);
   }
   serverStats.visitsCountByDate[today] = (serverStats.visitsCountByDate[today] ?? 0) + 1;
-  upsertAdminUser({ visitorId: cleanId, name, email });
+  upsertAdminUser({ visitorId: cleanId, name, email, phone, userBearer });
   scheduleStatsPersist();
 }
 
@@ -527,7 +874,9 @@ function recordImageCreated(opts?: {
   visitorId?: string;
   name?: string;
   email?: string;
+  phone?: string;
   count?: number;
+  userBearer?: string;
 }): AdminUserEntry | null {
   const delta = Math.max(1, opts?.count ?? 1);
   const today = getTodayDateKey();
@@ -538,7 +887,9 @@ function recordImageCreated(opts?: {
         visitorId: opts.visitorId,
         name: opts.name,
         email: opts.email,
+        phone: opts.phone,
         incrementImage: delta,
+        userBearer: opts.userBearer,
       })
     : null;
   scheduleStatsPersist();
@@ -550,18 +901,23 @@ function createChatLogEntry(opts: {
   reply?: string;
   mode: string;
   hasImage?: boolean;
+  hasAudio?: boolean;
   visitorId?: string;
   userName?: string;
   userEmail?: string;
+  userPhone?: string;
   incrementMessage?: boolean;
+  userBearer?: string;
 }): AdminChatEntry | null {
   const cleanText = opts.text.trim();
-  if (!cleanText && !opts.hasImage) return null;
+  if (!cleanText && !opts.hasImage && !opts.hasAudio) return null;
   const user = upsertAdminUser({
     visitorId: opts.visitorId,
     name: opts.userName,
     email: opts.userEmail,
+    phone: opts.userPhone,
     incrementMessage: opts.incrementMessage,
+    userBearer: opts.userBearer,
   });
   const tagSource = (opts.visitorId || "user").replace(/[^a-zA-Z0-9]/g, "").slice(-4).toUpperCase() || "USER";
   const entry: AdminChatEntry = {
@@ -569,18 +925,25 @@ function createChatLogEntry(opts: {
     userId: user.id,
     userName: user.name,
     userEmail: user.email,
-    text: cleanText ? cleanText.slice(0, 1500) : "[Image sent]",
+    ...(user.phone ? { userPhone: user.phone } : {}),
+    text: cleanText
+      ? cleanText.slice(0, 1500)
+      : opts.hasAudio
+        ? "[Voice message]"
+        : "[Image sent]",
     reply: (opts.reply ?? "").slice(0, 2500),
     mode: opts.mode,
     ...(opts.hasImage ? { hasImage: true } : {}),
+    ...(opts.hasAudio ? { hasAudio: true } : {}),
     createdAt: Date.now(),
     visitorTag: `User #${tagSource}`,
   };
   serverStats.messages.unshift(entry);
-  if (serverStats.messages.length > 500) {
-    serverStats.messages.length = 500;
+  if (serverStats.messages.length > 5000) {
+    serverStats.messages.length = 5000;
   }
   scheduleStatsPersist();
+  void syncMessageToSupabase(entry, opts.userBearer);
   return entry;
 }
 
@@ -1726,44 +2089,72 @@ export function createApiApp(): express.Express {
   });
 
   app.post("/api/auth/register", (req, res) => {
-    const { name, email, password } = (req.body ?? {}) as {
+    const { name, email, phone, countryIso, password } = (req.body ?? {}) as {
       name?: string;
       email?: string;
+      phone?: string;
+      countryIso?: string;
       password?: string;
     };
     const cleanName = typeof name === "string" ? name.trim().slice(0, 80) : "";
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase().slice(0, 120) : "";
+    const cleanPhone = normalizeInternationalPhone(phone);
+    const cleanCountryIso =
+      typeof countryIso === "string" ? countryIso.trim().toUpperCase().slice(0, 4) : undefined;
     const rawPassword = typeof password === "string" ? password : "";
 
     if (!cleanName) {
       res.status(400).json({ error: "Please enter your name." });
       return;
     }
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+
+    const hasPhoneInput = typeof phone === "string" && phone.trim().length > 0;
+    if (hasPhoneInput) {
+      if (!cleanPhone) {
+        res.status(400).json({ error: "Please enter a valid international phone number." });
+        return;
+      }
+    } else if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       res.status(400).json({ error: "Please enter a valid email address." });
       return;
     }
+
     if (rawPassword.length < 6) {
       res.status(400).json({ error: "Password must be at least 6 characters." });
       return;
     }
 
-    const existing = authStore.accounts.find((a) => a.email === cleanEmail);
+    const existing = hasPhoneInput
+      ? authStore.accounts.find((a) => a.phone === cleanPhone)
+      : authStore.accounts.find((a) => a.email && a.email === cleanEmail);
     if (existing) {
-      res.status(409).json({ error: "An account with this email already exists. Please login." });
+      res.status(409).json({
+        error: hasPhoneInput
+          ? "An account with this phone number already exists. Please login."
+          : "An account with this email already exists. Please login.",
+      });
       return;
     }
 
     const account: AuthAccount = {
       id: `usr_${crypto.randomBytes(8).toString("hex")}`,
       name: cleanName,
-      email: cleanEmail,
-      provider: "email",
+      email: hasPhoneInput ? "" : cleanEmail,
+      ...(cleanPhone ? { phone: cleanPhone } : {}),
+      ...(cleanCountryIso ? { countryIso: cleanCountryIso } : {}),
+      provider: hasPhoneInput ? "phone" : "email",
       passwordHash: hashPassword(rawPassword),
       createdAt: Date.now(),
     };
     authStore.accounts.unshift(account);
     persistAuthStore();
+
+    upsertAdminUser({
+      visitorId: "web",
+      name: account.name,
+      email: account.email,
+      phone: account.phone,
+    });
 
     const publicUser = toPublicAuthUser(account);
     const token = createSessionToken(publicUser);
@@ -1772,23 +2163,43 @@ export function createApiApp(): express.Express {
   });
 
   app.post("/api/auth/login", (req, res) => {
-    const { email, password } = (req.body ?? {}) as {
+    const { email, phone, password } = (req.body ?? {}) as {
       email?: string;
+      phone?: string;
       password?: string;
     };
     const cleanEmail = typeof email === "string" ? email.trim().toLowerCase().slice(0, 120) : "";
+    const cleanPhone = normalizeInternationalPhone(phone);
     const rawPassword = typeof password === "string" ? password : "";
 
-    if (!cleanEmail || !rawPassword) {
-      res.status(400).json({ error: "Please enter your email and password." });
+    const hasPhoneInput = typeof phone === "string" && phone.trim().length > 0;
+    if ((hasPhoneInput ? !cleanPhone : !cleanEmail) || !rawPassword) {
+      res.status(400).json({
+        error: hasPhoneInput
+          ? "Please enter a valid international phone number and password."
+          : "Please enter your email and password.",
+      });
       return;
     }
 
-    const account = authStore.accounts.find((a) => a.email === cleanEmail);
+    const account = hasPhoneInput
+      ? authStore.accounts.find((a) => a.phone === cleanPhone)
+      : authStore.accounts.find((a) => a.email === cleanEmail);
     if (!account || !account.passwordHash || !verifyPassword(rawPassword, account.passwordHash)) {
-      res.status(401).json({ error: "Invalid email or password." });
+      res.status(401).json({
+        error: hasPhoneInput
+          ? "Invalid phone number or password."
+          : "Invalid email or password.",
+      });
       return;
     }
+
+    upsertAdminUser({
+      visitorId: "web",
+      name: account.name,
+      email: account.email,
+      phone: account.phone,
+    });
 
     const publicUser = toPublicAuthUser(account);
     const token = createSessionToken(publicUser);
@@ -1800,7 +2211,7 @@ export function createApiApp(): express.Express {
     const configuredClientId = process.env.GOOGLE_CLIENT_ID?.trim();
     if (!configuredClientId) {
       res.status(501).json({
-        error: "Google Sign-In is not configured on this server. Please login with Email and Password.",
+        error: "Google Sign-In is not configured on this server. Please login with Email or Phone.",
       });
       return;
     }
@@ -1848,6 +2259,12 @@ export function createApiApp(): express.Express {
         persistAuthStore();
       }
 
+      upsertAdminUser({
+        visitorId: "web",
+        name: account.name,
+        email: account.email,
+      });
+
       const publicUser = toPublicAuthUser(account);
       const token = createSessionToken(publicUser);
       setSessionCookie(res, token);
@@ -1864,25 +2281,159 @@ export function createApiApp(): express.Express {
 
   app.post("/api/analytics/visit", async (req, res) => {
     const authUser = await resolveAuthenticatedUser(req);
-    const { visitorId, name, email } = (req.body ?? {}) as {
+    const { visitorId, name, email, phone } = (req.body ?? {}) as {
       visitorId?: string;
       name?: string;
       email?: string;
+      phone?: string;
     };
     recordAppVisit(
       typeof visitorId === "string" ? visitorId : "anon",
       authUser?.name || (typeof name === "string" ? name : undefined),
-      authUser?.email || (typeof email === "string" ? email : undefined)
+      authUser?.email || (typeof email === "string" ? email : undefined),
+      authUser?.phone || (typeof phone === "string" ? phone : undefined),
+      getRequestBearerToken(req)
     );
     res.json({ ok: true });
   });
 
-  app.post("/api/admin/stats", (req, res) => {
-    const { password } = (req.body ?? {}) as { password?: string };
-    if (typeof password !== "string" || password.trim() !== MANAGER_PASSWORD) {
-      res.status(401).json({ error: "Incorrect password." });
-      return;
+  async function verifyAdminRequest(
+    req: express.Request,
+    res: express.Response
+  ): Promise<{ authUser: PublicAuthUser; adminToken: string; bearer?: string } | null> {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: "Please login with your admin account.", requiresAuth: true });
+      return null;
     }
+    if (!isAdminEmail(authUser.email)) {
+      res.status(403).json({ error: "Access denied. Admin only." });
+      return null;
+    }
+    const { password, adminToken } = (req.body ?? {}) as {
+      password?: string;
+      adminToken?: string;
+    };
+    const tokenOk = verifyAdminAccessToken(adminToken, authUser.email);
+    const passwordOk = typeof password === "string" && password.trim() === MANAGER_PASSWORD;
+    if (!tokenOk && !passwordOk) {
+      res.status(401).json({ error: "Incorrect password." });
+      return null;
+    }
+    return {
+      authUser,
+      adminToken: createAdminAccessToken(authUser.email),
+      bearer: getRequestBearerToken(req),
+    };
+  }
+
+  app.post("/api/admin/stats", async (req, res) => {
+    const verified = await verifyAdminRequest(req, res);
+    if (!verified) return;
+
+    const remoteData = await fetchAllFromSupabase(verified.bearer);
+
+    const userMap = new Map<string, AdminUserEntry>();
+    const addOrMergeUser = (u: AdminUserEntry) => {
+      const key =
+        u.email && u.email !== "visitor" && u.email.includes("@")
+          ? `email:${u.email.toLowerCase()}`
+          : u.phone
+            ? `phone:${u.phone}`
+            : u.id;
+      const existing = userMap.get(key);
+      if (!existing) {
+        userMap.set(key, { ...u });
+        return;
+      }
+      existing.name =
+        existing.name && existing.name !== "User" ? existing.name : u.name;
+      existing.email = existing.email || u.email;
+      existing.phone = existing.phone || u.phone;
+      existing.enteredAt = Math.min(existing.enteredAt || u.enteredAt, u.enteredAt || existing.enteredAt);
+      existing.lastSeenAt = Math.max(existing.lastSeenAt || 0, u.lastSeenAt || 0);
+      existing.messageCount = Math.max(existing.messageCount || 0, u.messageCount || 0);
+      existing.imageCount = Math.max(existing.imageCount || 0, u.imageCount || 0);
+    };
+
+    for (const acc of authStore.accounts) {
+      const identity = resolveUserIdentity({
+        visitorId: "web",
+        name: acc.name,
+        email: acc.email,
+        phone: acc.phone,
+      });
+      addOrMergeUser({
+        id: identity.userId,
+        visitorId: "web",
+        name: acc.name,
+        email: acc.email,
+        ...(acc.phone ? { phone: acc.phone } : {}),
+        enteredAt: acc.createdAt,
+        lastSeenAt: acc.createdAt,
+        messageCount: 0,
+        imageCount: 0,
+      });
+    }
+    for (const u of serverStats.users) {
+      addOrMergeUser(u);
+    }
+    if (remoteData?.users) {
+      for (const u of remoteData.users) {
+        addOrMergeUser(u);
+      }
+    }
+
+    const msgMap = new Map<string, AdminChatEntry>();
+    for (const m of serverStats.messages) {
+      msgMap.set(m.id, m);
+    }
+    if (remoteData?.messages) {
+      for (const m of remoteData.messages) {
+        if (!msgMap.has(m.id)) {
+          msgMap.set(m.id, m);
+        }
+      }
+    }
+
+    const allMessages = Array.from(msgMap.values()).sort(
+      (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+    );
+
+    const messageCountsByKey = new Map<string, number>();
+    for (const m of allMessages) {
+      const msgKey =
+        m.userEmail && m.userEmail !== "visitor" && m.userEmail.includes("@")
+          ? `email:${m.userEmail.toLowerCase()}`
+          : m.userPhone
+            ? `phone:${m.userPhone}`
+            : m.userId;
+      messageCountsByKey.set(msgKey, (messageCountsByKey.get(msgKey) ?? 0) + 1);
+      if (!userMap.has(msgKey)) {
+        addOrMergeUser({
+          id: m.userId || msgKey,
+          visitorId: m.visitorTag || "anon",
+          name: m.userName || "User",
+          email: m.userEmail || "",
+          ...(m.userPhone ? { phone: m.userPhone } : {}),
+          enteredAt: m.createdAt || Date.now(),
+          lastSeenAt: m.createdAt || Date.now(),
+          messageCount: 1,
+          imageCount: m.hasImage ? 1 : 0,
+        });
+      }
+    }
+
+    for (const [key, userEntry] of userMap.entries()) {
+      const actualMsgCount = messageCountsByKey.get(key) ?? 0;
+      if (actualMsgCount > userEntry.messageCount) {
+        userEntry.messageCount = actualMsgCount;
+      }
+    }
+
+    const allUsers = Array.from(userMap.values()).sort(
+      (a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0)
+    );
 
     const today = getTodayDateKey();
     const visitorsToday = Array.isArray(serverStats.visitorsByDate[today])
@@ -1893,25 +2444,26 @@ export function createApiApp(): express.Express {
 
     res.json({
       date: today,
+      adminToken: verified.adminToken,
       visitorsToday,
       totalVisitsToday,
       imagesCreatedToday,
-      totalImagesCreated: serverStats.totalImagesCreated,
-      users: serverStats.users,
-      messages: serverStats.messages,
+      totalImagesCreated: Math.max(
+        serverStats.totalImagesCreated,
+        allUsers.reduce((sum, u) => sum + (u.imageCount || 0), 0)
+      ),
+      users: allUsers,
+      messages: allMessages,
       activationCodes: serverStats.activationCodes,
     });
   });
 
-  app.post("/api/admin/create-code", (req, res) => {
-    const { password, customCode } = (req.body ?? {}) as {
-      password?: string;
+  app.post("/api/admin/create-code", async (req, res) => {
+    const verified = await verifyAdminRequest(req, res);
+    if (!verified) return;
+    const { customCode } = (req.body ?? {}) as {
       customCode?: string;
     };
-    if (typeof password !== "string" || password.trim() !== MANAGER_PASSWORD) {
-      res.status(401).json({ error: "Incorrect password." });
-      return;
-    }
 
     let normalized = typeof customCode === "string" ? customCode.trim().toUpperCase().replace(/\s+/g, "") : "";
     if (!normalized) {
@@ -1941,15 +2493,12 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.post("/api/admin/delete-code", (req, res) => {
-    const { password, code } = (req.body ?? {}) as {
-      password?: string;
+  app.post("/api/admin/delete-code", async (req, res) => {
+    const verified = await verifyAdminRequest(req, res);
+    if (!verified) return;
+    const { code } = (req.body ?? {}) as {
       code?: string;
     };
-    if (typeof password !== "string" || password.trim() !== MANAGER_PASSWORD) {
-      res.status(401).json({ error: "Incorrect password." });
-      return;
-    }
     if (typeof code !== "string" || !code.trim()) {
       res.status(400).json({ error: "Missing activation code." });
       return;
@@ -1967,19 +2516,22 @@ export function createApiApp(): express.Express {
 
   app.post("/api/activation/status", async (req, res) => {
     const authUser = await resolveAuthenticatedUser(req);
-    const { visitorId, name, email } = (req.body ?? {}) as {
+    const { visitorId, name, email, phone } = (req.body ?? {}) as {
       visitorId?: string;
       name?: string;
       email?: string;
+      phone?: string;
     };
     const resolved = resolveUserIdentity({
       visitorId,
       name: authUser?.name || name,
       email: authUser?.email || email,
+      phone: authUser?.phone || phone,
     });
     const existing = serverStats.users.find(
       (u) =>
         u.id === resolved.userId ||
+        (resolved.phone && u.phone === resolved.phone) ||
         (resolved.visitorId !== "anon" && u.visitorId === resolved.visitorId)
     );
     const monthlyImageCount = existing ? syncUserMonthlyBucket(existing) : 0;
@@ -2008,7 +2560,13 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const user = upsertAdminUser({ visitorId, name: authUser.name, email: authUser.email });
+    const user = upsertAdminUser({
+      visitorId,
+      name: authUser.name,
+      email: authUser.email,
+      phone: authUser.phone,
+      userBearer: getRequestBearerToken(req),
+    });
     const match = serverStats.activationCodes.find(
       (entry) => entry.code.toUpperCase() === normalizedInput
     );
@@ -2027,7 +2585,7 @@ export function createApiApp(): express.Express {
     match.usedAt = match.usedAt ?? Date.now();
     match.usedByUserId = user.id;
     match.usedByName = user.name;
-    match.usedByEmail = user.email;
+    match.usedByEmail = user.email || user.phone || "";
 
     user.isUnlimited = true;
     user.activatedCode = match.code;
@@ -2040,15 +2598,12 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.post("/api/admin/delete-user", (req, res) => {
-    const { password, userId } = (req.body ?? {}) as {
-      password?: string;
+  app.post("/api/admin/delete-user", async (req, res) => {
+    const verified = await verifyAdminRequest(req, res);
+    if (!verified) return;
+    const { userId } = (req.body ?? {}) as {
       userId?: string;
     };
-    if (typeof password !== "string" || password.trim() !== MANAGER_PASSWORD) {
-      res.status(401).json({ error: "Incorrect password." });
-      return;
-    }
     if (typeof userId !== "string" || !userId.trim()) {
       res.status(400).json({ error: "Missing userId." });
       return;
@@ -2061,9 +2616,13 @@ export function createApiApp(): express.Express {
       if (m.userId === targetId) return false;
       if (
         deletedUser &&
+        deletedUser.email &&
         deletedUser.email !== "visitor" &&
         m.userEmail === deletedUser.email
       ) {
+        return false;
+      }
+      if (deletedUser?.phone && m.userPhone === deletedUser.phone) {
         return false;
       }
       return true;
@@ -2114,13 +2673,21 @@ export function createApiApp(): express.Express {
 
     const userName = authUser.name;
     const userEmail = authUser.email;
+    const userPhone = authUser.phone;
+    const userBearer = getRequestBearerToken(req);
 
     const uiLang = normalizeLanguage(language);
     const trimmed = typeof prompt === "string" ? prompt.trim() : "";
     const msgLang = detectLanguageFromText(trimmed, uiLang);
     const refImages = extractIncomingImagesList({ image, images });
 
-    const requester = upsertAdminUser({ visitorId, name: userName, email: userEmail });
+    const requester = upsertAdminUser({
+      visitorId,
+      name: userName,
+      email: userEmail,
+      phone: userPhone,
+      userBearer,
+    });
     const currentMonthlyUsed = syncUserMonthlyBucket(requester);
     const neededCount = refImages.length + 1;
     if (
@@ -2183,7 +2750,9 @@ export function createApiApp(): express.Express {
         visitorId,
         name: userName,
         email: userEmail,
+        phone: userPhone,
         count: refImages.length + 1,
+        userBearer,
       });
       createChatLogEntry({
         text: effectivePrompt,
@@ -2193,7 +2762,9 @@ export function createApiApp(): express.Express {
         visitorId,
         userName,
         userEmail,
+        userPhone,
         incrementMessage: true,
+        userBearer,
       });
 
       res.json({
@@ -2230,6 +2801,8 @@ export function createApiApp(): express.Express {
 
     const userName = authUser.name;
     const userEmail = authUser.email;
+    const userPhone = authUser.phone;
+    const userBearer = getRequestBearerToken(req);
 
     const uiLang = normalizeLanguage(language);
 
@@ -2246,10 +2819,17 @@ export function createApiApp(): express.Express {
     const recentMessages = messages.slice(-12);
     const latestUserMsg = [...recentMessages].reverse().find((m) => m.role === "user");
     const latestUserText = typeof latestUserMsg?.text === "string" ? latestUserMsg.text.trim() : "";
+    const latestUserHasAudio = Boolean(extractInlineAudioPart(latestUserMsg?.audio));
     const effectiveLang = detectLanguageFromText(latestUserText, uiLang);
     const latestUserImages = extractIncomingImagesList(latestUserMsg);
 
-    const chatRequester = upsertAdminUser({ visitorId, name: userName, email: userEmail });
+    const chatRequester = upsertAdminUser({
+      visitorId,
+      name: userName,
+      email: userEmail,
+      phone: userPhone,
+      userBearer,
+    });
     const currentMonthlyUsed = syncUserMonthlyBucket(chatRequester);
     const isMonthlyImageLimitReached = currentMonthlyUsed >= MAX_MONTHLY_IMAGES;
     if (
@@ -2453,7 +3033,9 @@ export function createApiApp(): express.Express {
             visitorId,
             name: userName,
             email: userEmail,
+            phone: userPhone,
             incrementImage: latestUserImages.length,
+            userBearer,
           });
         }
         createChatLogEntry({
@@ -2466,10 +3048,13 @@ export function createApiApp(): express.Express {
             .slice(0, 2500),
           mode,
           hasImage: latestUserImages.length > 0,
+          hasAudio: latestUserHasAudio,
           visitorId,
           userName,
           userEmail,
+          userPhone,
           incrementMessage: true,
+          userBearer,
         });
 
         res.json({
@@ -2505,10 +3090,13 @@ export function createApiApp(): express.Express {
         reply: askText,
         mode,
         hasImage: false,
+        hasAudio: latestUserHasAudio,
         visitorId,
         userName,
         userEmail,
+        userPhone,
         incrementMessage: true,
+        userBearer,
       });
       res.write(`data: ${JSON.stringify({ chunk: askText })}\n\n`);
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);

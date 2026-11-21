@@ -5,7 +5,8 @@ export interface UserProfile {
   id: string;
   name: string;
   email: string;
-  provider: "email" | "google";
+  phone?: string;
+  provider: "email" | "phone" | "google";
 }
 
 export interface SocialCaption {
