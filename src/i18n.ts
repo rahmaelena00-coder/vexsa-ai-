@@ -130,6 +130,8 @@ export interface UiStrings {
   callThinking: string;
   callUnsupported: string;
   callMicDenied: string;
+  talkBtnLabel: string;
+  callIdle: string;
   modes: Record<ChatMode, ModeCopy>;
 }
 
@@ -259,6 +261,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     callThinking: "فيكسا بتفكر...",
     callUnsupported: "المكالمة الصوتية غير مدعومة في المتصفح ده، جرّب Chrome أو Edge",
     callMicDenied: "من فضلك اسمح بالوصول للميكروفون عشان تبدأ المكالمة",
+    talkBtnLabel: "🎤 اتكلمي معاه",
+    callIdle: "اضغطي على الزرار واتكلمي",
     modes: {
       chat: {
         id: "chat",
@@ -410,6 +414,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     callThinking: "Vexsa AI is thinking...",
     callUnsupported: "Voice call is not supported in this browser. Try Chrome or Edge.",
     callMicDenied: "Please allow microphone access to start the voice call.",
+    talkBtnLabel: "🎤 Talk to Vexsa",
+    callIdle: "Tap the button to speak",
     modes: {
       chat: {
         id: "chat",
@@ -561,6 +567,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     callThinking: "Vexsa AI réfléchit...",
     callUnsupported: "L'appel vocal n'est pas pris en charge par ce navigateur. Essayez Chrome ou Edge.",
     callMicDenied: "Veuillez autoriser l'accès au microphone pour démarrer l'appel.",
+    talkBtnLabel: "🎤 Parler",
+    callIdle: "Appuyez sur le bouton pour parler",
     modes: {
       chat: {
         id: "chat",

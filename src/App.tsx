@@ -38,6 +38,7 @@ import { OfflineIndicator } from "./components/OfflineIndicator";
 import { LoginView } from "./components/LoginView";
 import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
+import { VoiceOrbModal } from "./components/VoiceOrbModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
@@ -48,6 +49,7 @@ import {
   speakReply,
   stopSpeaking,
   unlockSpeechSynthesis,
+  VoiceOrbMood,
 } from "./lib/voiceCall";
 
 function extractApiErrorMessage(err: unknown): string {
@@ -497,8 +499,10 @@ export default function App() {
   const headerRef = useRef<HTMLElement | null>(null);
 
   const [inCall, setInCall] = useState(false);
+  const [isCallListening, setIsCallListening] = useState(false);
   const [isCallSpeaking, setIsCallSpeaking] = useState(false);
   const [callTranscript, setCallTranscript] = useState("");
+  const [lastVoiceReply, setLastVoiceReply] = useState("");
   const inCallRef = useRef(false);
   const isSpeakingRef = useRef(false);
   const isLoadingRef = useRef(false);
@@ -523,6 +527,7 @@ export default function App() {
       window.clearTimeout(callRestartTimerRef.current);
       callRestartTimerRef.current = null;
     }
+    setIsCallListening(false);
     const rec = recognitionRef.current;
     if (rec) {
       recognitionRef.current = null;
@@ -543,8 +548,10 @@ export default function App() {
     isSpeakingRef.current = false;
     sendingVoiceTurnRef.current = false;
     setInCall(false);
+    setIsCallListening(false);
     setIsCallSpeaking(false);
     setCallTranscript("");
+    setLastVoiceReply("");
     stopCallRecognition();
     stopSpeaking();
   }, [stopCallRecognition]);
@@ -582,6 +589,7 @@ export default function App() {
 
       recognition.onstart = () => {
         if (!inCallRef.current) return;
+        setIsCallListening(true);
         setCallTranscript("");
       };
 
@@ -626,6 +634,7 @@ export default function App() {
         if (recognitionRef.current === recognition) {
           recognitionRef.current = null;
         }
+        setIsCallListening(false);
         if (
           inCallRef.current &&
           !handledFinal &&
@@ -641,6 +650,7 @@ export default function App() {
       };
 
       recognitionRef.current = recognition;
+      setIsCallListening(true);
       recognition.start();
     } catch {
       if (inCallRef.current) {
@@ -666,8 +676,31 @@ export default function App() {
     setInCall(true);
     setIsCallSpeaking(false);
     setCallTranscript("");
+    setLastVoiceReply("");
     startCallListening();
   }, [endCall, startCallListening]);
+
+  const handleTalkBtnClick = useCallback(() => {
+    if (!inCallRef.current) {
+      handleToggleCall();
+      return;
+    }
+    unlockSpeechSynthesis();
+    stopSpeaking();
+    isSpeakingRef.current = false;
+    setIsCallSpeaking(false);
+    if (!isLoadingRef.current) {
+      startCallListening();
+    }
+  }, [handleToggleCall, startCallListening]);
+
+  const orbMood: VoiceOrbMood = isLoading
+    ? "thinking"
+    : isCallSpeaking
+      ? "speaking"
+      : isCallListening
+        ? "listening"
+        : "idle";
 
   useEffect(() => {
     return () => {
@@ -2318,6 +2351,7 @@ export default function App() {
           stopCallRecognition();
           isSpeakingRef.current = true;
           setIsCallSpeaking(true);
+          setLastVoiceReply(callReplyToSpeak);
           speakReply(callReplyToSpeak, () => {
             isSpeakingRef.current = false;
             setIsCallSpeaking(false);
@@ -3403,6 +3437,18 @@ export default function App() {
           />
         </div>
       )}
+
+      {/* Voice Orb Call Stage */}
+      <VoiceOrbModal
+        open={inCall}
+        mood={orbMood}
+        transcript={callTranscript}
+        lastReply={lastVoiceReply}
+        isRtl={isRtl}
+        t={t}
+        onTalkClick={handleTalkBtnClick}
+        onEndCall={endCall}
+      />
     </div>
   );
 }

@@ -53,26 +53,41 @@ export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConst
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
-export function detectLang(text: string): "ar-EG" | "en-US" {
-  if (/[\u0600-\u06FF]/.test(text)) return "ar-EG";
-  return "en-US";
-}
+export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export function getFemaleVoice(lang: string): SpeechSynthesisVoice | null {
+export function getBestEnglishVoice(): SpeechSynthesisVoice | null {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
   const voices = window.speechSynthesis.getVoices();
-  const prefix = lang.split("-")[0];
-  const female = voices.find(
-    (v) =>
-      v.lang.startsWith(prefix) &&
-      /female|woman|girl|zira|samantha|salma|laila|rana|hoda|mariam|amira|nour|aria|jenny|sonia|libby|hazel|susan/i.test(
-        v.name
-      )
-  );
-  const byLang = voices.find(
-    (v) => v.lang === lang || v.lang.startsWith(prefix)
-  );
-  return female || byLang || null;
+  const bestVoice =
+    voices.find((v) => v.name === "Google US English") ||
+    voices.find((v) => v.name.includes("Aria")) ||
+    voices.find((v) => v.name.includes("Jenny")) ||
+    voices.find((v) => v.name.includes("Samantha")) ||
+    voices.find((v) => v.name.includes("Zira")) ||
+    voices.find((v) => v.lang === "en-US" && v.name.includes("Female")) ||
+    voices.find((v) => v.lang === "en-US");
+  return bestVoice || null;
+}
+
+export function getBestArabicVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  const arabicVoice =
+    voices.find(
+      (v) =>
+        v.lang.startsWith("ar") &&
+        /salma|laila|rana|hoda|mariam|amira|nour|female|google/i.test(v.name)
+    ) ||
+    voices.find((v) => v.lang === "ar-EG") ||
+    voices.find((v) => v.lang.startsWith("ar"));
+  return arabicVoice || null;
+}
+
+if (typeof window !== "undefined" && "speechSynthesis" in window) {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => {
+    window.speechSynthesis.getVoices();
+  };
 }
 
 export function stripMarkdownForSpeech(text: string): string {
@@ -122,12 +137,23 @@ export function speakReply(text: string, onDone?: () => void): void {
   window.speechSynthesis.cancel();
 
   const speech = new SpeechSynthesisUtterance(cleanText);
-  const lang = detectLang(cleanText);
-  speech.lang = lang;
-  speech.rate = 1;
-  speech.pitch = 1.2; // صوت بنت
-  const voice = getFemaleVoice(lang);
-  if (voice) speech.voice = voice;
+  const isArabic = /[\u0600-\u06FF]/.test(cleanText);
+
+  if (isArabic) {
+    speech.lang = "ar-EG";
+    speech.rate = 0.96;
+    speech.pitch = 1.05;
+    speech.volume = 1;
+    const arVoice = getBestArabicVoice();
+    if (arVoice) speech.voice = arVoice;
+  } else {
+    speech.lang = "en-US";
+    speech.rate = 0.92;
+    speech.pitch = 1.05;
+    speech.volume = 1;
+    const bestVoice = getBestEnglishVoice();
+    if (bestVoice) speech.voice = bestVoice;
+  }
 
   let finished = false;
   const handleComplete = () => {
