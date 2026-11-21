@@ -44,6 +44,8 @@ export interface BrowserSpeechRecognition extends EventTarget {
 
 export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
 
+export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
+
 export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConstructor | null {
   if (typeof window === "undefined") return null;
   const win = window as unknown as {
@@ -52,8 +54,6 @@ export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConst
   };
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
-
-export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
 export function getBestEnglishVoice(): SpeechSynthesisVoice | null {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
@@ -109,7 +109,7 @@ export function unlockSpeechSynthesis(): void {
     unlock.volume = 0;
     window.speechSynthesis.speak(unlock);
   } catch {
-    // Ignore unlock errors on unsupported environments
+    // Ignore unlock errors on unsupported browsers
   }
 }
 
@@ -156,14 +156,24 @@ export function speakReply(text: string, onDone?: () => void): void {
   }
 
   let finished = false;
+  let safetyTimer: number | null = null;
+
   const handleComplete = () => {
     if (finished) return;
     finished = true;
+    if (safetyTimer !== null) {
+      window.clearTimeout(safetyTimer);
+      safetyTimer = null;
+    }
     onDone?.();
   };
 
   speech.onend = handleComplete;
   speech.onerror = handleComplete;
+
+  // Fallback timer in case mobile browsers fail to fire speech.onend
+  const estimatedMs = Math.min(45000, Math.max(6000, cleanText.length * 95));
+  safetyTimer = window.setTimeout(handleComplete, estimatedMs);
 
   window.speechSynthesis.speak(speech);
 }

@@ -1,7 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Camera, ImagePlus, Images, Sparkles, Trash2, X } from "lucide-react";
+import {
+  ArrowUp,
+  Camera,
+  ImagePlus,
+  Images,
+  ListMusic,
+  Phone,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { MessageImage } from "../types";
 import { UiStrings } from "../i18n";
+import { formatTimerSeconds } from "../lib/recordingsStore";
 
 const MAX_INLINE_COMPOSER_THUMBS = 6;
 
@@ -27,9 +38,12 @@ interface ChatComposerProps {
   onEnhancePhoto?: () => void;
   onAskImageSubject?: () => void;
   inCall?: boolean;
-  isCallSpeaking?: boolean;
-  callTranscript?: string;
+  isRecording?: boolean;
+  recordingSeconds?: number;
+  recordingsCount?: number;
   onToggleCall?: () => void;
+  onToggleRecording?: () => void;
+  onOpenRecordings?: () => void;
 }
 
 export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
@@ -55,9 +69,12 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
     onEnhancePhoto,
     onAskImageSubject,
     inCall = false,
-    isCallSpeaking = false,
-    callTranscript = "",
+    isRecording = false,
+    recordingSeconds = 0,
+    recordingsCount = 0,
     onToggleCall,
+    onToggleRecording,
+    onOpenRecordings,
   }) => {
     const [internalInput, setInternalInput] = useState("");
     const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -341,37 +358,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
             </div>
           )}
 
-          {inCall && (
-            <div className="w-card flex items-center justify-between gap-2 rounded-2xl border border-[#4CAF50]/60 px-4 py-2 text-xs font-semibold">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  aria-hidden="true"
-                  className={`h-2.5 w-2.5 rounded-full shrink-0 animate-pulse ${
-                    isCallSpeaking ? "bg-[#4CAF50]" : "bg-[#EF4444]"
-                  }`}
-                />
-                <span className="truncate text-[#000000] dark:text-[#FFFFFF]">
-                  {isCallSpeaking
-                    ? t.callSpeaking
-                    : isLoading
-                      ? t.callThinking
-                      : callTranscript.trim()
-                        ? callTranscript
-                        : t.callListening}
-                </span>
-              </div>
-              {onToggleCall && (
-                <button
-                  type="button"
-                  onClick={onToggleCall}
-                  className="shrink-0 rounded-full bg-[#EF4444] text-[#FFFFFF] px-3 py-1 text-[11px] font-bold cursor-pointer hover:brightness-110 transition-all"
-                >
-                  {t.endCall}
-                </button>
-              )}
-            </div>
-          )}
-
           <div
             className={`w-card rounded-3xl border px-3.5 py-3 transition-colors shadow-lg ${
               isDraggingOver
@@ -514,7 +500,45 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {onOpenRecordings && (recordingsCount > 0 || isRecording) && (
+                  <button
+                    type="button"
+                    onClick={onOpenRecordings}
+                    aria-label={t.recordingsListTitle}
+                    title={t.recordingsListTitle}
+                    className="w-surface inline-flex items-center justify-center gap-1 rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] hover:bg-[#EBEBEB] dark:hover:bg-[#262626] text-[#000000] dark:text-[#FFFFFF] text-xs font-bold h-[42px] px-2.5 cursor-pointer transition-colors"
+                  >
+                    <ListMusic className="w-4 h-4 shrink-0" />
+                    <span className="tabular-nums">
+                      {isRecording ? formatTimerSeconds(recordingSeconds) : recordingsCount}
+                    </span>
+                  </button>
+                )}
+
+                {onToggleRecording && (
+                  <button
+                    id="record-btn"
+                    type="button"
+                    onClick={onToggleRecording}
+                    aria-label={isRecording ? t.stopRecording : t.startRecording}
+                    title={isRecording ? t.stopRecording : t.startRecording}
+                    className={`w-[42px] h-[42px] sm:w-[44px] sm:h-[44px] rounded-full border-0 cursor-pointer shrink-0 flex items-center justify-center transition-all active:scale-95 shadow-sm touch-manipulation ${
+                      isRecording
+                        ? "bg-[#DC2626] ring-4 ring-[#EF4444]/40 animate-pulse"
+                        : "bg-[#EF4444] hover:brightness-110"
+                    }`}
+                  >
+                    <span
+                      className={`block transition-all ${
+                        isRecording
+                          ? "w-3.5 h-3.5 rounded-sm bg-[#FFFFFF]"
+                          : "w-3.5 h-3.5 rounded-full bg-[#FFFFFF]"
+                      }`}
+                    />
+                  </button>
+                )}
+
                 {onToggleCall && (
                   <button
                     id="call-btn"
@@ -523,13 +547,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                     disabled={isMessageQuotaReached}
                     aria-label={inCall ? t.endCall : t.startCall}
                     title={inCall ? t.endCall : t.startCall}
-                    className={`w-[45px] h-[45px] rounded-full border-0 text-[22px] cursor-pointer shrink-0 flex items-center justify-center leading-none transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none shadow-sm ${
+                    className={`w-[42px] h-[42px] sm:w-[44px] sm:h-[44px] rounded-full border-0 text-[#FFFFFF] cursor-pointer shrink-0 flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none shadow-sm touch-manipulation ${
                       inCall
                         ? "bg-[#EF4444] animate-pulse"
                         : "bg-[#4CAF50] hover:brightness-105"
                     }`}
                   >
-                    📞
+                    <Phone className="w-5 h-5 shrink-0" />
                   </button>
                 )}
 
@@ -537,7 +561,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                   type="submit"
                   disabled={!canSend}
                   aria-label={t.send}
-                  className="w-btn-primary inline-flex items-center justify-center gap-1.5 rounded-full active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none font-bold text-sm sm:text-base min-h-[44px] px-5 cursor-pointer whitespace-nowrap transition-all shrink-0 shadow-sm"
+                  className="w-btn-primary inline-flex items-center justify-center gap-1.5 rounded-full active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none font-bold text-sm sm:text-base min-h-[44px] px-4 sm:px-5 cursor-pointer whitespace-nowrap transition-all shrink-0 shadow-sm"
                 >
                   <span>{t.send}</span>
                   <ArrowUp className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />

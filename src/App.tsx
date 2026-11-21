@@ -39,10 +39,18 @@ import { LoginView } from "./components/LoginView";
 import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
+import { RecordingsModal } from "./components/RecordingsModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
+import {
+  deleteRecording,
+  getBestAudioMimeType,
+  loadRecordings,
+  SavedRecording,
+  saveRecording,
+} from "./lib/recordingsStore";
 import {
   BrowserSpeechRecognition,
   getSpeechRecognitionConstructor,
@@ -499,16 +507,30 @@ export default function App() {
   const headerRef = useRef<HTMLElement | null>(null);
 
   const [inCall, setInCall] = useState(false);
+  const [callSeconds, setCallSeconds] = useState(0);
+  const [isCallMuted, setIsCallMuted] = useState(false);
   const [isCallListening, setIsCallListening] = useState(false);
   const [isCallSpeaking, setIsCallSpeaking] = useState(false);
   const [callTranscript, setCallTranscript] = useState("");
   const [lastVoiceReply, setLastVoiceReply] = useState("");
+
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordings, setRecordings] = useState<SavedRecording[]>([]);
+  const [recordingsModalOpen, setRecordingsModalOpen] = useState(false);
+
   const inCallRef = useRef(false);
+  const isCallMutedRef = useRef(false);
   const isSpeakingRef = useRef(false);
   const isLoadingRef = useRef(false);
   const sendingVoiceTurnRef = useRef(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const callRestartTimerRef = useRef<number | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordChunksRef = useRef<BlobPart[]>([]);
+  const recordStartMsRef = useRef<number>(0);
+  const recordTimerRef = useRef<number | null>(null);
   const languageRef = useRef<Language>(language);
   const sendMessageRef = useRef<
     (customPrompt: string, customImages?: MessageImage[]) => Promise<void>
@@ -521,6 +543,35 @@ export default function App() {
   useEffect(() => {
     isLoadingRef.current = isLoading;
   }, [isLoading]);
+
+  useEffect(() => {
+    void loadRecordings().then(setRecordings);
+  }, []);
+
+  useEffect(() => {
+    if (!inCall) {
+      setCallSeconds(0);
+      return;
+    }
+    setCallSeconds(0);
+    const id = window.setInterval(() => {
+      setCallSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [inCall]);
+
+  const stopRecordingTracks = useCallback(() => {
+    if (recordTimerRef.current !== null) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      for (const track of mediaStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      mediaStreamRef.current = null;
+    }
+  }, []);
 
   const stopCallRecognition = useCallback(() => {
     if (callRestartTimerRef.current !== null) {
@@ -545,9 +596,12 @@ export default function App() {
 
   const endCall = useCallback(() => {
     inCallRef.current = false;
+    isCallMutedRef.current = false;
     isSpeakingRef.current = false;
     sendingVoiceTurnRef.current = false;
     setInCall(false);
+    setIsCallMuted(false);
+    setCallSeconds(0);
     setIsCallListening(false);
     setIsCallSpeaking(false);
     setCallTranscript("");
@@ -559,6 +613,7 @@ export default function App() {
   const startCallListening = useCallback(() => {
     if (
       !inCallRef.current ||
+      isCallMutedRef.current ||
       isLoadingRef.current ||
       isSpeakingRef.current ||
       sendingVoiceTurnRef.current
@@ -588,13 +643,13 @@ export default function App() {
       let handledFinal = false;
 
       recognition.onstart = () => {
-        if (!inCallRef.current) return;
+        if (!inCallRef.current || isCallMutedRef.current) return;
         setIsCallListening(true);
         setCallTranscript("");
       };
 
       recognition.onresult = (event) => {
-        if (!inCallRef.current) return;
+        if (!inCallRef.current || isCallMutedRef.current) return;
         let combined = "";
         let finalText = "";
         for (let i = 0; i < event.results.length; i++) {
@@ -637,6 +692,7 @@ export default function App() {
         setIsCallListening(false);
         if (
           inCallRef.current &&
+          !isCallMutedRef.current &&
           !handledFinal &&
           !isLoadingRef.current &&
           !isSpeakingRef.current &&
@@ -645,7 +701,7 @@ export default function App() {
           callRestartTimerRef.current = window.setTimeout(() => {
             callRestartTimerRef.current = null;
             startCallListening();
-          }, 250);
+          }, 280);
         }
       };
 
@@ -671,14 +727,30 @@ export default function App() {
     }
     unlockSpeechSynthesis();
     inCallRef.current = true;
+    isCallMutedRef.current = false;
     isSpeakingRef.current = false;
     sendingVoiceTurnRef.current = false;
     setInCall(true);
+    setIsCallMuted(false);
+    setCallSeconds(0);
     setIsCallSpeaking(false);
     setCallTranscript("");
     setLastVoiceReply("");
     startCallListening();
   }, [endCall, startCallListening]);
+
+  const handleToggleCallMute = useCallback(() => {
+    if (!inCallRef.current) return;
+    const nextMuted = !isCallMutedRef.current;
+    isCallMutedRef.current = nextMuted;
+    setIsCallMuted(nextMuted);
+    if (nextMuted) {
+      stopCallRecognition();
+      setCallTranscript("");
+    } else if (!isLoadingRef.current && !isSpeakingRef.current) {
+      startCallListening();
+    }
+  }, [startCallListening, stopCallRecognition]);
 
   const handleTalkBtnClick = useCallback(() => {
     if (!inCallRef.current) {
@@ -687,12 +759,106 @@ export default function App() {
     }
     unlockSpeechSynthesis();
     stopSpeaking();
+    isCallMutedRef.current = false;
+    setIsCallMuted(false);
     isSpeakingRef.current = false;
     setIsCallSpeaking(false);
     if (!isLoadingRef.current) {
       startCallListening();
     }
   }, [handleToggleCall, startCallListening]);
+
+  const handleToggleRecording = useCallback(async () => {
+    const activeRecorder = mediaRecorderRef.current;
+    if (activeRecorder && activeRecorder.state !== "inactive") {
+      try {
+        activeRecorder.stop();
+      } catch {
+        stopRecordingTracks();
+        setIsRecording(false);
+      }
+      return;
+    }
+
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setAttachError(UI_TRANSLATIONS[languageRef.current].recordingUnsupported);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const mimeType = getBestAudioMimeType();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      recordChunksRef.current = [];
+      recordStartMsRef.current = Date.now();
+      setRecordingSeconds(0);
+      setIsRecording(true);
+
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds(
+          Math.max(0, Math.floor((Date.now() - recordStartMsRef.current) / 1000))
+        );
+      }, 1000);
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          recordChunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const elapsedSec = Math.max(
+          1,
+          Math.round((Date.now() - recordStartMsRef.current) / 1000)
+        );
+        const chunks = recordChunksRef.current;
+        recordChunksRef.current = [];
+        mediaRecorderRef.current = null;
+        stopRecordingTracks();
+        setIsRecording(false);
+        setRecordingSeconds(0);
+
+        if (chunks.length > 0) {
+          const finalMime = recorder.mimeType || mimeType || "audio/webm";
+          const blob = new Blob(chunks, { type: finalMime });
+          if (blob.size > 0) {
+            void saveRecording(blob, elapsedSec).then((saved) => {
+              setRecordings((prev) => [saved, ...prev]);
+              setRecordingsModalOpen(true);
+            });
+          }
+        }
+      };
+
+      recorder.onerror = () => {
+        mediaRecorderRef.current = null;
+        stopRecordingTracks();
+        setIsRecording(false);
+        setRecordingSeconds(0);
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+    } catch {
+      stopRecordingTracks();
+      setIsRecording(false);
+      setRecordingSeconds(0);
+      setAttachError(UI_TRANSLATIONS[languageRef.current].recordingMicDenied);
+    }
+  }, [stopRecordingTracks]);
+
+  const handleDeleteRecording = useCallback(async (id: string) => {
+    await deleteRecording(id);
+    setRecordings((prev) => prev.filter((item) => item.id !== id));
+  }, []);
 
   const orbMood: VoiceOrbMood = isLoading
     ? "thinking"
@@ -705,8 +871,16 @@ export default function App() {
   useEffect(() => {
     return () => {
       endCall();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // Ignore unmount stop errors
+        }
+      }
+      stopRecordingTracks();
     };
-  }, [endCall]);
+  }, [endCall, stopRecordingTracks]);
 
   const handleToggleSidebar = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -1338,6 +1512,15 @@ export default function App() {
 
   const handleLogout = useCallback(() => {
     endCall();
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        stopRecordingTracks();
+      }
+    } else {
+      stopRecordingTracks();
+    }
     if (isLoading) {
       abortControllerRef.current?.abort();
       setIsLoading(false);
@@ -1365,7 +1548,7 @@ export default function App() {
     setAttachedImages([]);
     setAttachError(null);
     setSidebarOpen(false);
-  }, [endCall, isLoading]);
+  }, [endCall, isLoading, stopRecordingTracks]);
 
   const incrementImageUsage = useCallback((count = 1) => {
     const latestUsed = loadImageCount();
@@ -2987,9 +3170,12 @@ export default function App() {
                     onEnhancePhoto={() => void generateImage(t.enhancePhotoDefaultPrompt, attachedImages)}
                     onAskImageSubject={handleAskImageSubject}
                     inCall={inCall}
-                    isCallSpeaking={isCallSpeaking}
-                    callTranscript={callTranscript}
+                    isRecording={isRecording}
+                    recordingSeconds={recordingSeconds}
+                    recordingsCount={recordings.length}
                     onToggleCall={handleToggleCall}
+                    onToggleRecording={() => void handleToggleRecording()}
+                    onOpenRecordings={() => setRecordingsModalOpen(true)}
                   />
                 </div>
               </div>
@@ -3293,9 +3479,12 @@ export default function App() {
                 onEnhancePhoto={() => void generateImage(t.enhancePhotoDefaultPrompt, attachedImages)}
                 onAskImageSubject={handleAskImageSubject}
                 inCall={inCall}
-                isCallSpeaking={isCallSpeaking}
-                callTranscript={callTranscript}
+                isRecording={isRecording}
+                recordingSeconds={recordingSeconds}
+                recordingsCount={recordings.length}
                 onToggleCall={handleToggleCall}
+                onToggleRecording={() => void handleToggleRecording()}
+                onOpenRecordings={() => setRecordingsModalOpen(true)}
               />
 
               <div className="text-center pt-0.5">
@@ -3438,16 +3627,34 @@ export default function App() {
         </div>
       )}
 
-      {/* Voice Orb Call Stage */}
+      {/* Voice Orb Live Call Modal */}
       <VoiceOrbModal
         open={inCall}
         mood={orbMood}
+        callSeconds={callSeconds}
+        isMuted={isCallMuted}
+        isRecording={isRecording}
+        recordingSeconds={recordingSeconds}
+        recordingsCount={recordings.length}
         transcript={callTranscript}
         lastReply={lastVoiceReply}
         isRtl={isRtl}
         t={t}
+        onToggleMute={handleToggleCallMute}
+        onToggleRecording={() => void handleToggleRecording()}
+        onOpenRecordings={() => setRecordingsModalOpen(true)}
         onTalkClick={handleTalkBtnClick}
         onEndCall={endCall}
+      />
+
+      {/* Saved Recordings Modal */}
+      <RecordingsModal
+        open={recordingsModalOpen}
+        recordings={recordings}
+        isRtl={isRtl}
+        t={t}
+        onClose={() => setRecordingsModalOpen(false)}
+        onDelete={(id) => void handleDeleteRecording(id)}
       />
     </div>
   );

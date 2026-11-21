@@ -1,15 +1,24 @@
 import React from "react";
-import { PhoneOff, X } from "lucide-react";
+import { ListMusic, Mic, MicOff, PhoneOff } from "lucide-react";
 import { UiStrings } from "../i18n";
+import { formatTimerSeconds } from "../lib/recordingsStore";
 import { VoiceOrbMood } from "../lib/voiceCall";
 
 interface VoiceOrbModalProps {
   open: boolean;
   mood: VoiceOrbMood;
+  callSeconds: number;
+  isMuted: boolean;
+  isRecording: boolean;
+  recordingSeconds: number;
+  recordingsCount: number;
   transcript: string;
   lastReply?: string;
   isRtl: boolean;
   t: UiStrings;
+  onToggleMute: () => void;
+  onToggleRecording: () => void;
+  onOpenRecordings: () => void;
   onTalkClick: () => void;
   onEndCall: () => void;
 }
@@ -17,17 +26,26 @@ interface VoiceOrbModalProps {
 export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
   open,
   mood,
+  callSeconds,
+  isMuted,
+  isRecording,
+  recordingSeconds,
+  recordingsCount,
   transcript,
   lastReply,
   isRtl,
   t,
+  onToggleMute,
+  onToggleRecording,
+  onOpenRecordings,
   onTalkClick,
   onEndCall,
 }) => {
   if (!open) return null;
 
-  const statusLabel =
-    mood === "listening"
+  const statusLabel = isMuted
+    ? t.callMuted
+    : mood === "listening"
       ? t.callListening
       : mood === "thinking"
         ? t.callThinking
@@ -41,34 +59,57 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={t.startCall}
-      className="fixed inset-0 z-[10020] flex flex-col items-center justify-between bg-[#09090B]/95 backdrop-blur-md px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] text-[#FFFFFF]"
+      className="fixed inset-0 z-[10020] flex flex-col items-center justify-between bg-[#09090B]/95 backdrop-blur-md px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))] text-[#FFFFFF]"
     >
-      {/* Top Bar */}
-      <div className="w-full max-w-md flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <span className="w-9 h-9 rounded-full bg-[#1A1A1A] border border-[#2A2A2A] flex items-center justify-center text-base select-none">
+      {/* Top Bar: Brand + Live Call Timer + Recordings List Button */}
+      <div className="w-full max-w-md flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-9 h-9 rounded-full bg-[#1A1A1A] border border-[#2A2A2A] flex items-center justify-center text-base shrink-0 select-none">
             🔮
           </span>
-          <span className="font-display text-lg font-extrabold tracking-tight text-[#FFFFFF]">
-            {t.brandName}
-          </span>
+          <div className="min-w-0">
+            <p className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#FFFFFF] truncate">
+              {t.brandName}
+            </p>
+            <p className="text-xs font-mono tabular-nums text-[#A1A1AA]">
+              {formatTimerSeconds(callSeconds)}
+            </p>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onEndCall}
-          aria-label={t.endCall}
-          className="w-10 h-10 rounded-full bg-[#1A1A1A] border border-[#2A2A2A] flex items-center justify-center text-[#FFFFFF] hover:bg-[#262626] cursor-pointer transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {isRecording && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EF4444]/20 border border-[#EF4444]/60 px-2.5 py-1 text-[11px] font-bold font-mono tabular-nums text-[#FCA5A5]">
+              <span className="h-2 w-2 rounded-full bg-[#EF4444] animate-pulse" />
+              <span>{formatTimerSeconds(recordingSeconds)}</span>
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={onOpenRecordings}
+            aria-label={t.recordingsListTitle}
+            title={t.recordingsListTitle}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#1A1A1A] border border-[#2A2A2A] px-3 min-h-[40px] text-xs font-bold text-[#FFFFFF] hover:bg-[#262626] cursor-pointer transition-colors"
+          >
+            <ListMusic className="w-4 h-4 shrink-0" />
+            <span className="tabular-nums">{recordingsCount}</span>
+          </button>
+        </div>
       </div>
 
-      {/* Center Orb Stage */}
-      <div className="flex flex-col items-center justify-center text-center max-w-md w-full space-y-6 my-auto">
-        <div id="niko-orb" className={mood} aria-hidden="true" />
+      {/* Center Vexsa Orb Stage */}
+      <div className="flex flex-col items-center justify-center text-center max-w-md w-full space-y-5 my-auto">
+        <button
+          type="button"
+          onClick={onTalkClick}
+          aria-label={t.talkBtnLabel}
+          className="bg-transparent border-0 p-0 cursor-pointer focus:outline-none touch-manipulation"
+        >
+          <div id="vexsa-orb" className={isMuted ? "idle" : mood} />
+        </button>
 
-        <div className="space-y-3 min-h-[84px] flex flex-col items-center justify-start px-2">
+        <div className="space-y-2.5 min-h-[84px] flex flex-col items-center justify-start px-2">
           <p className="text-base sm:text-lg font-bold text-[#FFFFFF]">
             {statusLabel}
           </p>
@@ -91,15 +132,44 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
         </div>
       </div>
 
-      {/* Bottom Controls */}
-      <div className="w-full max-w-md flex items-center justify-center gap-4">
+      {/* Bottom Call Controls: Mute, Record (red circle), End Call (red) */}
+      <div className="w-full max-w-md flex items-center justify-center gap-4 sm:gap-5">
         <button
-          id="talk-btn"
           type="button"
-          onClick={onTalkClick}
-          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#FFFFFF] text-[#000000] hover:bg-[#E5E5E5] active:scale-95 font-bold text-sm sm:text-base px-6 min-h-[52px] cursor-pointer shadow-lg transition-all whitespace-nowrap"
+          onClick={onToggleMute}
+          aria-label={isMuted ? t.unmute : t.mute}
+          title={isMuted ? t.unmute : t.mute}
+          className={`w-14 h-14 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-lg touch-manipulation ${
+            isMuted
+              ? "bg-[#FFFFFF] text-[#000000]"
+              : "bg-[#262626] border border-[#3F3F46] text-[#FFFFFF] hover:bg-[#3F3F46]"
+          }`}
         >
-          {t.talkBtnLabel}
+          {isMuted ? (
+            <MicOff className="w-6 h-6 shrink-0" />
+          ) : (
+            <Mic className="w-6 h-6 shrink-0" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleRecording}
+          aria-label={isRecording ? t.stopRecording : t.startRecording}
+          title={isRecording ? t.stopRecording : t.startRecording}
+          className={`w-14 h-14 rounded-full flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-lg touch-manipulation ${
+            isRecording
+              ? "bg-[#DC2626] ring-4 ring-[#EF4444]/50 animate-pulse"
+              : "bg-[#EF4444] hover:brightness-110"
+          }`}
+        >
+          <span
+            className={`block transition-all ${
+              isRecording
+                ? "w-4 h-4 rounded-sm bg-[#FFFFFF]"
+                : "w-5 h-5 rounded-full bg-[#FFFFFF]"
+            }`}
+          />
         </button>
 
         <button
@@ -107,10 +177,9 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
           onClick={onEndCall}
           aria-label={t.endCall}
           title={t.endCall}
-          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#EF4444] text-[#FFFFFF] hover:brightness-110 active:scale-95 font-bold text-sm sm:text-base px-5 min-h-[52px] cursor-pointer shadow-lg transition-all whitespace-nowrap"
+          className="w-16 h-14 rounded-full bg-[#EF4444] text-[#FFFFFF] hover:brightness-110 active:scale-95 flex items-center justify-center cursor-pointer shadow-lg transition-all touch-manipulation"
         >
-          <PhoneOff className="w-5 h-5 shrink-0" />
-          <span>{t.endCall}</span>
+          <PhoneOff className="w-6 h-6 shrink-0" />
         </button>
       </div>
     </div>

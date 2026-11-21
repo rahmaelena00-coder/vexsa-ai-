@@ -241,48 +241,47 @@
   background-color: var(--w-text-muted);
 }
 
-/* Voice Orb (#niko-orb) */
-#niko-orb {
-  width: 150px;
-  height: 150px;
+/* Vexsa Voice Orb (#vexsa-orb) */
+#vexsa-orb {
+  width: 164px;
+  height: 164px;
   border-radius: 50%;
-  margin: 20px auto;
-  background: radial-gradient(circle, #ff5da2, #7a2bff);
-  box-shadow: 0 0 40px #ff5da2;
-  transition: all 0.3s ease;
+  margin: 16px auto;
+  background: radial-gradient(circle, #ffb6d9, #f472b6);
+  box-shadow: 0 0 42px rgba(244, 114, 182, 0.75);
+  transition: background 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
 }
 
-#niko-orb.idle {
-  background: radial-gradient(circle, #ff5da2, #7a2bff);
-  box-shadow: 0 0 40px #ff5da2;
+#vexsa-orb.idle {
+  background: radial-gradient(circle, #ffb6d9, #f472b6);
+  box-shadow: 0 0 42px rgba(244, 114, 182, 0.75);
 }
 
-#niko-orb.listening {
+#vexsa-orb.listening {
   background: radial-gradient(circle, #2eff9a, #00b35c);
-  box-shadow: 0 0 50px #2eff9a;
+  box-shadow: 0 0 55px #2eff9a;
 }
 
-#niko-orb.thinking {
+#vexsa-orb.thinking {
   background: radial-gradient(circle, #c084fc, #6d28d9);
-  box-shadow: 0 0 50px #a855f7;
-  animation: niko-orb-pulse 0.8s infinite;
+  box-shadow: 0 0 55px #a855f7;
+  animation: vexsa-orb-pulse 0.8s infinite;
 }
 
-#niko-orb.speaking {
+#vexsa-orb.speaking {
   background: radial-gradient(circle, #ff5da2, #ff1e7a);
-  box-shadow: 0 0 70px #ff5da2;
-  animation: niko-orb-pulse 0.4s infinite;
+  box-shadow: 0 0 75px #ff5da2;
+  animation: vexsa-orb-pulse 0.45s infinite;
 }
 
-@keyframes niko-orb-pulse {
+@keyframes vexsa-orb-pulse {
   0% {
     transform: scale(1);
   }
   50% {
-    transform: scale(1.15);
+    transform: scale(1.14);
   }
   100% {
     transform: scale(1);
   }
 }
-

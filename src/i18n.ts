@@ -132,6 +132,17 @@ export interface UiStrings {
   callMicDenied: string;
   talkBtnLabel: string;
   callIdle: string;
+  mute: string;
+  unmute: string;
+  callMuted: string;
+  startRecording: string;
+  stopRecording: string;
+  recordingLabel: string;
+  recordingsListTitle: string;
+  noRecordingsYet: string;
+  deleteRecording: string;
+  recordingUnsupported: string;
+  recordingMicDenied: string;
   modes: Record<ChatMode, ModeCopy>;
 }
 
@@ -261,8 +272,19 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     callThinking: "فيكسا بتفكر...",
     callUnsupported: "المكالمة الصوتية غير مدعومة في المتصفح ده، جرّب Chrome أو Edge",
     callMicDenied: "من فضلك اسمح بالوصول للميكروفون عشان تبدأ المكالمة",
-    talkBtnLabel: "🎤 اتكلمي معاه",
-    callIdle: "اضغطي على الزرار واتكلمي",
+    talkBtnLabel: "اضغط للتحدث",
+    callIdle: "جاهز للاستماع",
+    mute: "كتم الصوت",
+    unmute: "إلغاء الكتم",
+    callMuted: "الميكروفون مكتوم",
+    startRecording: "بدء التسجيل",
+    stopRecording: "إيقاف التسجيل",
+    recordingLabel: "جاري التسجيل",
+    recordingsListTitle: "التسجيلات المحفوظة",
+    noRecordingsYet: "لا توجد تسجيلات بعد. اضغط على الدائرة الحمراء للتسجيل.",
+    deleteRecording: "حذف التسجيل",
+    recordingUnsupported: "تسجيل الصوت غير مدعوم في هذا المتصفح",
+    recordingMicDenied: "من فضلك اسمح بالوصول للميكروفون للتسجيل",
     modes: {
       chat: {
         id: "chat",
@@ -407,15 +429,26 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     termsOfUse: "Terms of Use",
     contactUs: "Contact Us",
     termsAndConditions: "Terms & Conditions",
-    startCall: "Start voice call",
+    startCall: "Start AI Call",
     endCall: "End call",
-    callListening: "In call — speak now...",
+    callListening: "Listening...",
     callSpeaking: "Vexsa AI is speaking...",
-    callThinking: "Vexsa AI is thinking...",
+    callThinking: "Thinking...",
     callUnsupported: "Voice call is not supported in this browser. Try Chrome or Edge.",
     callMicDenied: "Please allow microphone access to start the voice call.",
-    talkBtnLabel: "🎤 Talk to Vexsa",
-    callIdle: "Tap the button to speak",
+    talkBtnLabel: "Tap to talk",
+    callIdle: "Ready",
+    mute: "Mute",
+    unmute: "Unmute",
+    callMuted: "Microphone muted",
+    startRecording: "Record conversation",
+    stopRecording: "Stop recording",
+    recordingLabel: "Recording",
+    recordingsListTitle: "Saved Recordings",
+    noRecordingsYet: "No recordings yet. Tap the red circle to record.",
+    deleteRecording: "Delete recording",
+    recordingUnsupported: "Audio recording is not supported in this browser.",
+    recordingMicDenied: "Please allow microphone access to record audio.",
     modes: {
       chat: {
         id: "chat",
@@ -560,15 +593,26 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     termsOfUse: "Conditions d'utilisation",
     contactUs: "Contact",
     termsAndConditions: "Conditions",
-    startCall: "Démarrer un appel vocal",
+    startCall: "Démarrer l'appel IA",
     endCall: "Terminer l'appel",
-    callListening: "En appel — parlez maintenant...",
+    callListening: "Écoute en cours...",
     callSpeaking: "Vexsa AI parle...",
-    callThinking: "Vexsa AI réfléchit...",
+    callThinking: "Réflexion...",
     callUnsupported: "L'appel vocal n'est pas pris en charge par ce navigateur. Essayez Chrome ou Edge.",
     callMicDenied: "Veuillez autoriser l'accès au microphone pour démarrer l'appel.",
-    talkBtnLabel: "🎤 Parler",
-    callIdle: "Appuyez sur le bouton pour parler",
+    talkBtnLabel: "Appuyer pour parler",
+    callIdle: "Prêt",
+    mute: "Muet",
+    unmute: "Réactiver",
+    callMuted: "Microphone coupé",
+    startRecording: "Enregistrer",
+    stopRecording: "Arrêter l'enregistrement",
+    recordingLabel: "Enregistrement",
+    recordingsListTitle: "Enregistrements sauvegardés",
+    noRecordingsYet: "Aucun enregistrement pour le moment.",
+    deleteRecording: "Supprimer",
+    recordingUnsupported: "L'enregistrement audio n'est pas pris en charge.",
+    recordingMicDenied: "Veuillez autoriser l'accès au microphone pour enregistrer.",
     modes: {
       chat: {
         id: "chat",
