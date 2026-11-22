@@ -17,6 +17,7 @@ import {
 import { Language, UserProfile } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
+import { AdsterraNativeBanner } from "./AdsterraNativeBanner";
 import { mapSupabaseUser, supabase } from "../lib/supabase";
 import {
   ALL_COUNTRIES,
@@ -789,6 +790,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </div>
         </div>
       </main>
+
+      <div className="relative z-10 w-full">
+        <AdsterraNativeBanner />
+      </div>
 
       {onOpenDisclaimer && (
         <footer

@@ -3256,7 +3256,9 @@ export function createApiApp(): express.Express {
             visitorId,
             name: userName,
             email: userEmail,
+            phone: userPhone,
             count: 1 + latestUserImages.length,
+            userBearer,
           });
           const baseReply =
             accumulatedReply.length === 0
@@ -3278,10 +3280,13 @@ export function createApiApp(): express.Express {
             reply: `${accumulatedReply} [Generated Image]`.trim().slice(0, 2500),
             mode,
             hasImage: true,
+            hasAudio: latestUserHasAudio,
             visitorId,
             userName,
             userEmail,
+            userPhone,
             incrementMessage: true,
+            userBearer,
           });
 
           res.write(
@@ -3323,7 +3328,9 @@ export function createApiApp(): express.Express {
             visitorId,
             name: userName,
             email: userEmail,
+            phone: userPhone,
             incrementImage: latestUserImages.length,
+            userBearer,
           });
         }
         createChatLogEntry({
@@ -3331,10 +3338,13 @@ export function createApiApp(): express.Express {
           reply: accumulatedReply.trim().slice(0, 2500),
           mode,
           hasImage: latestUserImages.length > 0,
+          hasAudio: latestUserHasAudio,
           visitorId,
           userName,
           userEmail,
+          userPhone,
           incrementMessage: true,
+          userBearer,
         });
       } else {
         res.write(

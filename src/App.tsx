@@ -42,6 +42,7 @@ import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
+import { AdsterraNativeBanner } from "./components/AdsterraNativeBanner";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
@@ -281,19 +282,28 @@ function loadUserProfile(): UserProfile | null {
     const raw = localStorage.getItem(USER_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UserProfile>;
+    const cleanEmail =
+      typeof parsed?.email === "string" ? parsed.email.trim().toLowerCase() : "";
+    const cleanPhone =
+      typeof parsed?.phone === "string" ? parsed.phone.trim() : "";
     if (
       typeof parsed?.id === "string" &&
       parsed.id.trim() &&
       typeof parsed?.name === "string" &&
       parsed.name.trim() &&
-      typeof parsed?.email === "string" &&
-      parsed.email.includes("@")
+      (cleanEmail.includes("@") || cleanPhone.startsWith("+"))
     ) {
       return {
         id: parsed.id.trim(),
         name: parsed.name.trim(),
-        email: parsed.email.trim().toLowerCase(),
-        provider: parsed.provider === "google" ? "google" : "email",
+        email: cleanEmail,
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        provider:
+          parsed.provider === "google"
+            ? "google"
+            : parsed.provider === "phone"
+              ? "phone"
+              : "email",
       };
     }
     return null;
@@ -902,9 +912,41 @@ export default function App() {
     setUser(null);
   }, []);
 
-  // Revalidate session with Supabase Auth (or fallback server session) on mount
+  // Revalidate session with Supabase Auth and/or backend session (/api/auth/me)
   useEffect(() => {
     let active = true;
+
+    const verifyBackendSession = () => {
+      void fetch("/api/auth/me", {
+        method: "GET",
+        headers: buildAuthHeaders(),
+        credentials: "include",
+      })
+        .then(async (res) => {
+          if (!active) return;
+          if (res.status === 401) {
+            clearAuthLocalState();
+            return;
+          }
+          if (!res.ok) return;
+          const data = (await res.json().catch(() => ({}))) as { user?: UserProfile };
+          if (!active) return;
+          if (data.user && (data.user.email || data.user.phone)) {
+            try {
+              localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+            } catch {
+              // Ignore storage errors
+            }
+            setUser(data.user);
+            setShowSplashCover(false);
+          } else {
+            clearAuthLocalState();
+          }
+        })
+        .catch(() => {
+          // Keep offline cached session only if token already present
+        });
+    };
 
     if (supabase) {
       void supabase.auth
@@ -912,7 +954,7 @@ export default function App() {
         .then(({ data, error }) => {
           if (!active) return;
           if (error) {
-            clearAuthLocalState();
+            verifyBackendSession();
             return;
           }
           const session = data.session;
@@ -927,14 +969,14 @@ export default function App() {
             setUser(profile);
             setShowSplashCover(false);
           } else {
-            clearAuthLocalState();
+            verifyBackendSession();
           }
         })
         .catch(() => {
-          if (active) clearAuthLocalState();
+          if (active) verifyBackendSession();
         });
 
-      const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
         if (!active) return;
         if (session?.user) {
           const profile = mapSupabaseUser(session.user);
@@ -946,8 +988,11 @@ export default function App() {
           }
           setUser(profile);
           setShowSplashCover(false);
-        } else {
-          clearAuthLocalState();
+        } else if (event === "SIGNED_OUT") {
+          const cached = loadUserProfile();
+          if (!cached || cached.provider !== "phone") {
+            clearAuthLocalState();
+          }
         }
       });
 
@@ -957,34 +1002,7 @@ export default function App() {
       };
     }
 
-    void fetch("/api/auth/me", {
-      method: "GET",
-      headers: buildAuthHeaders(),
-      credentials: "include",
-    })
-      .then(async (res) => {
-        if (!active) return;
-        if (res.status === 401) {
-          clearAuthLocalState();
-          return;
-        }
-        if (!res.ok) return;
-        const data = (await res.json().catch(() => ({}))) as { user?: UserProfile };
-        if (!active) return;
-        if (data.user && data.user.email) {
-          try {
-            localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
-          } catch {
-            // Ignore storage errors
-          }
-          setUser(data.user);
-        } else {
-          clearAuthLocalState();
-        }
-      })
-      .catch(() => {
-        // Keep offline cached session only if token already present
-      });
+    verifyBackendSession();
     return () => {
       active = false;
     };
@@ -1004,6 +1022,7 @@ export default function App() {
           visitorId,
           name: user.name,
           email: user.email,
+          phone: user.phone,
         }),
       }).catch(() => {});
     }
@@ -1016,6 +1035,7 @@ export default function App() {
         visitorId,
         name: user.name,
         email: user.email,
+        phone: user.phone,
       }),
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -1498,6 +1518,7 @@ export default function App() {
           visitorId,
           name: profile.name,
           email: profile.email,
+          phone: profile.phone,
         }),
       }).catch(() => {});
     },
@@ -2845,9 +2866,24 @@ export default function App() {
   const routeFallback = <div className="w-surface min-h-[100dvh] w-full" />;
 
   if (activePage === "admin") {
+    if (!user) {
+      return (
+        <LoginView
+          language={language}
+          onChangeLanguage={handleManualLanguageChange}
+          onOpenDisclaimer={openDisclaimerPage}
+          onAuthSuccess={(profile, token) => {
+            setShowSplashCover(false);
+            handleAuthSuccess(profile, token);
+          }}
+        />
+      );
+    }
     return (
       <Suspense fallback={routeFallback}>
         <AdminView
+          currentUser={user}
+          getAuthHeaders={getFreshAuthHeaders}
           theme={theme}
           onToggleTheme={toggleTheme}
           onBackHome={goHomePage}
@@ -3192,6 +3228,8 @@ export default function App() {
                   />
                 </div>
               </div>
+
+              <AdsterraNativeBanner />
 
               <footer className="mt-8 w-full max-w-2xl mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs w-muted">
                 <button
