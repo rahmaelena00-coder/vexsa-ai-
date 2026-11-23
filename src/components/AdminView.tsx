@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
+import { ArrowRight, Loader2, MessageSquare, RefreshCw, ShieldAlert, User as UserIcon, X } from "lucide-react";
 import { Theme } from "../hooks/useTheme";
 import { UserProfile } from "../types";
-import { isAdminUser } from "../lib/adminConfig";
 
 const ADMIN_TOKEN_SESSION_KEY = "vexsa_admin_token_v2";
+const ALLOWED_ADMIN_EMAIL = "rahmaelena00@gmail.com";
 
 export interface AdminUserRecord {
   id: string;
@@ -12,7 +12,6 @@ export interface AdminUserRecord {
   name: string;
   email: string;
   phone?: string;
-  role?: "admin" | "user";
   enteredAt: number;
   lastSeenAt: number;
   messageCount: number;
@@ -108,15 +107,29 @@ function formatDateTime(ts: number): string {
   }
 }
 
+function doesConversationBelongToUser(
+  conv: AdminConversationRecord,
+  user: AdminUserRecord
+): boolean {
+  if (conv.userId && user.id && conv.userId === user.id) return true;
+  const uEmail = (user.email || "").trim().toLowerCase();
+  const cEmail = (conv.userEmail || "").trim().toLowerCase();
+  if (uEmail && uEmail.includes("@") && cEmail === uEmail) return true;
+  if (user.phone && conv.userPhone && user.phone === conv.userPhone) return true;
+  return false;
+}
+
 function doesMessageBelongToUser(
   msg: AdminChatRecord,
-  user: AdminUserRecord
+  user: AdminUserRecord,
+  userConversationIds: Set<string>
 ): boolean {
   if (msg.userId && user.id && msg.userId === user.id) return true;
   const uEmail = (user.email || "").trim().toLowerCase();
   const mEmail = (msg.userEmail || "").trim().toLowerCase();
   if (uEmail && uEmail.includes("@") && mEmail === uEmail) return true;
   if (user.phone && msg.userPhone && user.phone === msg.userPhone) return true;
+  if (msg.conversationId && userConversationIds.has(msg.conversationId)) return true;
   return false;
 }
 
@@ -125,7 +138,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
   getAuthHeaders,
   onBackHome,
 }) => {
-  const isAuthorizedAdmin = isAdminUser(currentUser);
+  const email = (currentUser?.email ?? "").trim().toLowerCase();
+  const hasAdminAccess = email === ALLOWED_ADMIN_EMAIL;
 
   const [adminToken, setAdminToken] = useState<string>(() => readStoredAdminToken());
   const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
@@ -143,7 +157,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const fetchStatsFromServer = useCallback(
     async (opts: { password?: string; token?: string; silent?: boolean }) => {
-      if (!isAuthorizedAdmin) return false;
+      if (!hasAdminAccess) return false;
       if (opts.silent) {
         setRefreshing(true);
       } else {
@@ -181,7 +195,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           saveStoredAdminToken("");
           setAdminToken("");
           setIsUnlocked(false);
-          setErrorMsg("غير مصرح بالوصول — هذه الصفحة للمشرف فقط");
+          setErrorMsg("غير مصرح بالوصول");
           return false;
         }
 
@@ -216,12 +230,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
         setRefreshing(false);
       }
     },
-    [getAuthHeaders, isAuthorizedAdmin]
+    [getAuthHeaders, hasAdminAccess]
   );
 
   // If tab already holds a valid admin token, auto-load stats on mount
   useEffect(() => {
-    if (!isAuthorizedAdmin) {
+    if (!hasAdminAccess) {
       saveStoredAdminToken("");
       setAdminToken("");
       setIsUnlocked(false);
@@ -230,7 +244,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (adminToken && !isUnlocked) {
       void fetchStatsFromServer({ token: adminToken, silent: true });
     }
-  }, [adminToken, fetchStatsFromServer, isAuthorizedAdmin, isUnlocked]);
+  }, [adminToken, fetchStatsFromServer, hasAdminAccess, isUnlocked]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -241,7 +255,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   };
 
   const handleRefresh = () => {
-    if (!isAuthorizedAdmin || !adminToken) return;
+    if (!hasAdminAccess || !adminToken) return;
     void fetchStatsFromServer({ token: adminToken, silent: true });
   };
 
@@ -262,12 +276,35 @@ export const AdminView: React.FC<AdminViewProps> = ({
     [users, selectedUserId]
   );
 
+  const selectedUserConversationIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!selectedUser) return ids;
+    for (const c of conversations) {
+      if (doesConversationBelongToUser(c, selectedUser)) {
+        ids.add(c.id);
+      }
+    }
+    return ids;
+  }, [conversations, selectedUser]);
+
+  const conversationTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of conversations) {
+      if (c.id && c.title) {
+        map.set(c.id, c.title);
+      }
+    }
+    return map;
+  }, [conversations]);
+
   const visibleMessages = useMemo(() => {
     if (!selectedUser) return messages;
-    return messages.filter((m) => doesMessageBelongToUser(m, selectedUser));
-  }, [messages, selectedUser]);
+    return messages.filter((m) =>
+      doesMessageBelongToUser(m, selectedUser, selectedUserConversationIds)
+    );
+  }, [messages, selectedUser, selectedUserConversationIds]);
 
-  if (!isAuthorizedAdmin) {
+  if (email !== ALLOWED_ADMIN_EMAIL) {
     return (
       <div
         dir="rtl"
@@ -348,7 +385,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       dir="rtl"
       className="w-surface min-h-[100dvh] w-full px-4 sm:px-8 py-6 sm:py-10 pt-safe pb-safe"
     >
-      <div className="mx-auto max-w-6xl space-y-6">
+      <div className="mx-auto max-w-7xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
@@ -391,190 +428,181 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </div>
         </div>
 
-        {/* All Users List */}
-        <section className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-[#000000] dark:text-[#FFFFFF]">
-              المستخدمون ({users.length})
-            </h2>
-            <p className="w-muted text-xs font-semibold">
-              اضغط على أي مستخدم لعرض كل محادثاته مع فيكسا
-            </p>
-          </div>
+        {/* Side-by-side Split Layout: Users List (Right) + User Chat History (Left) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Users List Panel */}
+          <section className="lg:col-span-5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-[#000000] dark:text-[#FFFFFF] inline-flex items-center gap-2">
+                <UserIcon className="w-4 h-4 shrink-0" />
+                <span>المستخدمون ({users.length})</span>
+              </h2>
+              <p className="w-muted text-xs font-semibold">
+                اضغط على أي مستخدم لعرض محادثاته
+              </p>
+            </div>
 
-          <div className="w-card rounded-2xl border overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right border-collapse">
-                <thead>
-                  <tr className="w-card-alt w-divider border-b text-xs sm:text-sm font-bold text-[#000000] dark:text-[#FFFFFF]">
-                    <th className="px-4 py-3.5 whitespace-nowrap">الاسم</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">البريد / الهاتف</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">الدور</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">تاريخ الانضمام</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">آخر نشاط</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">الرسائل</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">الصور</th>
-                  </tr>
-                </thead>
-                <tbody className="w-divider divide-y text-sm">
-                  {users.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={7}
-                        className="w-muted px-4 py-8 text-center text-sm"
+            <div className="w-card rounded-2xl border overflow-hidden">
+              <div className="max-h-[72vh] overflow-y-auto w-divider divide-y">
+                {users.length === 0 ? (
+                  <div className="w-muted px-4 py-10 text-center text-sm">
+                    لا يوجد مستخدمون مسجلون بعد
+                  </div>
+                ) : (
+                  users.map((u) => {
+                    const isSelected = u.id === selectedUserId;
+                    const contactLabel = u.email || u.phone || u.visitorId || "-";
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedUserId((prev) => (prev === u.id ? null : u.id));
+                          window.setTimeout(() => {
+                            historySectionRef.current?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "nearest",
+                            });
+                          }, 50);
+                        }}
+                        className={`w-full text-right px-4 py-3.5 transition-colors cursor-pointer block ${
+                          isSelected
+                            ? "bg-[#000000] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:text-[#000000]"
+                            : "hover:bg-black/5 dark:hover:bg-white/5 text-[#000000] dark:text-[#FFFFFF]"
+                        }`}
                       >
-                        لا يوجد مستخدمون مسجلون بعد
-                      </td>
-                    </tr>
-                  ) : (
-                    users.map((u) => {
-                      const isSelected = u.id === selectedUserId;
-                      const contactLabel = u.email || u.phone || u.visitorId || "-";
-                      const isRowAdmin = u.role === "admin";
-                      return (
-                        <tr
-                          key={u.id}
-                          onClick={() => {
-                            setSelectedUserId((prev) => (prev === u.id ? null : u.id));
-                            window.setTimeout(() => {
-                              historySectionRef.current?.scrollIntoView({
-                                behavior: "smooth",
-                                block: "nearest",
-                              });
-                            }, 50);
-                          }}
-                          className={`cursor-pointer transition-colors ${
-                            isSelected
-                              ? "bg-[#000000] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:text-[#000000]"
-                              : "hover:bg-black/5 dark:hover:bg-white/5 text-[#000000] dark:text-[#FFFFFF]"
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="font-bold text-sm truncate">
+                              {u.name || "User"}
+                            </div>
+                            <div
+                              dir="ltr"
+                              className={`font-mono text-xs truncate text-right ${
+                                isSelected ? "opacity-85" : "w-muted"
+                              }`}
+                            >
+                              {contactLabel}
+                            </div>
+                          </div>
+                          <div className="shrink-0 text-left space-y-0.5 tabular-nums text-xs font-bold">
+                            <div>الرسائل: {u.messageCount}</div>
+                            <div className={isSelected ? "opacity-85" : "w-muted"}>
+                              الصور: {u.imageCount}
+                            </div>
+                          </div>
+                        </div>
+                        <div
+                          className={`mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums ${
+                            isSelected ? "opacity-80" : "w-muted"
                           }`}
                         >
-                          <td className="px-4 py-3.5 whitespace-nowrap font-bold">
-                            {u.name || "User"}
-                          </td>
-                          <td
-                            dir="ltr"
-                            className="px-4 py-3.5 whitespace-nowrap font-mono text-xs sm:text-sm"
-                          >
-                            {contactLabel}
-                          </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap text-xs font-bold">
-                            {isRowAdmin ? "أدمن (admin)" : "مستخدم"}
-                          </td>
-                          <td
-                            dir="ltr"
-                            className="px-4 py-3.5 whitespace-nowrap tabular-nums text-xs sm:text-sm"
-                          >
-                            {formatDateTime(u.enteredAt)}
-                          </td>
-                          <td
-                            dir="ltr"
-                            className="px-4 py-3.5 whitespace-nowrap tabular-nums text-xs sm:text-sm"
-                          >
-                            {formatDateTime(u.lastSeenAt)}
-                          </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap tabular-nums font-bold">
-                            {u.messageCount}
-                          </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap tabular-nums font-bold">
-                            {u.imageCount}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                          <span>انضم: <span dir="ltr">{formatDateTime(u.enteredAt)}</span></span>
+                          <span>آخر نشاط: <span dir="ltr">{formatDateTime(u.lastSeenAt)}</span></span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        {/* User Chat History (or All Messages) */}
-        <section ref={historySectionRef} className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-[#000000] dark:text-[#FFFFFF]">
-              {selectedUser
-                ? `سجل محادثات: ${selectedUser.name} (${selectedUser.email || selectedUser.phone || selectedUser.visitorId}) — ${visibleMessages.length} رسالة`
-                : `كل المحادثات (${visibleMessages.length})`}
-            </h2>
+          {/* Chat History Panel */}
+          <section ref={historySectionRef} className="lg:col-span-7 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-[#000000] dark:text-[#FFFFFF] inline-flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 shrink-0" />
+                <span>
+                  {selectedUser
+                    ? `محادثات: ${selectedUser.name} (${selectedUser.email || selectedUser.phone || selectedUser.visitorId}) — ${visibleMessages.length} رسالة`
+                    : `كل المحادثات (${visibleMessages.length})`}
+                </span>
+              </h2>
 
-            {selectedUser && (
-              <button
-                type="button"
-                onClick={() => setSelectedUserId(null)}
-                className="w-btn-secondary inline-flex items-center gap-1.5 rounded-2xl font-bold text-xs px-3.5 py-2 min-h-[38px] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5 shrink-0" />
-                <span>عرض كل الرسائل</span>
-              </button>
-            )}
-          </div>
+              {selectedUser && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedUserId(null)}
+                  className="w-btn-secondary inline-flex items-center gap-1.5 rounded-2xl font-bold text-xs px-3.5 py-2 min-h-[38px] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>عرض كل الرسائل</span>
+                </button>
+              )}
+            </div>
 
-          <div className="w-card rounded-2xl border overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-right border-collapse">
-                <thead>
-                  <tr className="w-card-alt w-divider border-b text-xs sm:text-sm font-bold text-[#000000] dark:text-[#FFFFFF]">
-                    <th className="px-4 py-3.5 whitespace-nowrap">التاريخ</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">المستخدم</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">الوضع</th>
-                    <th className="px-4 py-3.5">الرسالة</th>
-                    <th className="px-4 py-3.5">رد فيكسا</th>
-                  </tr>
-                </thead>
-                <tbody className="w-divider divide-y text-sm">
-                  {visibleMessages.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={5}
-                        className="w-muted px-4 py-8 text-center text-sm"
-                      >
-                        لا توجد رسائل بعد
-                      </td>
-                    </tr>
-                  ) : (
-                    visibleMessages.map((entry) => {
-                      const senderContact =
-                        entry.userEmail || entry.userPhone || entry.visitorTag || "-";
-                      return (
-                        <tr key={entry.id} className="align-top">
-                          <td
-                            dir="ltr"
-                            className="px-4 py-3.5 whitespace-nowrap tabular-nums text-xs sm:text-sm text-[#000000] dark:text-[#FFFFFF]"
-                          >
-                            {formatDateTime(entry.createdAt)}
-                          </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap text-xs sm:text-sm text-[#000000] dark:text-[#FFFFFF]">
-                            <div className="font-bold">{entry.userName || "User"}</div>
-                            <div dir="ltr" className="w-muted font-mono text-[11px]">
+            <div className="w-card rounded-2xl border overflow-hidden">
+              <div className="max-h-[72vh] overflow-y-auto w-divider divide-y">
+                {visibleMessages.length === 0 ? (
+                  <div className="w-muted px-4 py-10 text-center text-sm">
+                    {selectedUser
+                      ? "لا توجد رسائل مسجلة لهذا المستخدم بعد"
+                      : "لا توجد رسائل بعد"}
+                  </div>
+                ) : (
+                  visibleMessages.map((entry) => {
+                    const senderContact =
+                      entry.userEmail || entry.userPhone || entry.visitorTag || "-";
+                    const convTitle =
+                      entry.conversationTitle ||
+                      (entry.conversationId
+                        ? conversationTitleMap.get(entry.conversationId)
+                        : "") ||
+                      "";
+                    return (
+                      <article key={entry.id} className="p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="font-bold text-[#000000] dark:text-[#FFFFFF]">
+                              {entry.userName || "User"}
+                            </span>
+                            <span dir="ltr" className="w-muted font-mono text-[11px] truncate">
                               {senderContact}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap text-xs font-bold text-[#000000] dark:text-[#FFFFFF]">
-                            {entry.mode}
-                          </td>
-                          <td
+                            </span>
+                            {convTitle && (
+                              <span className="w-muted text-[11px] font-semibold truncate max-w-[180px]">
+                                • {convTitle}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="w-muted font-bold">{entry.mode}</span>
+                            <span dir="ltr" className="w-muted tabular-nums text-[11px]">
+                              {formatDateTime(entry.createdAt)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="w-card-alt rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-3 space-y-1">
+                          <div className="w-muted text-[11px] font-bold">المستخدم</div>
+                          <div
                             dir="auto"
-                            className="px-4 py-3.5 min-w-[200px] max-w-sm whitespace-pre-wrap break-words leading-relaxed text-[#000000] dark:text-[#FFFFFF]"
+                            className="text-sm whitespace-pre-wrap break-words leading-relaxed text-[#000000] dark:text-[#FFFFFF]"
                           >
                             {entry.text}
-                          </td>
-                          <td
+                          </div>
+                        </div>
+
+                        <div className="w-surface rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-3 space-y-1">
+                          <div className="w-muted text-[11px] font-bold">Vexsa AI</div>
+                          <div
                             dir="auto"
-                            className="px-4 py-3.5 min-w-[240px] max-w-md whitespace-pre-wrap break-words leading-relaxed text-[#000000] dark:text-[#FFFFFF]"
+                            className="text-sm whitespace-pre-wrap break-words leading-relaxed text-[#000000] dark:text-[#FFFFFF]"
                           >
                             {entry.reply}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })
+                )}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        </div>
       </div>
     </div>
   );
 };
+

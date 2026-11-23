@@ -46,7 +46,7 @@ import { PWAInstallButton } from "./components/PWAInstallButton";
 import { AdsterraNativeBanner } from "./components/AdsterraNativeBanner";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
-import { isAdminUser, resolveUserRole } from "./lib/adminConfig";
+import { resolveUserRole } from "./lib/adminConfig";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
@@ -3032,7 +3032,7 @@ export default function App() {
     );
   }
 
-  const isAdmin = isAdminUser(user);
+  const isAdmin = (user?.email ?? "").trim().toLowerCase() === "rahmaelena00@gmail.com";
 
   return (
     <div className="w-surface h-[100dvh] w-full flex overflow-hidden">

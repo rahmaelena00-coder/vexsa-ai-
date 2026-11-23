@@ -22,42 +22,23 @@ const MAX_MONTHLY_IMAGES = 50;
 
 const DEFAULT_ADMIN_EMAIL = "rahmaelena00@gmail.com";
 
-function getAllowedAdminEmails(): Set<string> {
-  const allowed = new Set<string>([DEFAULT_ADMIN_EMAIL]);
-  const raw =
-    process.env.ADMIN_EMAIL ||
-    process.env.VITE_ADMIN_EMAIL ||
-    "";
-  for (const part of raw.split(",")) {
-    const clean = part.trim().toLowerCase();
-    if (clean && clean.includes("@")) {
-      allowed.add(clean);
-    }
-  }
-  return allowed;
-}
-
 type UserRole = "admin" | "user";
 
 function isAdminEmail(email?: string | null): boolean {
   if (typeof email !== "string") return false;
-  const clean = email.trim().toLowerCase();
-  if (!clean || !clean.includes("@")) return false;
-  return getAllowedAdminEmails().has(clean);
+  return email.trim().toLowerCase() === DEFAULT_ADMIN_EMAIL;
 }
 
 function resolveUserRole(email?: string | null, explicitRole?: unknown): UserRole {
+  if (isAdminEmail(email)) return "admin";
   if (typeof explicitRole === "string" && explicitRole.trim().toLowerCase() === "admin") {
     return "admin";
   }
-  return isAdminEmail(email) ? "admin" : "user";
+  return "user";
 }
 
 function isAdminUser(user?: { email?: string | null; role?: unknown } | null): boolean {
   if (!user) return false;
-  if (typeof user.role === "string" && user.role.trim().toLowerCase() === "admin") {
-    return true;
-  }
   return isAdminEmail(user.email);
 }
 
@@ -2608,29 +2589,25 @@ export function createApiApp(): express.Express {
       res.status(401).json({ error: "Please login with your admin account.", requiresAuth: true });
       return null;
     }
-    const bearer = getRequestBearerToken(req);
-    const effectiveRole = await fetchUserRoleFromSupabase(authUser, bearer);
-    const userWithRole: PublicAuthUser = {
-      ...authUser,
-      role: effectiveRole,
-    };
-    if (!isAdminUser(userWithRole)) {
+    const currentEmail = (authUser.email ?? "").trim().toLowerCase();
+    if (currentEmail !== "rahmaelena00@gmail.com") {
       res.status(403).json({ error: "Access denied. Admin only." });
       return null;
     }
+    const bearer = getRequestBearerToken(req);
     const { password, adminToken } = (req.body ?? {}) as {
       password?: string;
       adminToken?: string;
     };
-    const tokenOk = verifyAdminAccessToken(adminToken, userWithRole.email);
+    const tokenOk = verifyAdminAccessToken(adminToken, currentEmail);
     const passwordOk = typeof password === "string" && password.trim() === MANAGER_PASSWORD;
     if (!tokenOk && !passwordOk) {
       res.status(401).json({ error: "Incorrect password." });
       return null;
     }
     return {
-      authUser: userWithRole,
-      adminToken: createAdminAccessToken(userWithRole.email),
+      authUser,
+      adminToken: createAdminAccessToken(currentEmail),
       bearer,
     };
   }
