@@ -152,6 +152,7 @@ export interface UiStrings {
   settingsHeading: string;
   voiceLanguageLabel: string;
   autoDetectLangLabel: string;
+  adminDashboard: string;
   modes: Record<ChatMode, ModeCopy>;
 }
 
@@ -303,6 +304,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     settingsHeading: "الإعدادات",
     voiceLanguageLabel: "اللغة",
     autoDetectLangLabel: "تلقائي (كشف اللغة)",
+    adminDashboard: "لوحة الادمن",
     modes: {
       chat: {
         id: "chat",
@@ -476,6 +478,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     settingsHeading: "Settings",
     voiceLanguageLabel: "Language",
     autoDetectLangLabel: "Auto (Detect Language)",
+    adminDashboard: "Admin Dashboard",
     modes: {
       chat: {
         id: "chat",
@@ -649,6 +652,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     settingsHeading: "Paramètres",
     voiceLanguageLabel: "Langue",
     autoDetectLangLabel: "Auto (Détection automatique)",
+    adminDashboard: "Tableau de bord Admin",
     modes: {
       chat: {
         id: "chat",

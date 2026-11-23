@@ -37,11 +37,35 @@ function getAllowedAdminEmails(): Set<string> {
   return allowed;
 }
 
+type UserRole = "admin" | "user";
+
 function isAdminEmail(email?: string | null): boolean {
   if (typeof email !== "string") return false;
   const clean = email.trim().toLowerCase();
   if (!clean || !clean.includes("@")) return false;
   return getAllowedAdminEmails().has(clean);
+}
+
+function resolveUserRole(email?: string | null, explicitRole?: unknown): UserRole {
+  if (typeof explicitRole === "string" && explicitRole.trim().toLowerCase() === "admin") {
+    return "admin";
+  }
+  return isAdminEmail(email) ? "admin" : "user";
+}
+
+function isAdminUser(user?: { email?: string | null; role?: unknown } | null): boolean {
+  if (!user) return false;
+  if (typeof user.role === "string" && user.role.trim().toLowerCase() === "admin") {
+    return true;
+  }
+  return isAdminEmail(user.email);
+}
+
+function isUuid(val?: string | null): boolean {
+  return (
+    typeof val === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim())
+  );
 }
 
 function normalizeInternationalPhone(raw?: string): string {
@@ -58,6 +82,7 @@ interface AuthAccount {
   email: string;
   phone?: string;
   countryIso?: string;
+  role?: UserRole;
   provider: "email" | "phone" | "google";
   passwordHash?: string;
   createdAt: number;
@@ -73,6 +98,7 @@ interface PublicAuthUser {
   name: string;
   email: string;
   phone?: string;
+  role: UserRole;
   provider: "email" | "phone" | "google";
 }
 
@@ -86,7 +112,12 @@ function loadAuthStore(): PersistedAuthStore {
           typeof parsed.secret === "string" && parsed.secret.length >= 32
             ? parsed.secret
             : crypto.randomBytes(32).toString("hex"),
-        accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
+        accounts: Array.isArray(parsed.accounts)
+          ? parsed.accounts.map((acc) => ({
+              ...acc,
+              role: resolveUserRole(acc.email, acc.role),
+            }))
+          : [],
       };
     }
   } catch {
@@ -140,6 +171,7 @@ function createSessionToken(user: PublicAuthUser): string {
       name: user.name,
       email: user.email,
       ...(user.phone ? { phone: user.phone } : {}),
+      role: resolveUserRole(user.email, user.role),
       provider: user.provider,
       iat: Date.now(),
     })
@@ -184,6 +216,7 @@ function verifySessionToken(token?: string): PublicAuthUser | null {
         name: parsed.name,
         email: cleanEmail,
         ...(cleanPhone ? { phone: cleanPhone } : {}),
+        role: resolveUserRole(cleanEmail, parsed.role),
         provider:
           parsed.provider === "google"
             ? "google"
@@ -299,7 +332,8 @@ async function verifySupabaseBearerToken(token: string): Promise<PublicAuthUser 
     const data = (await res.json()) as {
       id?: string;
       email?: string;
-      user_metadata?: { full_name?: string; name?: string };
+      app_metadata?: { role?: string };
+      user_metadata?: { full_name?: string; name?: string; role?: string };
     };
     if (!data?.id || !data?.email) return null;
     const cleanEmail = data.email.trim().toLowerCase();
@@ -309,10 +343,12 @@ async function verifySupabaseBearerToken(token: string): Promise<PublicAuthUser 
         : typeof data.user_metadata?.name === "string"
           ? data.user_metadata.name.trim()
           : "";
+    const explicitRole = data.app_metadata?.role ?? data.user_metadata?.role;
     const resolved: PublicAuthUser = {
       id: data.id,
       name: metaName || cleanEmail.split("@")[0] || "User",
       email: cleanEmail,
+      role: resolveUserRole(cleanEmail, explicitRole),
       provider: "email",
     };
     supabaseUserCache.set(cacheKey, { user: resolved, expiresAt: Date.now() + 300_000 });
@@ -320,6 +356,38 @@ async function verifySupabaseBearerToken(token: string): Promise<PublicAuthUser 
   } catch {
     return null;
   }
+}
+
+async function fetchUserRoleFromSupabase(
+  user: PublicAuthUser,
+  bearer?: string
+): Promise<UserRole> {
+  if (isAdminUser(user)) return "admin";
+  const cfg = getSupabaseDbConfig(bearer);
+  if (!cfg) return resolveUserRole(user.email, user.role);
+  try {
+    const cleanEmail = user.email.trim().toLowerCase();
+    const filter = isUuid(user.id)
+      ? `or=(auth_uid.eq.${encodeURIComponent(user.id)},email.ilike.${encodeURIComponent(cleanEmail)})`
+      : `email=ilike.${encodeURIComponent(cleanEmail)}`;
+    const res = await fetch(`${cfg.url}/rest/v1/users?select=role&${filter}&limit=1`, {
+      method: "GET",
+      headers: {
+        apikey: cfg.apikey,
+        Authorization: `Bearer ${cfg.authBearer}`,
+      },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (res.ok) {
+      const rows = (await res.json()) as Array<{ role?: string }>;
+      if (Array.isArray(rows) && rows[0]?.role) {
+        return resolveUserRole(cleanEmail, rows[0].role);
+      }
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+  return resolveUserRole(user.email, user.role);
 }
 
 async function resolveAuthenticatedUser(req: express.Request): Promise<PublicAuthUser | null> {
@@ -357,16 +425,19 @@ function toPublicAuthUser(account: AuthAccount): PublicAuthUser {
     name: account.name,
     email: account.email,
     ...(account.phone ? { phone: account.phone } : {}),
+    role: resolveUserRole(account.email, account.role),
     provider: account.provider,
   };
 }
 
 interface AdminUserEntry {
   id: string;
+  authUid?: string;
   visitorId: string;
   name: string;
   email: string;
   phone?: string;
+  role: UserRole;
   enteredAt: number;
   lastSeenAt: number;
   messageCount: number;
@@ -377,9 +448,24 @@ interface AdminUserEntry {
   activatedCode?: string;
 }
 
-interface AdminChatEntry {
+interface AdminConversationEntry {
   id: string;
   userId: string;
+  authUid?: string;
+  userEmail: string;
+  userPhone?: string;
+  title: string;
+  mode: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+interface AdminChatEntry {
+  id: string;
+  conversationId?: string;
+  conversationTitle?: string;
+  userId: string;
+  authUid?: string;
   userName: string;
   userEmail: string;
   userPhone?: string;
@@ -408,6 +494,7 @@ interface PersistedStats {
   imagesByDate: Record<string, number>;
   totalImagesCreated: number;
   users: AdminUserEntry[];
+  conversations: AdminConversationEntry[];
   messages: AdminChatEntry[];
   activationCodes: ActivationCodeEntry[];
 }
@@ -447,6 +534,7 @@ function loadPersistedStats(): PersistedStats {
     imagesByDate: {},
     totalImagesCreated: 0,
     users: [],
+    conversations: [],
     messages: [],
     activationCodes: [],
   };
@@ -460,10 +548,17 @@ function loadPersistedStats(): PersistedStats {
       imagesByDate: parsed.imagesByDate && typeof parsed.imagesByDate === "object" ? parsed.imagesByDate : {},
       totalImagesCreated: typeof parsed.totalImagesCreated === "number" ? parsed.totalImagesCreated : 0,
       users: Array.isArray(parsed.users)
-        ? parsed.users.slice(0, 5000).map((u) => ({
-            ...u,
-            email: u.email || "",
-          }))
+        ? parsed.users.slice(0, 5000).map((u) => {
+            const cleanEmail = (u.email || "").trim().toLowerCase();
+            return {
+              ...u,
+              email: cleanEmail,
+              role: resolveUserRole(cleanEmail, u.role),
+            };
+          })
+        : [],
+      conversations: Array.isArray(parsed.conversations)
+        ? parsed.conversations.slice(0, 5000)
         : [],
       messages: Array.isArray(parsed.messages)
         ? parsed.messages.slice(0, 5000).map((m) => ({
@@ -566,16 +661,51 @@ async function syncUserToSupabase(user: AdminUserEntry, userBearer?: string): Pr
       },
       body: JSON.stringify({
         id: user.id,
+        ...(isUuid(user.authUid) ? { auth_uid: user.authUid } : {}),
         visitor_id: user.visitorId,
         name: user.name,
         email: user.email,
         phone: user.phone ?? "",
+        role: resolveUserRole(user.email, user.role),
         entered_at: user.enteredAt,
         last_seen_at: user.lastSeenAt,
         message_count: user.messageCount,
         image_count: user.imageCount,
         monthly_image_count: user.monthlyImageCount ?? 0,
         image_month_key: user.imageMonthKey ?? "",
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch {
+    // Non-fatal mirror failure
+  }
+}
+
+async function syncConversationToSupabase(
+  conv: AdminConversationEntry,
+  userBearer?: string
+): Promise<void> {
+  const cfg = getSupabaseDbConfig(userBearer);
+  if (!cfg) return;
+  try {
+    await fetch(`${cfg.url}/rest/v1/conversations?on_conflict=id`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: cfg.apikey,
+        Authorization: `Bearer ${cfg.authBearer}`,
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        id: conv.id,
+        user_id: conv.userId,
+        ...(isUuid(conv.authUid) ? { auth_uid: conv.authUid } : {}),
+        user_email: conv.userEmail,
+        user_phone: conv.userPhone ?? "",
+        title: conv.title,
+        mode: conv.mode,
+        created_at: conv.createdAt,
+        updated_at: conv.updatedAt,
       }),
       signal: AbortSignal.timeout(4000),
     });
@@ -598,7 +728,9 @@ async function syncMessageToSupabase(entry: AdminChatEntry, userBearer?: string)
       },
       body: JSON.stringify({
         id: entry.id,
+        conversation_id: entry.conversationId ?? "",
         user_id: entry.userId,
+        ...(isUuid(entry.authUid) ? { auth_uid: entry.authUid } : {}),
         user_name: entry.userName,
         user_email: entry.userEmail,
         user_phone: entry.userPhone ?? "",
@@ -619,10 +751,12 @@ async function syncMessageToSupabase(entry: AdminChatEntry, userBearer?: string)
 
 interface SupabaseUserRow {
   id?: string;
+  auth_uid?: string;
   visitor_id?: string;
   name?: string;
   email?: string;
   phone?: string;
+  role?: string;
   entered_at?: number | string;
   last_seen_at?: number | string;
   message_count?: number;
@@ -631,9 +765,23 @@ interface SupabaseUserRow {
   image_month_key?: string;
 }
 
-interface SupabaseMessageRow {
+interface SupabaseConversationRow {
   id?: string;
   user_id?: string;
+  auth_uid?: string;
+  user_email?: string;
+  user_phone?: string;
+  title?: string;
+  mode?: string;
+  created_at?: number | string;
+  updated_at?: number | string;
+}
+
+interface SupabaseMessageRow {
+  id?: string;
+  conversation_id?: string;
+  user_id?: string;
+  auth_uid?: string;
   user_name?: string;
   user_email?: string;
   user_phone?: string;
@@ -659,13 +807,14 @@ function parseTimestampMs(val: number | string | undefined, fallback: number): n
 
 async function fetchAllFromSupabase(adminBearer?: string): Promise<{
   users: AdminUserEntry[];
+  conversations: AdminConversationEntry[];
   messages: AdminChatEntry[];
 } | null> {
   const cfg = getSupabaseDbConfig(adminBearer);
   if (!cfg) return null;
 
   try {
-    const [usersRes, msgsRes] = await Promise.all([
+    const [usersRes, convsRes, msgsRes] = await Promise.all([
       fetch(`${cfg.url}/rest/v1/users?select=*&order=last_seen_at.desc&limit=5000`, {
         method: "GET",
         headers: {
@@ -674,6 +823,14 @@ async function fetchAllFromSupabase(adminBearer?: string): Promise<{
         },
         signal: AbortSignal.timeout(5000),
       }),
+      fetch(`${cfg.url}/rest/v1/conversations?select=*&order=updated_at.desc&limit=5000`, {
+        method: "GET",
+        headers: {
+          apikey: cfg.apikey,
+          Authorization: `Bearer ${cfg.authBearer}`,
+        },
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null),
       fetch(`${cfg.url}/rest/v1/messages?select=*&order=created_at.desc&limit=5000`, {
         method: "GET",
         headers: {
@@ -685,6 +842,7 @@ async function fetchAllFromSupabase(adminBearer?: string): Promise<{
     ]);
 
     const users: AdminUserEntry[] = [];
+    const conversations: AdminConversationEntry[] = [];
     const messages: AdminChatEntry[] = [];
 
     if (usersRes.ok) {
@@ -693,12 +851,15 @@ async function fetchAllFromSupabase(adminBearer?: string): Promise<{
         for (const r of rows) {
           if (!r?.id) continue;
           const now = Date.now();
+          const cleanEmail = (r.email || "").trim().toLowerCase();
           users.push({
             id: r.id,
+            ...(isUuid(r.auth_uid) ? { authUid: r.auth_uid } : {}),
             visitorId: r.visitor_id || "anon",
             name: r.name || "User",
-            email: (r.email || "").trim().toLowerCase(),
+            email: cleanEmail,
             ...(r.phone ? { phone: r.phone } : {}),
+            role: resolveUserRole(cleanEmail, r.role),
             enteredAt: parseTimestampMs(r.entered_at, now),
             lastSeenAt: parseTimestampMs(r.last_seen_at, now),
             messageCount: typeof r.message_count === "number" ? r.message_count : 0,
@@ -712,6 +873,27 @@ async function fetchAllFromSupabase(adminBearer?: string): Promise<{
       }
     }
 
+    if (convsRes && convsRes.ok) {
+      const rows = (await convsRes.json()) as SupabaseConversationRow[];
+      if (Array.isArray(rows)) {
+        for (const r of rows) {
+          if (!r?.id) continue;
+          const now = Date.now();
+          conversations.push({
+            id: r.id,
+            userId: r.user_id || "",
+            ...(isUuid(r.auth_uid) ? { authUid: r.auth_uid } : {}),
+            userEmail: (r.user_email || "").trim().toLowerCase(),
+            ...(r.user_phone ? { userPhone: r.user_phone } : {}),
+            title: r.title || "",
+            mode: r.mode || "chat",
+            createdAt: parseTimestampMs(r.created_at, now),
+            updatedAt: parseTimestampMs(r.updated_at, now),
+          });
+        }
+      }
+    }
+
     if (msgsRes.ok) {
       const rows = (await msgsRes.json()) as SupabaseMessageRow[];
       if (Array.isArray(rows)) {
@@ -719,7 +901,9 @@ async function fetchAllFromSupabase(adminBearer?: string): Promise<{
           if (!r?.id) continue;
           messages.push({
             id: r.id,
+            ...(r.conversation_id ? { conversationId: r.conversation_id } : {}),
             userId: r.user_id || "",
+            ...(isUuid(r.auth_uid) ? { authUid: r.auth_uid } : {}),
             userName: r.user_name || "User",
             userEmail: (r.user_email || "").trim().toLowerCase(),
             ...(r.user_phone ? { userPhone: r.user_phone } : {}),
@@ -735,7 +919,7 @@ async function fetchAllFromSupabase(adminBearer?: string): Promise<{
       }
     }
 
-    return { users, messages };
+    return { users, conversations, messages };
   } catch {
     return null;
   }
@@ -768,9 +952,11 @@ function resolveUserIdentity(opts: {
 
 function upsertAdminUser(opts: {
   visitorId?: string;
+  authUid?: string;
   name?: string;
   email?: string;
   phone?: string;
+  role?: UserRole;
   incrementMessage?: boolean;
   incrementImage?: number | boolean;
   userBearer?: string;
@@ -802,6 +988,9 @@ function upsertAdminUser(opts: {
   }
 
   if (existing) {
+    if (isUuid(opts.authUid)) {
+      existing.authUid = opts.authUid;
+    }
     if (resolved.name !== "User") {
       existing.name = resolved.name;
     }
@@ -811,6 +1000,7 @@ function upsertAdminUser(opts: {
     if (resolved.phone) {
       existing.phone = resolved.phone;
     }
+    existing.role = resolveUserRole(existing.email || resolved.email, opts.role ?? existing.role);
     if (resolved.visitorId !== "anon") {
       existing.visitorId = resolved.visitorId;
     }
@@ -830,10 +1020,12 @@ function upsertAdminUser(opts: {
 
   const created: AdminUserEntry = {
     id: resolved.userId,
+    ...(isUuid(opts.authUid) ? { authUid: opts.authUid } : {}),
     visitorId: resolved.visitorId,
     name: resolved.name,
     email: resolved.email,
     ...(resolved.phone ? { phone: resolved.phone } : {}),
+    role: resolveUserRole(resolved.email, opts.role),
     enteredAt: now,
     lastSeenAt: now,
     messageCount: opts.incrementMessage ? 1 : 0,
@@ -855,7 +1047,9 @@ function recordAppVisit(
   name?: string,
   email?: string,
   phone?: string,
-  userBearer?: string
+  userBearer?: string,
+  authUid?: string,
+  role?: UserRole
 ): void {
   const today = getTodayDateKey();
   const cleanId = visitorId.trim().slice(0, 64) || "anon";
@@ -866,15 +1060,17 @@ function recordAppVisit(
     serverStats.visitorsByDate[today].push(cleanId);
   }
   serverStats.visitsCountByDate[today] = (serverStats.visitsCountByDate[today] ?? 0) + 1;
-  upsertAdminUser({ visitorId: cleanId, name, email, phone, userBearer });
+  upsertAdminUser({ visitorId: cleanId, authUid, name, email, phone, role, userBearer });
   scheduleStatsPersist();
 }
 
 function recordImageCreated(opts?: {
   visitorId?: string;
+  authUid?: string;
   name?: string;
   email?: string;
   phone?: string;
+  role?: UserRole;
   count?: number;
   userBearer?: string;
 }): AdminUserEntry | null {
@@ -885,9 +1081,11 @@ function recordImageCreated(opts?: {
   const user = opts
     ? upsertAdminUser({
         visitorId: opts.visitorId,
+        authUid: opts.authUid,
         name: opts.name,
         email: opts.email,
         phone: opts.phone,
+        role: opts.role,
         incrementImage: delta,
         userBearer: opts.userBearer,
       })
@@ -896,16 +1094,71 @@ function recordImageCreated(opts?: {
   return user;
 }
 
+function upsertAdminConversation(opts: {
+  conversationId?: string;
+  conversationTitle?: string;
+  mode: string;
+  user: AdminUserEntry;
+  userBearer?: string;
+}): AdminConversationEntry {
+  const now = Date.now();
+  const cleanConvId =
+    typeof opts.conversationId === "string" && opts.conversationId.trim()
+      ? opts.conversationId.trim().slice(0, 80)
+      : `conv_${opts.user.id}_${opts.mode}`;
+  const cleanTitle =
+    typeof opts.conversationTitle === "string" && opts.conversationTitle.trim()
+      ? opts.conversationTitle.trim().slice(0, 120)
+      : opts.mode;
+
+  let existing = serverStats.conversations.find((c) => c.id === cleanConvId);
+  if (existing) {
+    if (cleanTitle && (!existing.title || existing.title === opts.mode)) {
+      existing.title = cleanTitle;
+    }
+    if (isUuid(opts.user.authUid)) {
+      existing.authUid = opts.user.authUid;
+    }
+    existing.updatedAt = now;
+    scheduleStatsPersist();
+    void syncConversationToSupabase(existing, opts.userBearer);
+    return existing;
+  }
+
+  const created: AdminConversationEntry = {
+    id: cleanConvId,
+    userId: opts.user.id,
+    ...(isUuid(opts.user.authUid) ? { authUid: opts.user.authUid } : {}),
+    userEmail: opts.user.email,
+    ...(opts.user.phone ? { userPhone: opts.user.phone } : {}),
+    title: cleanTitle,
+    mode: opts.mode,
+    createdAt: now,
+    updatedAt: now,
+  };
+  serverStats.conversations.unshift(created);
+  if (serverStats.conversations.length > 5000) {
+    serverStats.conversations.length = 5000;
+  }
+  scheduleStatsPersist();
+  void syncConversationToSupabase(created, opts.userBearer);
+  return created;
+}
+
 function createChatLogEntry(opts: {
   text: string;
   reply?: string;
   mode: string;
+  conversationId?: string;
+  conversationTitle?: string;
   hasImage?: boolean;
   hasAudio?: boolean;
   visitorId?: string;
+  authUid?: string;
   userName?: string;
   userEmail?: string;
   userPhone?: string;
+  userRole?: UserRole;
   incrementMessage?: boolean;
   userBearer?: string;
 }): AdminChatEntry | null {
@@ -913,16 +1166,28 @@ function createChatLogEntry(opts: {
   if (!cleanText && !opts.hasImage && !opts.hasAudio) return null;
   const user = upsertAdminUser({
     visitorId: opts.visitorId,
+    authUid: opts.authUid,
     name: opts.userName,
     email: opts.userEmail,
     phone: opts.userPhone,
+    role: opts.userRole,
     incrementMessage: opts.incrementMessage,
+    userBearer: opts.userBearer,
+  });
+  const conv = upsertAdminConversation({
+    conversationId: opts.conversationId,
+    conversationTitle: opts.conversationTitle || cleanText.slice(0, 60),
+    mode: opts.mode,
+    user,
     userBearer: opts.userBearer,
   });
   const tagSource = (opts.visitorId || "user").replace(/[^a-zA-Z0-9]/g, "").slice(-4).toUpperCase() || "USER";
   const entry: AdminChatEntry = {
     id: `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    conversationId: conv.id,
+    conversationTitle: conv.title,
     userId: user.id,
+    ...(isUuid(user.authUid) ? { authUid: user.authUid } : {}),
     userName: user.name,
     userEmail: user.email,
     ...(user.phone ? { userPhone: user.phone } : {}),
@@ -2095,7 +2360,16 @@ export function createApiApp(): express.Express {
       res.status(401).json({ error: "Please login to use Vexsa AI" });
       return;
     }
-    res.json({ user: authUser });
+    const resolvedRole = await fetchUserRoleFromSupabase(
+      authUser,
+      getRequestBearerToken(req)
+    );
+    res.json({
+      user: {
+        ...authUser,
+        role: resolvedRole,
+      },
+    });
   });
 
   app.post("/api/auth/register", (req, res) => {
@@ -2146,12 +2420,14 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const accountRole = resolveUserRole(hasPhoneInput ? "" : cleanEmail);
     const account: AuthAccount = {
       id: `usr_${crypto.randomBytes(8).toString("hex")}`,
       name: cleanName,
       email: hasPhoneInput ? "" : cleanEmail,
       ...(cleanPhone ? { phone: cleanPhone } : {}),
       ...(cleanCountryIso ? { countryIso: cleanCountryIso } : {}),
+      role: accountRole,
       provider: hasPhoneInput ? "phone" : "email",
       passwordHash: hashPassword(rawPassword),
       createdAt: Date.now(),
@@ -2164,6 +2440,7 @@ export function createApiApp(): express.Express {
       name: account.name,
       email: account.email,
       phone: account.phone,
+      role: accountRole,
     });
 
     const publicUser = toPublicAuthUser(account);
@@ -2204,11 +2481,18 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const resolvedRole = resolveUserRole(account.email, account.role);
+    if (account.role !== resolvedRole) {
+      account.role = resolvedRole;
+      persistAuthStore();
+    }
+
     upsertAdminUser({
       visitorId: "web",
       name: account.name,
       email: account.email,
       phone: account.phone,
+      role: resolvedRole,
     });
 
     const publicUser = toPublicAuthUser(account);
@@ -2257,15 +2541,20 @@ export function createApiApp(): express.Express {
 
       const cleanEmail = payload.email.trim().toLowerCase();
       let account = authStore.accounts.find((a) => a.email === cleanEmail);
+      const googleRole = resolveUserRole(cleanEmail, account?.role);
       if (!account) {
         account = {
           id: `usr_${crypto.randomBytes(8).toString("hex")}`,
           name: (payload.name || cleanEmail.split("@")[0] || "User").trim().slice(0, 80),
           email: cleanEmail,
+          role: googleRole,
           provider: "google",
           createdAt: Date.now(),
         };
         authStore.accounts.unshift(account);
+        persistAuthStore();
+      } else if (account.role !== googleRole) {
+        account.role = googleRole;
         persistAuthStore();
       }
 
@@ -2273,6 +2562,7 @@ export function createApiApp(): express.Express {
         visitorId: "web",
         name: account.name,
         email: account.email,
+        role: googleRole,
       });
 
       const publicUser = toPublicAuthUser(account);
@@ -2302,7 +2592,9 @@ export function createApiApp(): express.Express {
       authUser?.name || (typeof name === "string" ? name : undefined),
       authUser?.email || (typeof email === "string" ? email : undefined),
       authUser?.phone || (typeof phone === "string" ? phone : undefined),
-      getRequestBearerToken(req)
+      getRequestBearerToken(req),
+      authUser?.id,
+      authUser?.role
     );
     res.json({ ok: true });
   });
@@ -2316,7 +2608,13 @@ export function createApiApp(): express.Express {
       res.status(401).json({ error: "Please login with your admin account.", requiresAuth: true });
       return null;
     }
-    if (!isAdminEmail(authUser.email)) {
+    const bearer = getRequestBearerToken(req);
+    const effectiveRole = await fetchUserRoleFromSupabase(authUser, bearer);
+    const userWithRole: PublicAuthUser = {
+      ...authUser,
+      role: effectiveRole,
+    };
+    if (!isAdminUser(userWithRole)) {
       res.status(403).json({ error: "Access denied. Admin only." });
       return null;
     }
@@ -2324,16 +2622,16 @@ export function createApiApp(): express.Express {
       password?: string;
       adminToken?: string;
     };
-    const tokenOk = verifyAdminAccessToken(adminToken, authUser.email);
+    const tokenOk = verifyAdminAccessToken(adminToken, userWithRole.email);
     const passwordOk = typeof password === "string" && password.trim() === MANAGER_PASSWORD;
     if (!tokenOk && !passwordOk) {
       res.status(401).json({ error: "Incorrect password." });
       return null;
     }
     return {
-      authUser,
-      adminToken: createAdminAccessToken(authUser.email),
-      bearer: getRequestBearerToken(req),
+      authUser: userWithRole,
+      adminToken: createAdminAccessToken(userWithRole.email),
+      bearer,
     };
   }
 
@@ -2353,13 +2651,20 @@ export function createApiApp(): express.Express {
             : u.id;
       const existing = userMap.get(key);
       if (!existing) {
-        userMap.set(key, { ...u });
+        userMap.set(key, {
+          ...u,
+          role: resolveUserRole(u.email, u.role),
+        });
         return;
       }
       existing.name =
         existing.name && existing.name !== "User" ? existing.name : u.name;
       existing.email = existing.email || u.email;
       existing.phone = existing.phone || u.phone;
+      existing.role = resolveUserRole(
+        existing.email || u.email,
+        existing.role === "admin" || u.role === "admin" ? "admin" : existing.role ?? u.role
+      );
       existing.enteredAt = Math.min(existing.enteredAt || u.enteredAt, u.enteredAt || existing.enteredAt);
       existing.lastSeenAt = Math.max(existing.lastSeenAt || 0, u.lastSeenAt || 0);
       existing.messageCount = Math.max(existing.messageCount || 0, u.messageCount || 0);
@@ -2379,6 +2684,7 @@ export function createApiApp(): express.Express {
         name: acc.name,
         email: acc.email,
         ...(acc.phone ? { phone: acc.phone } : {}),
+        role: resolveUserRole(acc.email, acc.role),
         enteredAt: acc.createdAt,
         lastSeenAt: acc.createdAt,
         messageCount: 0,
@@ -2393,6 +2699,21 @@ export function createApiApp(): express.Express {
         addOrMergeUser(u);
       }
     }
+
+    const convMap = new Map<string, AdminConversationEntry>();
+    for (const c of serverStats.conversations) {
+      convMap.set(c.id, c);
+    }
+    if (remoteData?.conversations) {
+      for (const c of remoteData.conversations) {
+        if (!convMap.has(c.id)) {
+          convMap.set(c.id, c);
+        }
+      }
+    }
+    const allConversations = Array.from(convMap.values()).sort(
+      (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)
+    );
 
     const msgMap = new Map<string, AdminChatEntry>();
     for (const m of serverStats.messages) {
@@ -2426,6 +2747,7 @@ export function createApiApp(): express.Express {
           name: m.userName || "User",
           email: m.userEmail || "",
           ...(m.userPhone ? { phone: m.userPhone } : {}),
+          role: resolveUserRole(m.userEmail),
           enteredAt: m.createdAt || Date.now(),
           lastSeenAt: m.createdAt || Date.now(),
           messageCount: 1,
@@ -2463,6 +2785,7 @@ export function createApiApp(): express.Express {
         allUsers.reduce((sum, u) => sum + (u.imageCount || 0), 0)
       ),
       users: allUsers,
+      conversations: allConversations,
       messages: allMessages,
       activationCodes: serverStats.activationCodes,
     });
@@ -2622,6 +2945,21 @@ export function createApiApp(): express.Express {
     const targetId = userId.trim();
     const deletedUser = serverStats.users.find((u) => u.id === targetId);
     serverStats.users = serverStats.users.filter((u) => u.id !== targetId);
+    serverStats.conversations = serverStats.conversations.filter((c) => {
+      if (c.userId === targetId) return false;
+      if (
+        deletedUser &&
+        deletedUser.email &&
+        deletedUser.email !== "visitor" &&
+        c.userEmail === deletedUser.email
+      ) {
+        return false;
+      }
+      if (deletedUser?.phone && c.userPhone === deletedUser.phone) {
+        return false;
+      }
+      return true;
+    });
     serverStats.messages = serverStats.messages.filter((m) => {
       if (m.userId === targetId) return false;
       if (
@@ -2642,6 +2980,7 @@ export function createApiApp(): express.Express {
     res.json({
       ok: true,
       users: serverStats.users,
+      conversations: serverStats.conversations,
       messages: serverStats.messages,
     });
   });
@@ -2684,6 +3023,8 @@ export function createApiApp(): express.Express {
     const userName = authUser.name;
     const userEmail = authUser.email;
     const userPhone = authUser.phone;
+    const userRole = authUser.role;
+    const authUid = isUuid(authUser.id) ? authUser.id : undefined;
     const userBearer = getRequestBearerToken(req);
 
     const uiLang = normalizeLanguage(language);
@@ -2693,9 +3034,11 @@ export function createApiApp(): express.Express {
 
     const requester = upsertAdminUser({
       visitorId,
+      authUid,
       name: userName,
       email: userEmail,
       phone: userPhone,
+      role: userRole,
       userBearer,
     });
     const currentMonthlyUsed = syncUserMonthlyBucket(requester);
@@ -2758,9 +3101,11 @@ export function createApiApp(): express.Express {
       }
       const updatedUser = recordImageCreated({
         visitorId,
+        authUid,
         name: userName,
         email: userEmail,
         phone: userPhone,
+        role: userRole,
         count: refImages.length + 1,
         userBearer,
       });
@@ -2770,9 +3115,11 @@ export function createApiApp(): express.Express {
         mode: "image",
         hasImage: true,
         visitorId,
+        authUid,
         userName,
         userEmail,
         userPhone,
+        userRole,
         incrementMessage: true,
         userBearer,
       });
@@ -2800,18 +3147,31 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const { mode, messages, language, voiceLanguage, disableImageGen, visitorId } = req.body as {
+    const {
+      mode,
+      messages,
+      language,
+      voiceLanguage,
+      disableImageGen,
+      visitorId,
+      conversationId,
+      conversationTitle,
+    } = req.body as {
       mode?: ChatMode;
       messages?: IncomingMessage[];
       language?: string;
       voiceLanguage?: string;
       disableImageGen?: boolean;
       visitorId?: string;
+      conversationId?: string;
+      conversationTitle?: string;
     };
 
     const userName = authUser.name;
     const userEmail = authUser.email;
     const userPhone = authUser.phone;
+    const userRole = authUser.role;
+    const authUid = isUuid(authUser.id) ? authUser.id : undefined;
     const userBearer = getRequestBearerToken(req);
 
     const uiLang = normalizeLanguage(language);
@@ -2835,9 +3195,11 @@ export function createApiApp(): express.Express {
 
     const chatRequester = upsertAdminUser({
       visitorId,
+      authUid,
       name: userName,
       email: userEmail,
       phone: userPhone,
+      role: userRole,
       userBearer,
     });
     const currentMonthlyUsed = syncUserMonthlyBucket(chatRequester);
@@ -3041,9 +3403,11 @@ export function createApiApp(): express.Express {
         if (latestUserImages.length > 0) {
           upsertAdminUser({
             visitorId,
+            authUid,
             name: userName,
             email: userEmail,
             phone: userPhone,
+            role: userRole,
             incrementImage: latestUserImages.length,
             userBearer,
           });
@@ -3057,12 +3421,16 @@ export function createApiApp(): express.Express {
             .join("\n")
             .slice(0, 2500),
           mode,
+          conversationId,
+          conversationTitle,
           hasImage: latestUserImages.length > 0,
           hasAudio: latestUserHasAudio,
           visitorId,
+          authUid,
           userName,
           userEmail,
           userPhone,
+          userRole,
           incrementMessage: true,
           userBearer,
         });
@@ -3099,12 +3467,16 @@ export function createApiApp(): express.Express {
         text: latestUserText,
         reply: askText,
         mode,
+        conversationId,
+        conversationTitle,
         hasImage: false,
         hasAudio: latestUserHasAudio,
         visitorId,
+        authUid,
         userName,
         userEmail,
         userPhone,
+        userRole,
         incrementMessage: true,
         userBearer,
       });
@@ -3264,9 +3636,11 @@ export function createApiApp(): express.Express {
           }
           const updatedUser = recordImageCreated({
             visitorId,
+            authUid,
             name: userName,
             email: userEmail,
             phone: userPhone,
+            role: userRole,
             count: 1 + latestUserImages.length,
             userBearer,
           });
@@ -3289,12 +3663,16 @@ export function createApiApp(): express.Express {
             text: latestUserText,
             reply: `${accumulatedReply} [Generated Image]`.trim().slice(0, 2500),
             mode,
+            conversationId,
+            conversationTitle,
             hasImage: true,
             hasAudio: latestUserHasAudio,
             visitorId,
+            authUid,
             userName,
             userEmail,
             userPhone,
+            userRole,
             incrementMessage: true,
             userBearer,
           });
@@ -3336,9 +3714,11 @@ export function createApiApp(): express.Express {
         if (latestUserImages.length > 0) {
           upsertAdminUser({
             visitorId,
+            authUid,
             name: userName,
             email: userEmail,
             phone: userPhone,
+            role: userRole,
             incrementImage: latestUserImages.length,
             userBearer,
           });
@@ -3347,12 +3727,16 @@ export function createApiApp(): express.Express {
           text: latestUserText,
           reply: accumulatedReply.trim().slice(0, 2500),
           mode,
+          conversationId,
+          conversationTitle,
           hasImage: latestUserImages.length > 0,
           hasAudio: latestUserHasAudio,
           visitorId,
+          authUid,
           userName,
           userEmail,
           userPhone,
+          userRole,
           incrementMessage: true,
           userBearer,
         });

@@ -1,11 +1,14 @@
 export type ChatMode = "chat" | "study" | "social";
 export type Language = "ar" | "en" | "fr";
 
+export type UserRole = "admin" | "user";
+
 export interface UserProfile {
   id: string;
   name: string;
   email: string;
   phone?: string;
+  role?: UserRole;
   provider: "email" | "phone" | "google";
 }
 

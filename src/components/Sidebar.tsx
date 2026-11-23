@@ -11,6 +11,7 @@ import {
   MessageCircleHeart,
   Plus,
   ScrollText,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -45,6 +46,8 @@ interface SidebarProps {
   onOpenContact?: () => void;
   onOpenBlog?: () => void;
   onOpenBlogPost?: (slug: string) => void;
+  isAdmin?: boolean;
+  onOpenAdmin?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
@@ -66,6 +69,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onOpenContact,
   onOpenBlog,
   onOpenBlogPost,
+  isAdmin = false,
+  onOpenAdmin,
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
@@ -176,7 +181,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             </div>
 
             <div className="w-surface flex-1 overflow-y-auto sidebar-touch-scroll px-3 py-3 space-y-4">
-              <div className="w-divider pb-3 border-b">
+              <div className="w-divider pb-3 border-b space-y-2">
                 <button
                   type="button"
                   tabIndex={isOpen ? 0 : -1}
@@ -189,6 +194,21 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   <Plus className="w-5 h-5 shrink-0" />
                   <span>{t.newChat}</span>
                 </button>
+
+                {isAdmin && onOpenAdmin && (
+                  <button
+                    type="button"
+                    tabIndex={isOpen ? 0 : -1}
+                    onClick={() => {
+                      onClose();
+                      onOpenAdmin();
+                    }}
+                    className="w-btn-secondary w-full flex items-center justify-center gap-2 rounded-full font-bold text-sm px-4 py-2.5 min-h-[44px] cursor-pointer transition-colors"
+                  >
+                    <Shield className="w-4 h-4 shrink-0" />
+                    <span>{t.adminDashboard}</span>
+                  </button>
+                )}
               </div>
 
               <div className="space-y-1.5">

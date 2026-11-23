@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowRight, Loader2, RefreshCw, ShieldAlert, X } from "lucide-react";
 import { Theme } from "../hooks/useTheme";
 import { UserProfile } from "../types";
-import { isAdminEmail } from "../lib/adminConfig";
+import { isAdminUser } from "../lib/adminConfig";
 
 const ADMIN_TOKEN_SESSION_KEY = "vexsa_admin_token_v2";
 
@@ -12,14 +12,29 @@ export interface AdminUserRecord {
   name: string;
   email: string;
   phone?: string;
+  role?: "admin" | "user";
   enteredAt: number;
   lastSeenAt: number;
   messageCount: number;
   imageCount: number;
+  conversationCount?: number;
+}
+
+export interface AdminConversationRecord {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userPhone?: string;
+  title: string;
+  mode: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface AdminChatRecord {
   id: string;
+  conversationId?: string;
+  conversationTitle?: string;
   userId: string;
   userName: string;
   userEmail: string;
@@ -41,8 +56,10 @@ interface AdminStatsResponse {
   imagesCreatedToday?: number;
   totalImagesCreated?: number;
   users?: AdminUserRecord[];
+  conversations?: AdminConversationRecord[];
   messages?: AdminChatRecord[];
   error?: string;
+  requiresAuth?: boolean;
 }
 
 interface AdminViewProps {
@@ -108,7 +125,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   getAuthHeaders,
   onBackHome,
 }) => {
-  const isAuthorizedAdmin = Boolean(currentUser && isAdminEmail(currentUser.email));
+  const isAuthorizedAdmin = isAdminUser(currentUser);
 
   const [adminToken, setAdminToken] = useState<string>(() => readStoredAdminToken());
   const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
@@ -117,6 +134,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
+  const [conversations, setConversations] = useState<AdminConversationRecord[]>([]);
   const [messages, setMessages] = useState<AdminChatRecord[]>([]);
   const [totalImagesCreated, setTotalImagesCreated] = useState<number>(0);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
@@ -134,18 +152,30 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setErrorMsg(null);
 
       try {
-        const headers = await getAuthHeaders(false);
-        const res = await fetch("/api/admin/stats", {
+        const requestBody = JSON.stringify({
+          ...(opts.password !== undefined ? { password: opts.password } : {}),
+          ...(opts.token ? { adminToken: opts.token } : {}),
+        });
+        let headers = await getAuthHeaders(false);
+        let res = await fetch("/api/admin/stats", {
           method: "POST",
           headers,
           credentials: "include",
-          body: JSON.stringify({
-            ...(opts.password !== undefined ? { password: opts.password } : {}),
-            ...(opts.token ? { adminToken: opts.token } : {}),
-          }),
+          body: requestBody,
         });
 
-        const data = (await res.json().catch(() => ({}))) as AdminStatsResponse;
+        let data = (await res.json().catch(() => ({}))) as AdminStatsResponse;
+
+        if (res.status === 401 && data.requiresAuth) {
+          headers = await getAuthHeaders(true);
+          res = await fetch("/api/admin/stats", {
+            method: "POST",
+            headers,
+            credentials: "include",
+            body: requestBody,
+          });
+          data = (await res.json().catch(() => ({}))) as AdminStatsResponse;
+        }
 
         if (res.status === 403) {
           saveStoredAdminToken("");
@@ -171,6 +201,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           setAdminToken(data.adminToken);
         }
         setUsers(Array.isArray(data.users) ? data.users : []);
+        setConversations(Array.isArray(data.conversations) ? data.conversations : []);
         setMessages(Array.isArray(data.messages) ? data.messages : []);
         setTotalImagesCreated(
           typeof data.totalImagesCreated === "number" ? data.totalImagesCreated : 0
@@ -221,6 +252,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setPassword("");
     setErrorMsg(null);
     setUsers([]);
+    setConversations([]);
     setMessages([]);
     setSelectedUserId(null);
   };
@@ -323,7 +355,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               لوحة الادمن
             </h1>
             <p className="w-muted text-sm font-bold tabular-nums">
-              المستخدمون: {users.length} • الرسائل: {messages.length} • الصور: {totalImagesCreated}
+              المستخدمون: {users.length} • المحادثات: {conversations.length} • الرسائل: {messages.length} • الصور: {totalImagesCreated}
             </p>
           </div>
 
@@ -377,6 +409,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <tr className="w-card-alt w-divider border-b text-xs sm:text-sm font-bold text-[#000000] dark:text-[#FFFFFF]">
                     <th className="px-4 py-3.5 whitespace-nowrap">الاسم</th>
                     <th className="px-4 py-3.5 whitespace-nowrap">البريد / الهاتف</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">الدور</th>
                     <th className="px-4 py-3.5 whitespace-nowrap">تاريخ الانضمام</th>
                     <th className="px-4 py-3.5 whitespace-nowrap">آخر نشاط</th>
                     <th className="px-4 py-3.5 whitespace-nowrap">الرسائل</th>
@@ -387,7 +420,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   {users.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={6}
+                        colSpan={7}
                         className="w-muted px-4 py-8 text-center text-sm"
                       >
                         لا يوجد مستخدمون مسجلون بعد
@@ -397,6 +430,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     users.map((u) => {
                       const isSelected = u.id === selectedUserId;
                       const contactLabel = u.email || u.phone || u.visitorId || "-";
+                      const isRowAdmin = u.role === "admin";
                       return (
                         <tr
                           key={u.id}
@@ -423,6 +457,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             className="px-4 py-3.5 whitespace-nowrap font-mono text-xs sm:text-sm"
                           >
                             {contactLabel}
+                          </td>
+                          <td className="px-4 py-3.5 whitespace-nowrap text-xs font-bold">
+                            {isRowAdmin ? "أدمن (admin)" : "مستخدم"}
                           </td>
                           <td
                             dir="ltr"

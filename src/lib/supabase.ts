@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import type { UserProfile } from "../types";
+import { resolveUserRole } from "./adminConfig";
 
 function readEnvValue(raw: unknown): string {
   if (typeof raw !== "string") return "";
@@ -128,10 +129,13 @@ export function mapSupabaseUser(user: User): UserProfile {
       : typeof user.user_metadata?.name === "string"
         ? user.user_metadata.name.trim()
         : "";
+  const explicitRole =
+    user.app_metadata?.role ?? user.user_metadata?.role ?? undefined;
   return {
     id: user.id,
     name: metaName || (email ? email.split("@")[0] : "User"),
     email,
+    role: resolveUserRole(email, explicitRole),
     provider: "email",
   };
 }

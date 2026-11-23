@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   RotateCcw,
+  Shield,
   SquarePen,
   X,
 } from "lucide-react";
@@ -45,6 +46,7 @@ import { PWAInstallButton } from "./components/PWAInstallButton";
 import { AdsterraNativeBanner } from "./components/AdsterraNativeBanner";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
+import { isAdminUser, resolveUserRole } from "./lib/adminConfig";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
@@ -298,6 +300,7 @@ function loadUserProfile(): UserProfile | null {
         name: parsed.name.trim(),
         email: cleanEmail,
         ...(cleanPhone ? { phone: cleanPhone } : {}),
+        role: resolveUserRole(cleanEmail, parsed.role),
         provider:
           parsed.provider === "google"
             ? "google"
@@ -932,12 +935,16 @@ export default function App() {
           const data = (await res.json().catch(() => ({}))) as { user?: UserProfile };
           if (!active) return;
           if (data.user && (data.user.email || data.user.phone)) {
+            const normalizedUser: UserProfile = {
+              ...data.user,
+              role: resolveUserRole(data.user.email, data.user.role),
+            };
             try {
-              localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(data.user));
+              localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(normalizedUser));
             } catch {
               // Ignore storage errors
             }
-            setUser(data.user);
+            setUser(normalizedUser);
             setShowSplashCover(false);
           } else {
             clearAuthLocalState();
@@ -1496,15 +1503,27 @@ export default function App() {
     }
   }, []);
 
+  const openAdminPage = useCallback(() => {
+    setBlogSlug(null);
+    setActivePage("admin");
+    if (window.location.pathname !== "/admin") {
+      window.history.pushState(null, "", "/admin");
+    }
+  }, []);
+
   const handleAuthSuccess = useCallback(
     (profile: UserProfile, token: string) => {
+      const normalizedProfile: UserProfile = {
+        ...profile,
+        role: resolveUserRole(profile.email, profile.role),
+      };
       saveAuthToken(token);
       try {
-        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(profile));
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(normalizedProfile));
       } catch {
         // Ignore storage errors
       }
-      setUser(profile);
+      setUser(normalizedProfile);
       setUsedImages(loadImageCount());
       visitLoggedRef.current = true;
       void fetch("/api/analytics/visit", {
@@ -1516,9 +1535,9 @@ export default function App() {
         credentials: "include",
         body: JSON.stringify({
           visitorId,
-          name: profile.name,
-          email: profile.email,
-          phone: profile.phone,
+          name: normalizedProfile.name,
+          email: normalizedProfile.email,
+          phone: normalizedProfile.phone,
         }),
       }).catch(() => {});
     },
@@ -1911,6 +1930,8 @@ export default function App() {
       audio?: MessageAudio;
     }[] = [];
 
+    let convTitleForApi = "";
+
     if (!convId || !conversations.some((c) => c.id === convId)) {
       convId = createId();
       const shortTitle = trimmed
@@ -1922,6 +1943,7 @@ export default function App() {
             ? "رسالة صوتية"
             : "Voice message"
           : t.imageOnlyTitle;
+      convTitleForApi = shortTitle;
       const newConv: Conversation = {
         id: convId,
         mode: currentMode,
@@ -1942,6 +1964,7 @@ export default function App() {
       ];
     } else {
       const existing = conversations.find((c) => c.id === convId);
+      convTitleForApi = existing?.title ?? "";
       const validPrev = (existing?.messages ?? [])
         .filter(
           (m) =>
@@ -2050,6 +2073,8 @@ export default function App() {
               voiceLanguage: activeVoiceLang,
               disableImageGen: isMonthlyImageLimitReached,
               visitorId,
+              conversationId: convId,
+              conversationTitle: convTitleForApi,
             }),
             signal: controller.signal,
           });
@@ -2067,6 +2092,8 @@ export default function App() {
                 voiceLanguage: activeVoiceLang,
                 disableImageGen: isMonthlyImageLimitReached,
                 visitorId,
+                conversationId: convId,
+                conversationTitle: convTitleForApi,
               }),
               signal: controller.signal,
             });
@@ -3005,6 +3032,8 @@ export default function App() {
     );
   }
 
+  const isAdmin = isAdminUser(user);
+
   return (
     <div className="w-surface h-[100dvh] w-full flex overflow-hidden">
       {/* Hamburger Side Menu */}
@@ -3027,6 +3056,8 @@ export default function App() {
         onOpenContact={openContactPage}
         onOpenBlog={() => openBlogPage(null)}
         onOpenBlogPost={(slug) => openBlogPage(slug)}
+        isAdmin={isAdmin}
+        onOpenAdmin={openAdminPage}
       />
 
       {/* Main Chat Column */}
@@ -3143,12 +3174,24 @@ export default function App() {
               </span>
             </button>
 
-            {/* Top-Right Download App + Logout Button */}
+            {/* Top-Right Admin Dashboard (admin only) + Download App + Logout Button */}
             <div
               className={`flex items-center gap-1 sm:gap-2 shrink-0 ${
                 sidebarOpen ? "pointer-events-none select-none" : ""
               }`}
             >
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={openAdminPage}
+                  aria-label={t.adminDashboard}
+                  title={t.adminDashboard}
+                  className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-xs px-2 sm:px-3 min-h-[34px] sm:min-h-[40px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <Shield className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden md:inline">{t.adminDashboard}</span>
+                </button>
+              )}
               <PWAInstallButton language={language} variant="header" />
               <button
                 type="button"
