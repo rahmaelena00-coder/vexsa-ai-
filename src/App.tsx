@@ -1697,7 +1697,10 @@ export default function App() {
 
   const handleCopyMessage = async (msgId: string, text: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      const cleanText = text
+        .replace(/\[BUY\]\s*/gi, "")
+        .replace(/\s*\[\/BUY\]/gi, "");
+      await navigator.clipboard.writeText(cleanText);
       setCopiedMsgId(msgId);
       setTimeout(() => setCopiedMsgId(null), 1800);
     } catch {

@@ -164,6 +164,7 @@ export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConst
 
 export function stripMarkdownForSpeech(text: string): string {
   return text
+    .replace(/\[\/?BUY\]/gi, " ")
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
