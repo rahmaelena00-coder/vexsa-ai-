@@ -19,6 +19,10 @@ function installAntiSocialBarGuard(): void {
   globalBodyGuardInstalled = true;
 
   const cleanRogueElements = () => {
+    if (document.pictureInPictureElement && document.exitPictureInPicture) {
+      void document.exitPictureInPicture().catch(() => {});
+    }
+
     // Strip any Social Bar / Popunder / bicea scripts if injected dynamically or cached
     document.querySelectorAll("script").forEach((s) => {
       const src = s.getAttribute("src") || "";
@@ -26,6 +30,24 @@ function installAntiSocialBarGuard(): void {
         s.remove();
       }
     });
+
+    // Remove any injected video/PiP floating players anywhere outside our camera modal
+    document
+      .querySelectorAll<HTMLElement>(
+        'video:not([data-vexsa-camera="true"]), [class*="pip" i], [id*="pip" i], [class*="floating-video" i], [id*="floating-video" i]'
+      )
+      .forEach((el) => {
+        if (el.closest('[role="dialog"]') || el.closest('[role="alertdialog"]')) return;
+        try {
+          if (el instanceof HTMLVideoElement) {
+            el.pause();
+            el.srcObject = null;
+          }
+        } catch {
+          // ignore
+        }
+        el.remove();
+      });
 
     const bodyChildren = Array.from(document.body.children);
     for (const child of bodyChildren) {
@@ -55,11 +77,15 @@ function installAntiSocialBarGuard(): void {
 
       if (
         isOverlayOrFixed ||
+        child.tagName === "VIDEO" ||
+        child.querySelector("video") !== null ||
         BLOCKED_AD_PATTERN.test(textAndAttrs) ||
         BLOCKED_SCRIPT_HOSTS.test(textAndAttrs) ||
         child.id.includes("social") ||
         child.className.toString().toLowerCase().includes("social") ||
-        child.className.toString().toLowerCase().includes("pop")
+        child.className.toString().toLowerCase().includes("pop") ||
+        child.className.toString().toLowerCase().includes("pip") ||
+        child.className.toString().toLowerCase().includes("video")
       ) {
         child.remove();
       }
@@ -67,13 +93,23 @@ function installAntiSocialBarGuard(): void {
   };
 
   cleanRogueElements();
+  const onEnterPip = () => {
+    if (document.pictureInPictureElement && document.exitPictureInPicture) {
+      void document.exitPictureInPicture().catch(() => {});
+    }
+  };
+  document.addEventListener("enterpictureinpicture", onEnterPip, true);
   const bodyObserver = new MutationObserver(() => {
     cleanRogueElements();
   });
-  bodyObserver.observe(document.body, { childList: true });
+  bodyObserver.observe(document.body, { childList: true, subtree: true });
 }
 
 function inspectAndSanitizeBanner(container: HTMLElement): boolean {
+  if (container.querySelector("video")) {
+    return false;
+  }
+
   const rawContent = [
     container.innerText || "",
     container.textContent || "",
@@ -114,6 +150,7 @@ function inspectAndSanitizeBanner(container: HTMLElement): boolean {
       "sandbox",
       "allow-scripts allow-popups allow-popups-to-escape-sandbox"
     );
+    iframe.setAttribute("allow", "fullscreen 'none'; picture-in-picture 'none'");
     iframe.style.maxHeight = "90px";
     iframe.style.maxWidth = "100%";
     iframe.style.position = "static";
@@ -122,7 +159,7 @@ function inspectAndSanitizeBanner(container: HTMLElement): boolean {
   const children = container.querySelectorAll<HTMLElement>("*");
   for (const el of children) {
     const computed = window.getComputedStyle(el);
-    if (computed.position === "fixed") {
+    if (computed.position === "fixed" || computed.position === "sticky") {
       return false;
     }
     const rect = el.getBoundingClientRect();

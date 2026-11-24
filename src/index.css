@@ -270,3 +270,13 @@
     transform: scale(1);
   }
 }
+
+/* Block any injected floating video or Picture-in-Picture overlay from covering buttons */
+video:not([data-vexsa-camera="true"]),
+[class*="pip" i]:not(#root):not([data-vexsa-splash-cover="true"]),
+[id*="pip" i]:not(#root) {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
