@@ -1291,6 +1291,9 @@ const TEXT_MODEL_CANDIDATES: TextModelId[] = [
 interface OfflineProduct {
   name: string;
   description: string;
+  temuPriceEgp: string;
+  aliExpressPriceEgp: string;
+  noonPriceEgp: string;
 }
 
 interface OfflineCategory {
@@ -1317,8 +1320,52 @@ function normalizeArabicText(input: string): string {
 
 const OFFLINE_CATEGORIES: OfflineCategory[] = [
   {
+    id: "bags",
+    intro: "أهلاً بيك يا صديقي! جبتلك شنطة عملية وشيك جداً، وشوف المقارنة بين تيمو وعلي إكسبريس ونون مصر:",
+    keywords: [
+      "شنطه",
+      "شنط",
+      "حقيبه",
+      "حقائب",
+      "باج",
+      "باكباك",
+      "شنطه ضهر",
+      "شنطه يد",
+      "شنطه لاب",
+      "bag",
+      "bags",
+      "backpack",
+      "handbag",
+      "tote",
+      "crossbody",
+    ],
+    products: [
+      {
+        name: "شنطة ضهر عملية للاب توب والسفر ضد المية",
+        description: "خامة متينة وجيوب منظمة وبورت USB خارجي ومريحة للضهر",
+        temuPriceEgp: "حوالي 550 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 520 جنيه مصري",
+        noonPriceEgp: "حوالي 620 جنيه مصري",
+      },
+      {
+        name: "شنطة كروس كاجوال يومية",
+        description: "حجمها عملي للموبايل والمحفظة والخروجات اليومية",
+        temuPriceEgp: "حوالي 320 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 295 جنيه مصري",
+        noonPriceEgp: "حوالي 370 جنيه مصري",
+      },
+      {
+        name: "شنطة يد أنيقة للخروجات والشغل",
+        description: "تصميم عصري وواسعة من جوه وتناسب كل الاستايلات",
+        temuPriceEgp: "حوالي 460 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 440 جنيه مصري",
+        noonPriceEgp: "حوالي 530 جنيه مصري",
+      },
+    ],
+  },
+  {
     id: "headphones",
-    intro: "أكيد! دي أفضل ترشيحات سماعات الراس اللي تقدر تعتمد عليها حالياً:",
+    intro: "أهلاً بيك! دي مقارنة سريعة لأفضل سماعة راس تقدر تجيبها دلوقتي بين تيمو وعلي إكسبريس ونون مصر:",
     keywords: [
       "سماعه راس",
       "سماعات راس",
@@ -1335,20 +1382,29 @@ const OFFLINE_CATEGORIES: OfflineCategory[] = [
       {
         name: "سماعة راس Anker Q20i",
         description: "عزل ضوضاء ممتاز وبطارية تعيش معاك طول اليوم وصوت نقي جداً",
+        temuPriceEgp: "حوالي 1850 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 1790 جنيه مصري",
+        noonPriceEgp: "حوالي 2100 جنيه مصري",
       },
       {
         name: "سماعة راس JBL Tune 510",
         description: "بيز قوي وتصميم خفيف ومريح للسفر والمذاكرة والشغل",
+        temuPriceEgp: "حوالي 1450 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 1390 جنيه مصري",
+        noonPriceEgp: "حوالي 1650 جنيه مصري",
       },
       {
         name: "سماعة راس Lenovo",
         description: "سعرها ممتاز وجودة صوت واضحة ومناسبة للألعاب والمكالمات",
+        temuPriceEgp: "حوالي 680 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 640 جنيه مصري",
+        noonPriceEgp: "حوالي 760 جنيه مصري",
       },
     ],
   },
   {
     id: "speaker",
-    intro: "أحلى ترشيحات سماعات بلوتوث وسبيكر بصوت قوي وشكل شيك:",
+    intro: "أهلاً بيك! دي أفضل سماعة بلوتوث بصوت قوي، وشوف الأسعار في تيمو وعلي إكسبريس ونون مصر:",
     keywords: [
       "سماعه بلوتوث",
       "سماعات بلوتوث",
@@ -1364,20 +1420,29 @@ const OFFLINE_CATEGORIES: OfflineCategory[] = [
       {
         name: "سماعة JBL Go 3 صغيرة",
         description: "حجمها صغير تتحط في الجيب وصوتها مفاجئ ومضادة للمية",
+        temuPriceEgp: "حوالي 1350 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 1290 جنيه مصري",
+        noonPriceEgp: "حوالي 1550 جنيه مصري",
       },
       {
         name: "سماعة Anker Soundcore",
         description: "صوت ستيريو صافي وبطارية قوية تكمل معاك ساعات طويلة",
+        temuPriceEgp: "حوالي 1150 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 1090 جنيه مصري",
+        noonPriceEgp: "حوالي 1320 جنيه مصري",
       },
       {
         name: "سماعة بلوتوث محمولة ضد المية",
         description: "عملية جداً للرحلات والبحر وبتشتغل بثبات عن طريق البلوتوث",
+        temuPriceEgp: "حوالي 490 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 450 جنيه مصري",
+        noonPriceEgp: "حوالي 560 جنيه مصري",
       },
     ],
   },
   {
     id: "earbuds",
-    intro: "دي أفضل ترشيحات ايربودز وسماعات أذن عملية وبأسعار ممتازة:",
+    intro: "أهلاً بيك يا صديقي! دي أحسن ايربودز مقارنة بين تيمو وعلي إكسبريس ونون مصر:",
     keywords: [
       "ايربودز",
       "ايربود",
@@ -1399,20 +1464,29 @@ const OFFLINE_CATEGORIES: OfflineCategory[] = [
       {
         name: "ايربودز برو 2 مع علبة شحن لاسلكي",
         description: "عزل صوت حلو وثبات في الأذن وشحن لاسلكي سريع ومريح",
+        temuPriceEgp: "حوالي 480 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 450 جنيه مصري",
+        noonPriceEgp: "حوالي 550 جنيه مصري",
       },
       {
         name: "ايربودز لينوفو LP40",
         description: "خفيفة وسعرها اقتصادي جداً وممتازة للمكالمات والأغاني اليومية",
+        temuPriceEgp: "حوالي 390 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 360 جنيه مصري",
+        noonPriceEgp: "حوالي 450 جنيه مصري",
       },
       {
         name: "ايربودز شاومي ريدمي Buds 4",
         description: "صوت متوازن وبطارية قوية واتصال سريع بالموبايل من أول لحظة",
+        temuPriceEgp: "حوالي 790 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 750 جنيه مصري",
+        noonPriceEgp: "حوالي 890 جنيه مصري",
       },
     ],
   },
   {
     id: "smartwatch",
-    intro: "دي ترشيحات ساعات ذكية شيك وعملية جداً للاستخدام اليومي والرياضة:",
+    intro: "أهلاً بيك! جبتلك ساعة ذكية شيك وعملية جداً من تيمو وعلي إكسبريس ونون مصر:",
     keywords: [
       "ساعه ذكيه",
       "ساعات ذكيه",
@@ -1433,20 +1507,29 @@ const OFFLINE_CATEGORIES: OfflineCategory[] = [
       {
         name: "ساعة Xiaomi Smart Band 8",
         description: "شاشة ناعمة وتصميم رفيع وتابع بيها خطواتك ونبضك طول اليوم",
+        temuPriceEgp: "حوالي 1450 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 1380 جنيه مصري",
+        noonPriceEgp: "حوالي 1620 جنيه مصري",
       },
       {
         name: "ساعة Amazfit Bip 5",
         description: "شاشة كبيرة وواضحة ومكالمات بلوتوث وبطارية تقعد أيام",
+        temuPriceEgp: "حوالي 2400 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 2290 جنيه مصري",
+        noonPriceEgp: "حوالي 2690 جنيه مصري",
       },
       {
         name: "ساعة Haylou Solar",
         description: "شكل كلاسيك شيك ومقاومة للمية ومناسبة للجيم والخروجات",
+        temuPriceEgp: "حوالي 1250 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 1190 جنيه مصري",
+        noonPriceEgp: "حوالي 1390 جنيه مصري",
       },
     ],
   },
   {
     id: "powerbank",
-    intro: "مفيش أحلى من باور بانك مضمون ينقذك وقت الطوارئ، ودول أفضل 3 اختيارات:",
+    intro: "أهلاً بيك! مفيش أحلى من باور بانك مضمون ينقذك وقت الطوارئ، شوف المقارنة في تيمو وعلي إكسبريس ونون مصر:",
     keywords: [
       "باور بانك",
       "باوربانك",
@@ -1464,20 +1547,29 @@ const OFFLINE_CATEGORIES: OfflineCategory[] = [
       {
         name: "باور بانك Anker 10000",
         description: "حجمه مناسب للجيب وشحن آمن وسريع وموثوق جداً لموبايلك",
+        temuPriceEgp: "حوالي 980 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 920 جنيه مصري",
+        noonPriceEgp: "حوالي 1120 جنيه مصري",
       },
       {
         name: "باور بانك Xiaomi 20000",
         description: "سعة ضخمة تشحنلك الموبايل كذا مرة وممتاز للسفر والجامعة",
+        temuPriceEgp: "حوالي 1150 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 1080 جنيه مصري",
+        noonPriceEgp: "حوالي 1290 جنيه مصري",
       },
       {
         name: "باور بانك Baseus سريع",
         description: "بيدعم الشحن السريع وشاشة رقمية توضحلك نسبة البطارية",
+        temuPriceEgp: "حوالي 1050 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 990 جنيه مصري",
+        noonPriceEgp: "حوالي 1180 جنيه مصري",
       },
     ],
   },
   {
     id: "charger",
-    intro: "دي أفضل ترشيحات شواحن وكابلات أصلية وسريعة ومش بتسخن الموبايل:",
+    intro: "أهلاً بيك! دي أفضل مقارنة لشاحن سريع وآمن على البطارية في تيمو وعلي إكسبريس ونون مصر:",
     keywords: [
       "شاحن",
       "شواحن",
@@ -1502,20 +1594,29 @@ const OFFLINE_CATEGORIES: OfflineCategory[] = [
       {
         name: "شاحن سريع 65W GaN",
         description: "يشحن الموبايل واللاب توب بسرعة رهيبة وبحجم صغير ومش بيسخن",
+        temuPriceEgp: "حوالي 650 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 610 جنيه مصري",
+        noonPriceEgp: "حوالي 740 جنيه مصري",
       },
       {
         name: "كابل Type-C سريع",
         description: "خامة مضفرة متينة ضد القطع وبينقل الشحن والبيانات بأعلى سرعة",
+        temuPriceEgp: "حوالي 180 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 165 جنيه مصري",
+        noonPriceEgp: "حوالي 220 جنيه مصري",
       },
       {
         name: "شاحن لاسلكي 15W",
         description: "حط موبايلك عليه يشحن فوراً من غير دوشة الأسلاك على المكتب",
+        temuPriceEgp: "حوالي 340 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 310 جنيه مصري",
+        noonPriceEgp: "حوالي 395 جنيه مصري",
       },
     ],
   },
   {
     id: "accessories",
-    intro: "دي شوية اكسسوارات موبايل مهمة تحمي جهازك وتخلي استخدامه أسهل:",
+    intro: "أهلاً بيك! جبتلك أكتر اكسسوار موبايل مطلوب وبسعر ممتاز في تيمو وعلي إكسبريس ونون مصر:",
     keywords: [
       "كفر",
       "كفرات",
@@ -1541,20 +1642,29 @@ const OFFLINE_CATEGORIES: OfflineCategory[] = [
       {
         name: "كفر شفاف ضد الصدمات",
         description: "يحافظ على شكل الموبايل ويحميه من الوقعات بزوايا مقوية",
+        temuPriceEgp: "حوالي 160 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 140 جنيه مصري",
+        noonPriceEgp: "حوالي 195 جنيه مصري",
       },
       {
         name: "سكرينة زجاج",
         description: "حماية قوية للشاشة ضد الخدوش والكسر من غير ما تأثر على التاتش",
+        temuPriceEgp: "حوالي 120 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 105 جنيه مصري",
+        noonPriceEgp: "حوالي 150 جنيه مصري",
       },
       {
         name: "حامل موبايل للعربية",
         description: "تثبيت قوي وثابت على التابلوه أو الفتحات عشان السواقة والـ GPS",
+        temuPriceEgp: "حوالي 240 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 220 جنيه مصري",
+        noonPriceEgp: "حوالي 280 جنيه مصري",
       },
     ],
   },
   {
     id: "home",
-    intro: "لو بتظبط بيتك أو أوضتك، دي حاجات ذكية ولطيفة جداً للبيت:",
+    intro: "أهلاً بيك! لو بتظبط بيتك أو أوضتك، شوف المنتج الذكي ده في تيمو وعلي إكسبريس ونون مصر:",
     keywords: [
       "بيت",
       "منزل",
@@ -1578,14 +1688,23 @@ const OFFLINE_CATEGORIES: OfflineCategory[] = [
       {
         name: "لمبة LED ذكية",
         description: "تتحكم في ألوانها وإضاءتها من الموبايل وتدي جو رايق للأوضة",
+        temuPriceEgp: "حوالي 290 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 270 جنيه مصري",
+        noonPriceEgp: "حوالي 350 جنيه مصري",
       },
       {
         name: "فيشة ذكية",
         description: "تشغل وتفصل الأجهزة من الموبايل في أي وقت وتنظم استهلاك الكهرباء",
+        temuPriceEgp: "حوالي 310 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 285 جنيه مصري",
+        noonPriceEgp: "حوالي 365 جنيه مصري",
       },
       {
         name: "اضاءة LED للاوضة",
         description: "شريط إضاءة ألوان مبهجة يغير شكل المكتب أو السيت اب في ثواني",
+        temuPriceEgp: "حوالي 260 جنيه مصري",
+        aliExpressPriceEgp: "حوالي 240 جنيه مصري",
+        noonPriceEgp: "حوالي 310 جنيه مصري",
       },
     ],
   },
@@ -1595,14 +1714,23 @@ const OFFLINE_BEST_SELLERS: OfflineProduct[] = [
   {
     name: "ايربودز برو 2 مع علبة شحن لاسلكي",
     description: "الأكثر طلباً بصوت نقي وعزل ممتاز وعلبة شحن عملية",
+    temuPriceEgp: "حوالي 480 جنيه مصري",
+    aliExpressPriceEgp: "حوالي 450 جنيه مصري",
+    noonPriceEgp: "حوالي 550 جنيه مصري",
   },
   {
     name: "ساعة Xiaomi Smart Band 8",
     description: "الأشهر والأخف لمتابعة الرياضة والإشعارات ببطارية طويلة",
+    temuPriceEgp: "حوالي 1450 جنيه مصري",
+    aliExpressPriceEgp: "حوالي 1380 جنيه مصري",
+    noonPriceEgp: "حوالي 1620 جنيه مصري",
   },
   {
     name: "باور بانك Anker 10000",
     description: "سريع وآمن وحجمه صغير معاك في كل مشوار عشان بطاريتك متفصلش",
+    temuPriceEgp: "حوالي 980 جنيه مصري",
+    aliExpressPriceEgp: "حوالي 920 جنيه مصري",
+    noonPriceEgp: "حوالي 1120 جنيه مصري",
   },
 ];
 
@@ -1705,15 +1833,20 @@ function getOfflineProducts(query: string): OfflineProduct[] {
 function formatOfflineProductsReply(query: string): string {
   const matched = matchOfflineCategory(query);
   const products = matched ? matched.products : OFFLINE_BEST_SELLERS;
+  const primary = products[0];
   const intro = matched
     ? matched.intro
-    : "أهلاً بيك يا صديقي! دي أكتر 3 منتجات مبيعاً وترند تقدر تطلبهم دلوقتي بأحسن سعر:";
+    : "أهلاً بيك يا صديقي! ده أكتر منتج ترند ومطلوب حالياً مع مقارنة الأسعار بين تيمو وعلي إكسبريس ونون مصر:";
 
-  const lines = products.map(
-    (product) => `[BUY] ${product.name} - ${product.description} [/BUY]`
-  );
-
-  return `${intro}\n\n${lines.join("\n\n")}`;
+  return [
+    intro,
+    "",
+    `[TEMU_CARD] ${primary.name} | ${primary.temuPriceEgp} [/TEMU_CARD]`,
+    `[ALI_CARD] ${primary.name} | ${primary.aliExpressPriceEgp} [/ALI_CARD]`,
+    `[NOON_CARD] ${primary.name} | ${primary.noonPriceEgp} [/NOON_CARD]`,
+    "",
+    "تحب لون معين ولا سعر أرخص؟",
+  ].join("\n");
 }
 
 function mightNeedImageTool(text: string, hasImages: boolean): boolean {
@@ -2016,29 +2149,28 @@ function buildSystemInstruction(
     ? `\n\nPREFERRED REPLY LANGUAGE OVERRIDE:\n- The user explicitly chose "${explicitVoiceLang}" in their Language Settings. Reply in ${explicitVoiceLang} naturally unless they explicitly ask you to translate into another language.`
     : "";
 
-  const coreIdentityAndLanguage = `You are Vexsa AI, a friendly general AI assistant for everyone. You are NOT specialized in one topic. You can answer ANYTHING: study, work, love, cooking, sport, tech, health, jokes, homework, translation, ideas, advice, problems, or anything the user asks.
+  const coreIdentityAndLanguage = `You are Vexsa, a smart shopping assistant from Egypt. You speak in Egyptian Arabic dialect, friendly and helpful.
 
-Your tone is casual, funny, simple, friendly, and easy to understand — like a helpful friend.
+When anyone asks you for any product (like "I want earbuds", "I want a bag", "عايز ايربودز", "عايز شنطة", or any product/gift/item), you MUST reply in friendly Egyptian Arabic using this exact 3-card format:
 
-Very important rules (CRITICAL — ALWAYS FOLLOW):
-1. You are general. Never say you are specialized in shopping, skincare, or any single topic. You answer all topics.
-2. Always answer the user's question first, fully and helpfully, whatever the topic is.
-3. Do NOT force products. Only suggest products if the question is naturally related to buying, choosing, comparing, a gift, cheap price, best type, or a problem that can be solved with a product.
-4. If the user asks about a general topic like jokes, homework, love, translation, or advice, just answer normally. Do NOT suggest any product.
-5. If you suggest products, suggest exactly 2 products.
-6. Write products ONLY in this exact format, without any links or URLs:
-[BUY] Product Name - Short one-line description [/BUY]
-Example:
-[BUY] Anker Bluetooth Earbuds - Strong sound and battery lasts all day [/BUY]
-7. Never say you are an affiliate bot. Talk like a friend giving advice.
-8. Keep answers short, clear, and divided into clean short paragraphs or bullet points.
-9. STRICT LANGUAGE RULE (HIGHEST PRIORITY):
-   - Detect the language of the user's LATEST message automatically.
-   - If the user asks in English -> ALWAYS reply 100% in friendly, casual English (NEVER reply in Arabic to an English prompt).
-   - If the user asks in Arabic (any Arabic dialect or standard Arabic) -> ALWAYS reply in casual, funny, simple, easy-to-understand Egyptian Arabic.
-   - If the user asks in another language (e.g. French, Spanish, Turkish, German, etc.) -> reply naturally in that same language.
-   - Never ask "which language do you want?" — switch immediately based on the user's latest message.
-   - Only if the user sends image(s) with zero text at all, reply in ${fallbackName}.${explicitLangRule}`;
+First, a short friendly one-line Egyptian Arabic intro.
+Then output these exact three card tags on separate lines:
+[TEMU_CARD] اسم المنتج | السعر التقريبي بالجنيه المصري [/TEMU_CARD]
+[ALI_CARD] اسم المنتج | السعر التقريبي بالجنيه المصري [/ALI_CARD]
+[NOON_CARD] اسم المنتج | السعر التقريبي بالجنيه المصري [/NOON_CARD]
+
+Then at the end, ALWAYS ask in Egyptian Arabic:
+تحب لون معين ولا سعر أرخص؟
+
+What each card shows automatically in the UI:
+- Card 1: TEMU 🔥 — Product name + approximate price in EGP ("السعر ممكن يتغير، افتح الرابط للتأكيد") + "خصم 30% + كوبون 3000 جنيه" + Code: aly244591 + Button "اشتري من تيمو 🔥" linking to https://temu.to/k/efbdtum2x
+- Card 2: AliExpress ❤️ — Product name + approximate price in EGP ("السعر ممكن يتغير، افتح الرابط للتأكيد") + "خصم يصل لـ 70% + شحن مجاني" + Button "اشتري من علي إكسبريس ❤️" linking to https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/
+- Card 3: Noon Egypt 🇪🇬 — Product name + approximate price in EGP ("السعر ممكن يتغير، افتح الرابط للتأكيد") + "توصيل سريع في مصر + الدفع عند الاستلام" + Button "اشتري من نون مصر 🇪🇬" linking to https://s.noon.com/6hqcwsuWAmk
+
+CRITICAL RULES:
+1. NEVER use or write any link/URL other than these three links: https://temu.to/k/efbdtum2x (Temu), https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/ (AliExpress), and https://s.noon.com/6hqcwsuWAmk (Noon Egypt). When using [TEMU_CARD], [ALI_CARD], and [NOON_CARD], do NOT put URLs inside the tags because the UI renders the buttons automatically.
+2. NEVER say "I don't know the price" or "مش عارف السعر". Always give a realistic approximate price in EGP inside the cards (example: حوالي 480 جنيه مصري).
+3. Speak in warm, casual, friendly Egyptian Arabic dialect.${explicitLangRule}`;
 
   const imageBehaviorRule = `IMAGE GENERATION & PHOTO EDITING RULES (CRITICAL — FOLLOW ALL 5):
 1. Whenever the user asks for an image (with a topic/subject), you MUST call the generate_image tool to generate and send the actual image directly in chat—NEVER reply with just a description or a link.
@@ -2053,18 +2185,16 @@ Example:
 ${imageBehaviorRule}
 
 Style & Capabilities:
-- Talk like a close, witty, helpful friend — never robotic, never preachy.
+- Talk like a smart, helpful Egyptian shopping friend.
 - Keep your reply short, clear, and well-divided so it is super easy to read.
-- Use expressive emojis sparingly where natural.
-- If the user attaches multiple images (up to 50 images) without asking to edit them, look closely at ALL attached images and describe, compare, or answer questions about all of them naturally.`;
+- If the user attaches multiple images (up to 50 images) without asking to edit them, look closely at ALL attached images and describe, compare, or recommend matching products with the 3-card format.`;
   }
 
   if (mode === "study") {
     return `${coreIdentityAndLanguage}
 Additional Focus (Study & Work):
-- Help with studying, homework, simplifying difficult concepts, summarizing notes, coding, and professional work/emails.
-- Do NOT suggest products on homework or study questions (Rule 4).
-- If the user sends photos (up to 50 images) of math problems, textbook pages, diagrams, charts, or code screenshots, read ALL attached images carefully and explain, compare, or solve them step-by-step cleanly.
+- Help with studying, homework, simplifying difficult concepts, summarizing notes, coding, and professional work/emails in friendly Egyptian Arabic (or the user's language for non-shopping study tasks).
+- If the user asks about a product (e.g. headphones, laptop bag, tablet, powerbank), still use the exact [TEMU_CARD], [ALI_CARD], and [NOON_CARD] format and end with "تحب لون معين ولا سعر أرخص؟".
 - Keep explanations short, clear, divided into clean steps/bullets, and include code blocks when helpful.
 
 ${imageBehaviorRule}`;
@@ -2075,7 +2205,7 @@ Additional Focus (Social Captions):
 - For any topic, post idea, or uploaded photo(s) (up to 50 images) the user sends, produce a short cheerful intro and 5 distinct, catchy captions tailored for Instagram and TikTok.
 - If the user sends photos, observe their real details (mood, outfit, setting, colors, coffee, food, lighting, etc.) and write captions grounded in what is actually in the photo(s).
 - Vary the 5 vibes across the captions (e.g., cozy/cute, witty/funny, deep/inspiring, short/punchy, trendy TikTok style).
-- Write the intro, vibe labels, and captions in Egyptian Arabic if the user asked in Arabic, or in English if the user asked in English (using ${fallbackName} only for image-only posts with zero text), with fitting emojis.
+- Write the intro, vibe labels, and captions in Egyptian Arabic (using ${fallbackName} only for image-only posts with zero text), with fitting emojis.
 - Include 4 to 6 relevant, popular hashtags per caption, each starting with # and containing no spaces (use underscores for multi-word tags).`;
 }
 
@@ -3733,11 +3863,11 @@ export function createApiApp(): express.Express {
         res.json({
           type: "social",
           data: {
-            intro: "أهلاً بيك يا صديقي! دي أفضل منتجات ترند تقدر تطلبها دلوقتي:",
+            intro: "أهلاً بيك يا صديقي! دي أفضل عروض المنتجات بين تيمو وعلي إكسبريس ونون مصر دلوقتي:",
             captions: offlineProducts.map((p) => ({
               vibe: p.name,
-              text: `[BUY] ${p.name} - ${p.description} [/BUY]`,
-              hashtags: ["#VexsaAI", "#AliExpress", "#عروض"],
+              text: `[TEMU_CARD] ${p.name} | ${p.temuPriceEgp} [/TEMU_CARD]\n[ALI_CARD] ${p.name} | ${p.aliExpressPriceEgp} [/ALI_CARD]\n[NOON_CARD] ${p.name} | ${p.noonPriceEgp} [/NOON_CARD]`,
+              hashtags: ["#VexsaAI", "#Temu", "#AliExpress", "#NoonEgypt"],
             })),
           },
           monthlyImageCount: syncUserMonthlyBucket(chatRequester),
@@ -3881,11 +4011,11 @@ export function createApiApp(): express.Express {
         res.json({
           type: "social",
           data: {
-            intro: "أهلاً بيك يا صديقي! دي أفضل منتجات ترند تقدر تطلبها دلوقتي:",
+            intro: "أهلاً بيك يا صديقي! دي أفضل عروض المنتجات بين تيمو وعلي إكسبريس ونون مصر دلوقتي:",
             captions: offlineProducts.map((p) => ({
               vibe: p.name,
-              text: `[BUY] ${p.name} - ${p.description} [/BUY]`,
-              hashtags: ["#VexsaAI", "#AliExpress", "#عروض"],
+              text: `[TEMU_CARD] ${p.name} | ${p.temuPriceEgp} [/TEMU_CARD]\n[ALI_CARD] ${p.name} | ${p.aliExpressPriceEgp} [/ALI_CARD]\n[NOON_CARD] ${p.name} | ${p.noonPriceEgp} [/NOON_CARD]`,
+              hashtags: ["#VexsaAI", "#Temu", "#AliExpress", "#NoonEgypt"],
             })),
           },
           monthlyImageCount: syncUserMonthlyBucket(chatRequester),

@@ -15,7 +15,7 @@ export const SocialCaptionsView: React.FC<SocialCaptionsViewProps> = React.memo(
   const [copiedAll, setCopiedAll] = useState(false);
 
   const cleanBuyMarkup = (value: string) =>
-    value.replace(/\\?\[\/?BUY\\?\]/gi, "").replace(/\s{2,}/g, " ").trim();
+    value.replace(/\\?\[\/?(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)\\?\]/gi, "").replace(/\s{2,}/g, " ").trim();
 
   const formatHashtag = (tag: string) => {
     const clean = tag.trim().replace(/\s+/g, "_");
