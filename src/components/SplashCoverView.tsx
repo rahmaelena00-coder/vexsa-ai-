@@ -1,18 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Globe, LogIn } from "lucide-react";
 import { Language } from "../types";
-import { UI_TRANSLATIONS } from "../i18n";
+import { LANGUAGE_OPTIONS, UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { AdsterraNativeBanner } from "./AdsterraNativeBanner";
 
 export const VEXSA_COVER_IMAGE_URL =
   "/assets/aistudio/Meta_AI_916844397_2178807099666085_3191645054972267352_n_20261118_160320_48117c90.webp";
-
-const LANGUAGE_OPTIONS: { code: Language; label: string; nativeName: string }[] = [
-  { code: "ar", label: "عربي", nativeName: "العربية" },
-  { code: "en", label: "EN", nativeName: "English" },
-  { code: "fr", label: "FR", nativeName: "Français" },
-];
 
 interface SplashCoverViewProps {
   language: Language;
@@ -124,6 +118,8 @@ export const SplashCoverView: React.FC<SplashCoverViewProps> = ({
           <img
             src={VEXSA_COVER_IMAGE_URL}
             alt="Vexsa AI"
+            decoding="async"
+            fetchPriority="high"
             className="w-full max-h-[58dvh] aspect-[3/2] object-contain"
           />
         </div>

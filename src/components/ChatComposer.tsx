@@ -424,7 +424,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
               rows={2}
               dir="auto"
               aria-label={t.messageAria}
-              className="w-input w-full resize-none rounded-2xl border-0 px-1.5 py-1 text-[17px] sm:text-base disabled:opacity-50 focus:outline-none min-h-[52px] max-h-36 overflow-y-auto leading-relaxed"
+              className="w-input w-full resize-none rounded-2xl border-0 px-2 py-1.5 text-[16px] sm:text-base disabled:opacity-50 focus:outline-none min-h-[60px] sm:min-h-[68px] max-h-40 overflow-y-auto leading-relaxed"
             />
 
             <div className="mt-2 flex items-center justify-between gap-2 pt-1">
@@ -518,11 +518,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
             href="https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="AliExpress Offers 🔥 Up to 70% OFF"
+            aria-label={t.aliOffersBannerText}
             className="absolute inset-0 rounded-xl"
           />
-          <span className="relative z-10 pointer-events-none text-xs sm:text-sm font-bold tracking-tight">
-            AliExpress Offers 🔥 Up to 70% OFF
+          <span dir="auto" className="relative z-10 pointer-events-none text-xs sm:text-sm font-bold tracking-tight">
+            {t.aliOffersBannerText}
           </span>
           <a
             href="https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/"
@@ -530,7 +530,29 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
             rel="noopener noreferrer"
             className="relative z-10 inline-flex items-center justify-center rounded-lg bg-[#FFFFFF] hover:bg-purple-50 text-[#5B21B6] font-bold text-xs px-4 py-1.5 shadow-xs transition-colors no-underline"
           >
-            Check Offers Now
+            {t.checkOffersNow}
+          </a>
+        </div>
+
+        <div
+          dir="ltr"
+          className="mx-auto mt-2 w-full max-w-3xl grid grid-cols-2 gap-2"
+        >
+          <a
+            href="https://temu.to/k/efbdtum2x"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[44px] rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] px-3 py-2.5 flex items-center justify-center text-center text-xs sm:text-sm font-bold tracking-tight shadow-sm transition-colors no-underline"
+          >
+            <span dir="auto">{t.temuOffersBtn}</span>
+          </a>
+          <a
+            href="https://s.noon.com/6hqcwsuWAmk"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[44px] rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] px-3 py-2.5 flex items-center justify-center text-center text-xs sm:text-sm font-bold tracking-tight shadow-sm transition-colors no-underline"
+          >
+            <span dir="auto">{t.noonOffersBtn}</span>
           </a>
         </div>
 

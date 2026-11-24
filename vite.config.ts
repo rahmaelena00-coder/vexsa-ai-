@@ -11,6 +11,8 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: null,
+        manifestFilename: 'manifest.json',
         includeAssets: [
           'favicon.ico',
           'apple-touch-icon.png',
@@ -23,10 +25,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Vexsa AI 🔮',
+          name: 'Vexsa AI',
           short_name: 'Vexsa AI',
           description:
-            'Smart multilingual AI companion for chat, study, work, image generation, and social captions.',
+            'Smart multilingual AI shopping & chat companion.',
           theme_color: '#000000',
           background_color: '#000000',
           display: 'standalone',
@@ -70,7 +72,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           skipWaiting: true,
@@ -109,8 +111,9 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
           type: 'module',
+          navigateFallback: 'index.html',
         },
       }),
     ],

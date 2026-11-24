@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { Language } from "../types";
 
 const TEMU_AFFILIATE_URL = "https://temu.to/k/efbdtum2x";
 const ALIEXPRESS_AFFILIATE_URL =
@@ -7,8 +8,258 @@ const ALIEXPRESS_AFFILIATE_URL =
 const NOON_AFFILIATE_URL = "https://s.noon.com/6hqcwsuWAmk";
 const TEMU_COUPON_CODE = "aly244591";
 
+interface CardLocaleStrings {
+  priceMayChange: string;
+  codeLabel: string;
+  temu: {
+    defaultPrice: string;
+    titleSuffix: (name: string) => string;
+    promo: string;
+    button: (name: string) => string;
+    bareBtn: string;
+  };
+  ali: {
+    defaultPrice: string;
+    titleSuffix: (name: string) => string;
+    promo: string;
+    button: (name: string) => string;
+    bareBtn: string;
+    buyLegacyBtn: string;
+  };
+  noon: {
+    defaultPrice: string;
+    titleSuffix: (name: string) => string;
+    promo: string;
+    button: (name: string) => string;
+    bareBtn: string;
+  };
+}
+
+const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
+  ar: {
+    priceMayChange: "السعر ممكن يتغير، افتح الرابط للتأكيد",
+    codeLabel: "الكود:",
+    temu: {
+      defaultPrice: "السعر متاح على تيمو",
+      titleSuffix: (name) => `${name} — من تيمو`,
+      promo: "خصم 30% + كوبون 3000 جنيه",
+      button: (name) => `ابحث عن ${name} في تيمو 🔥`,
+      bareBtn: "اشتري من تيمو 🔥",
+    },
+    ali: {
+      defaultPrice: "السعر متاح على علي إكسبريس",
+      titleSuffix: (name) => `${name} — من علي إكسبريس`,
+      promo: "خصم يصل لـ 70% + شحن مجاني",
+      button: (name) => `ابحث عن ${name} في علي إكسبريس ❤️`,
+      bareBtn: "اشتري من علي إكسبريس ❤️",
+      buyLegacyBtn: "اشتري من علي إكسبريس 🔥",
+    },
+    noon: {
+      defaultPrice: "السعر متاح على نون مصر",
+      titleSuffix: (name) => `${name} — من نون مصر`,
+      promo: "توصيل سريع في مصر + الدفع عند الاستلام",
+      button: (name) => `ابحث عن ${name} في نون مصر 🇪🇬`,
+      bareBtn: "اشتري من نون مصر 🇪🇬",
+    },
+  },
+  en: {
+    priceMayChange: "Price may change, open the link to confirm",
+    codeLabel: "Code:",
+    temu: {
+      defaultPrice: "Check live price on Temu",
+      titleSuffix: (name) => `${name} — on Temu`,
+      promo: "30% discount + 3000 EGP coupon",
+      button: (name) => `Search ${name} on Temu 🔥`,
+      bareBtn: "Buy from Temu 🔥",
+    },
+    ali: {
+      defaultPrice: "Check live price on AliExpress",
+      titleSuffix: (name) => `${name} — on AliExpress`,
+      promo: "Up to 70% discount + Free shipping",
+      button: (name) => `Search ${name} on AliExpress ❤️`,
+      bareBtn: "Buy from AliExpress ❤️",
+      buyLegacyBtn: "Buy from AliExpress 🔥",
+    },
+    noon: {
+      defaultPrice: "Check live price on Noon Egypt",
+      titleSuffix: (name) => `${name} — on Noon Egypt`,
+      promo: "Fast delivery in Egypt + Cash on delivery",
+      button: (name) => `Search ${name} on Noon Egypt 🇪🇬`,
+      bareBtn: "Buy from Noon Egypt 🇪🇬",
+    },
+  },
+  fr: {
+    priceMayChange: "Le prix peut changer, ouvrez le lien pour confirmer",
+    codeLabel: "Code :",
+    temu: {
+      defaultPrice: "Voir le prix en direct sur Temu",
+      titleSuffix: (name) => `${name} — sur Temu`,
+      promo: "30% de réduction + coupon 3000 EGP",
+      button: (name) => `Rechercher ${name} sur Temu 🔥`,
+      bareBtn: "Acheter sur Temu 🔥",
+    },
+    ali: {
+      defaultPrice: "Voir le prix en direct sur AliExpress",
+      titleSuffix: (name) => `${name} — sur AliExpress`,
+      promo: "Jusqu'à -70% + Livraison gratuite",
+      button: (name) => `Rechercher ${name} sur AliExpress ❤️`,
+      bareBtn: "Acheter sur AliExpress ❤️",
+      buyLegacyBtn: "Acheter sur AliExpress 🔥",
+    },
+    noon: {
+      defaultPrice: "Voir le prix en direct sur Noon Egypt",
+      titleSuffix: (name) => `${name} — sur Noon Egypt`,
+      promo: "Livraison rapide + Paiement à la livraison",
+      button: (name) => `Rechercher ${name} sur Noon Egypt 🇪🇬`,
+      bareBtn: "Acheter sur Noon Egypt 🇪🇬",
+    },
+  },
+  es: {
+    priceMayChange: "El precio puede variar, abre el enlace para confirmar",
+    codeLabel: "Código:",
+    temu: {
+      defaultPrice: "Ver precio actual en Temu",
+      titleSuffix: (name) => `${name} — en Temu`,
+      promo: "30% de descuento + cupón de 3000 EGP",
+      button: (name) => `Buscar ${name} en Temu 🔥`,
+      bareBtn: "Comprar en Temu 🔥",
+    },
+    ali: {
+      defaultPrice: "Ver precio actual en AliExpress",
+      titleSuffix: (name) => `${name} — en AliExpress`,
+      promo: "Hasta 70% de descuento + Envío gratis",
+      button: (name) => `Buscar ${name} en AliExpress ❤️`,
+      bareBtn: "Comprar en AliExpress ❤️",
+      buyLegacyBtn: "Comprar en AliExpress 🔥",
+    },
+    noon: {
+      defaultPrice: "Ver precio actual en Noon Egypt",
+      titleSuffix: (name) => `${name} — en Noon Egypt`,
+      promo: "Entrega rápida + Pago contra reembolso",
+      button: (name) => `Buscar ${name} en Noon Egypt 🇪🇬`,
+      bareBtn: "Comprar en Noon Egypt 🇪🇬",
+    },
+  },
+  de: {
+    priceMayChange: "Preis kann sich ändern, Link zum Bestätigen öffnen",
+    codeLabel: "Code:",
+    temu: {
+      defaultPrice: "Aktuellen Preis auf Temu ansehen",
+      titleSuffix: (name) => `${name} — auf Temu`,
+      promo: "30% Rabatt + 3000 EGP Gutschein",
+      button: (name) => `${name} auf Temu suchen 🔥`,
+      bareBtn: "Auf Temu kaufen 🔥",
+    },
+    ali: {
+      defaultPrice: "Aktuellen Preis auf AliExpress ansehen",
+      titleSuffix: (name) => `${name} — auf AliExpress`,
+      promo: "Bis zu 70% Rabatt + Gratisversand",
+      button: (name) => `${name} auf AliExpress suchen ❤️`,
+      bareBtn: "Auf AliExpress kaufen ❤️",
+      buyLegacyBtn: "Auf AliExpress kaufen 🔥",
+    },
+    noon: {
+      defaultPrice: "Aktuellen Preis auf Noon Egypt ansehen",
+      titleSuffix: (name) => `${name} — auf Noon Egypt`,
+      promo: "Schnelle Lieferung + Nachnahme",
+      button: (name) => `${name} auf Noon Egypt suchen 🇪🇬`,
+      bareBtn: "Auf Noon Egypt kaufen 🇪🇬",
+    },
+  },
+  pt: {
+    priceMayChange: "O preço pode mudar, abra o link para confirmar",
+    codeLabel: "Código:",
+    temu: {
+      defaultPrice: "Ver preço atual na Temu",
+      titleSuffix: (name) => `${name} — na Temu`,
+      promo: "30% de desconto + cupom de 3000 EGP",
+      button: (name) => `Buscar ${name} na Temu 🔥`,
+      bareBtn: "Comprar na Temu 🔥",
+    },
+    ali: {
+      defaultPrice: "Ver preço atual no AliExpress",
+      titleSuffix: (name) => `${name} — no AliExpress`,
+      promo: "Até 70% de desconto + Frete grátis",
+      button: (name) => `Buscar ${name} no AliExpress ❤️`,
+      bareBtn: "Comprar no AliExpress ❤️",
+      buyLegacyBtn: "Comprar no AliExpress 🔥",
+    },
+    noon: {
+      defaultPrice: "Ver preço atual na Noon Egypt",
+      titleSuffix: (name) => `${name} — na Noon Egypt`,
+      promo: "Entrega rápida + Pagamento na entrega",
+      button: (name) => `Buscar ${name} na Noon Egypt 🇪🇬`,
+      bareBtn: "Comprar na Noon Egypt 🇪🇬",
+    },
+  },
+  it: {
+    priceMayChange: "Il prezzo può variare, apri il link per confermare",
+    codeLabel: "Codice:",
+    temu: {
+      defaultPrice: "Vedi prezzo attuale su Temu",
+      titleSuffix: (name) => `${name} — su Temu`,
+      promo: "30% di sconto + coupon 3000 EGP",
+      button: (name) => `Cerca ${name} su Temu 🔥`,
+      bareBtn: "Acquista su Temu 🔥",
+    },
+    ali: {
+      defaultPrice: "Vedi prezzo attuale su AliExpress",
+      titleSuffix: (name) => `${name} — su AliExpress`,
+      promo: "Fino al 70% di sconto + Spedizione gratuita",
+      button: (name) => `Cerca ${name} su AliExpress ❤️`,
+      bareBtn: "Acquista su AliExpress ❤️",
+      buyLegacyBtn: "Acquista su AliExpress 🔥",
+    },
+    noon: {
+      defaultPrice: "Vedi prezzo attuale su Noon Egypt",
+      titleSuffix: (name) => `${name} — su Noon Egypt`,
+      promo: "Consegna rapida + Pagamento alla consegna",
+      button: (name) => `Cerca ${name} su Noon Egypt 🇪🇬`,
+      bareBtn: "Acquista su Noon Egypt 🇪🇬",
+    },
+  },
+  tr: {
+    priceMayChange: "Fiyat değişebilir, onaylamak için bağlantıyı aç",
+    codeLabel: "Kod:",
+    temu: {
+      defaultPrice: "Temu'daki güncel fiyatı gör",
+      titleSuffix: (name) => `${name} — Temu'da`,
+      promo: "%30 indirim + 3000 EGP kupon",
+      button: (name) => `Temu'da ${name} ara 🔥`,
+      bareBtn: "Temu'dan Satın Al 🔥",
+    },
+    ali: {
+      defaultPrice: "AliExpress'teki güncel fiyatı gör",
+      titleSuffix: (name) => `${name} — AliExpress'te`,
+      promo: "%70'e varan indirim + Ücretsiz kargo",
+      button: (name) => `AliExpress'te ${name} ara ❤️`,
+      bareBtn: "AliExpress'ten Satın Al ❤️",
+      buyLegacyBtn: "AliExpress'ten Satın Al 🔥",
+    },
+    noon: {
+      defaultPrice: "Noon Egypt'teki güncel fiyatı gör",
+      titleSuffix: (name) => `${name} — Noon Egypt'te`,
+      promo: "Hızlı teslimat + Kapıda ödeme",
+      button: (name) => `Noon Egypt'te ${name} ara 🇪🇬`,
+      bareBtn: "Noon Egypt'ten Satın Al 🇪🇬",
+    },
+  },
+};
+
+function resolveCardLang(
+  text: string,
+  uiLang: Language,
+  messageHasArabic: boolean
+): Language {
+  if (/[\u0600-\u06FF]/.test(text) || messageHasArabic) {
+    return "ar";
+  }
+  return uiLang === "ar" ? "en" : uiLang;
+}
+
 interface MarkdownRendererProps {
   content: string;
+  language?: Language;
   copyLabel?: string;
   copiedLabel?: string;
 }
@@ -31,8 +282,14 @@ function stripSpecialTags(text: string): string {
     .replace(/\[(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)[^\]]*$/i, "");
 }
 
-function renderInlineFormatting(text: string): React.ReactNode[] {
+function renderInlineFormatting(
+  text: string,
+  uiLang: Language,
+  messageHasArabic: boolean
+): React.ReactNode[] {
   const sanitized = stripSpecialTags(text);
+  const inlineLang = resolveCardLang(sanitized, uiLang, messageHasArabic);
+  const strings = CARD_STRINGS[inlineLang];
   // Split by markdown links [text](url), approved bare URLs, inline code `...`, and bold **...**
   const parts = sanitized.split(
     /(\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s<>()]+|`[^`]+`|\*\*[^*]+\*\*)/g
@@ -52,7 +309,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            {label || "Buy from Temu"}
+            {label || strings.temu.bareBtn}
           </a>
         );
       }
@@ -65,7 +322,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            {label || "Buy from AliExpress"}
+            {label || strings.ali.bareBtn}
           </a>
         );
       }
@@ -78,7 +335,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            {label || "Buy from Noon Egypt"}
+            {label || strings.noon.bareBtn}
           </a>
         );
       }
@@ -96,7 +353,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            اشتري من تيمو 🔥
+            {strings.temu.bareBtn}
           </a>
         );
       }
@@ -109,7 +366,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            اشتري من علي إكسبريس ❤️
+            {strings.ali.bareBtn}
           </a>
         );
       }
@@ -122,7 +379,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            اشتري من نون مصر 🇪🇬
+            {strings.noon.bareBtn}
           </a>
         );
       }
@@ -151,28 +408,33 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
   });
 }
 
-function parseCardFields(rawInner: string, defaultPriceAr: string, defaultPriceEn: string) {
+function parseCardFields(
+  rawInner: string,
+  defaultPrice: string
+) {
   const cleaned = stripSpecialTags(rawInner).trim();
   const pipeIdx = cleaned.indexOf("|");
   const name = (pipeIdx >= 0 ? cleaned.slice(0, pipeIdx) : cleaned).trim();
   const rawPrice = pipeIdx >= 0 ? cleaned.slice(pipeIdx + 1).trim() : "";
-  const isArabic = /[\u0600-\u06FF]/.test(cleaned);
-  const price =
-    rawPrice || (isArabic ? defaultPriceAr : defaultPriceEn);
-  return { name, price, isArabic };
+  const price = rawPrice || defaultPrice;
+  return { name, price, cleaned };
 }
 
-function TemuProductCard({ rawInner }: { rawInner: string }) {
-  const { name, price, isArabic } = parseCardFields(
-    rawInner,
-    "حوالي 480 جنيه مصري",
-    "Approx. 480 EGP"
-  );
+function TemuProductCard({
+  rawInner,
+  cardLang,
+}: {
+  rawInner: string;
+  cardLang: Language;
+}) {
+  const strings = CARD_STRINGS[cardLang];
+  const { name, price } = parseCardFields(rawInner, strings.temu.defaultPrice);
   if (!name) return null;
+  const isRtl = cardLang === "ar";
 
   return (
     <div
-      dir={isArabic ? "rtl" : "ltr"}
+      dir={isRtl ? "rtl" : "ltr"}
       className="w-surface rounded-2xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-4 flex flex-col justify-between gap-3"
     >
       <div className="space-y-2">
@@ -183,28 +445,22 @@ function TemuProductCard({ rawInner }: { rawInner: string }) {
         </div>
 
         <h4 className="font-bold text-[15px] leading-snug text-[#000000] dark:text-[#FFFFFF]">
-          {name}
+          {strings.temu.titleSuffix(name)}
         </h4>
 
         <div className="text-sm leading-relaxed text-[#000000] dark:text-[#FFFFFF]">
           <span className="font-bold">{price}</span>
           <span className="block text-xs w-muted mt-0.5">
-            {isArabic
-              ? "السعر ممكن يتغير، افتح الرابط للتأكيد"
-              : "Price may change, open the link to confirm"}
+            {strings.priceMayChange}
           </span>
         </div>
 
         <p className="text-xs font-semibold text-[#C2410C] dark:text-[#FDBA74]">
-          {isArabic
-            ? "خصم 30% + كوبون 3000 جنيه"
-            : "30% discount + 3000 EGP coupon"}
+          {strings.temu.promo}
         </p>
 
         <div className="flex items-center gap-2 text-xs">
-          <span className="w-muted font-medium">
-            {isArabic ? "الكود:" : "Code:"}
-          </span>
+          <span className="w-muted font-medium">{strings.codeLabel}</span>
           <code
             dir="ltr"
             className="rounded-md border border-[#E5E5E5] dark:border-[#2A2A2A] px-2 py-0.5 font-mono font-bold text-[#000000] dark:text-[#FFFFFF] select-all"
@@ -218,25 +474,29 @@ function TemuProductCard({ rawInner }: { rawInner: string }) {
         href={TEMU_AFFILIATE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex w-full items-center justify-center rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2.5 min-h-[42px] shadow-xs transition-colors cursor-pointer no-underline"
+        className="inline-flex w-full items-center justify-center text-center rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] font-bold text-xs sm:text-sm px-3 py-2.5 min-h-[42px] shadow-xs transition-colors cursor-pointer no-underline"
       >
-        {isArabic ? "اشتري من تيمو 🔥" : "Buy from Temu"}
+        {strings.temu.button(name)}
       </a>
     </div>
   );
 }
 
-function AliExpressProductCard({ rawInner }: { rawInner: string }) {
-  const { name, price, isArabic } = parseCardFields(
-    rawInner,
-    "حوالي 450 جنيه مصري",
-    "Approx. 450 EGP"
-  );
+function AliExpressProductCard({
+  rawInner,
+  cardLang,
+}: {
+  rawInner: string;
+  cardLang: Language;
+}) {
+  const strings = CARD_STRINGS[cardLang];
+  const { name, price } = parseCardFields(rawInner, strings.ali.defaultPrice);
   if (!name) return null;
+  const isRtl = cardLang === "ar";
 
   return (
     <div
-      dir={isArabic ? "rtl" : "ltr"}
+      dir={isRtl ? "rtl" : "ltr"}
       className="w-surface rounded-2xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-4 flex flex-col justify-between gap-3"
     >
       <div className="space-y-2">
@@ -247,22 +507,18 @@ function AliExpressProductCard({ rawInner }: { rawInner: string }) {
         </div>
 
         <h4 className="font-bold text-[15px] leading-snug text-[#000000] dark:text-[#FFFFFF]">
-          {name}
+          {strings.ali.titleSuffix(name)}
         </h4>
 
         <div className="text-sm leading-relaxed text-[#000000] dark:text-[#FFFFFF]">
           <span className="font-bold">{price}</span>
           <span className="block text-xs w-muted mt-0.5">
-            {isArabic
-              ? "السعر ممكن يتغير، افتح الرابط للتأكيد"
-              : "Price may change, open the link to confirm"}
+            {strings.priceMayChange}
           </span>
         </div>
 
         <p className="text-xs font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
-          {isArabic
-            ? "خصم يصل لـ 70% + شحن مجاني"
-            : "Up to 70% discount + Free shipping"}
+          {strings.ali.promo}
         </p>
       </div>
 
@@ -270,25 +526,29 @@ function AliExpressProductCard({ rawInner }: { rawInner: string }) {
         href={ALIEXPRESS_AFFILIATE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex w-full items-center justify-center rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2.5 min-h-[42px] shadow-xs transition-colors cursor-pointer no-underline"
+        className="inline-flex w-full items-center justify-center text-center rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] font-bold text-xs sm:text-sm px-3 py-2.5 min-h-[42px] shadow-xs transition-colors cursor-pointer no-underline"
       >
-        {isArabic ? "اشتري من علي إكسبريس ❤️" : "Buy from AliExpress"}
+        {strings.ali.button(name)}
       </a>
     </div>
   );
 }
 
-function NoonProductCard({ rawInner }: { rawInner: string }) {
-  const { name, price, isArabic } = parseCardFields(
-    rawInner,
-    "حوالي 550 جنيه مصري",
-    "Approx. 550 EGP"
-  );
+function NoonProductCard({
+  rawInner,
+  cardLang,
+}: {
+  rawInner: string;
+  cardLang: Language;
+}) {
+  const strings = CARD_STRINGS[cardLang];
+  const { name, price } = parseCardFields(rawInner, strings.noon.defaultPrice);
   if (!name) return null;
+  const isRtl = cardLang === "ar";
 
   return (
     <div
-      dir={isArabic ? "rtl" : "ltr"}
+      dir={isRtl ? "rtl" : "ltr"}
       className="w-surface rounded-2xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-4 flex flex-col justify-between gap-3"
     >
       <div className="space-y-2">
@@ -299,22 +559,18 @@ function NoonProductCard({ rawInner }: { rawInner: string }) {
         </div>
 
         <h4 className="font-bold text-[15px] leading-snug text-[#000000] dark:text-[#FFFFFF]">
-          {name}
+          {strings.noon.titleSuffix(name)}
         </h4>
 
         <div className="text-sm leading-relaxed text-[#000000] dark:text-[#FFFFFF]">
           <span className="font-bold">{price}</span>
           <span className="block text-xs w-muted mt-0.5">
-            {isArabic
-              ? "السعر ممكن يتغير، افتح الرابط للتأكيد"
-              : "Price may change, open the link to confirm"}
+            {strings.priceMayChange}
           </span>
         </div>
 
         <p className="text-xs font-semibold text-[#92400E] dark:text-[#FDE047]">
-          {isArabic
-            ? "توصيل سريع في مصر + الدفع عند الاستلام"
-            : "Fast delivery in Egypt + Cash on delivery"}
+          {strings.noon.promo}
         </p>
       </div>
 
@@ -322,18 +578,22 @@ function NoonProductCard({ rawInner }: { rawInner: string }) {
         href={NOON_AFFILIATE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex w-full items-center justify-center rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] font-bold text-xs sm:text-sm px-4 py-2.5 min-h-[42px] shadow-xs transition-colors cursor-pointer no-underline"
+        className="inline-flex w-full items-center justify-center text-center rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] font-bold text-xs sm:text-sm px-3 py-2.5 min-h-[42px] shadow-xs transition-colors cursor-pointer no-underline"
       >
-        {isArabic ? "اشتري من نون مصر 🇪🇬" : "Buy from Noon Egypt"}
+        {strings.noon.button(name)}
       </a>
     </div>
   );
 }
 
-function renderTextWithBuyButtons(text: string): React.ReactNode {
+function renderTextWithBuyButtons(
+  text: string,
+  uiLang: Language,
+  messageHasArabic: boolean
+): React.ReactNode {
   const buyBlockRegex = /(\[BUY\][\s\S]*?\[\/BUY\])/gi;
   if (!/\[BUY\]/i.test(text) && !/\[\/BUY\]/i.test(text)) {
-    return renderInlineFormatting(text);
+    return renderInlineFormatting(text, uiLang, messageHasArabic);
   }
 
   const chunks = text.split(buyBlockRegex);
@@ -342,10 +602,12 @@ function renderTextWithBuyButtons(text: string): React.ReactNode {
     if (buyMatch) {
       const productText = stripSpecialTags(buyMatch[1]).trim();
       if (!productText) return null;
+      const buyLang = resolveCardLang(productText, uiLang, messageHasArabic);
+      const strings = CARD_STRINGS[buyLang];
       return (
         <div key={`buy-${idx}`} className="my-2 flex flex-col items-start gap-2">
           <div dir="auto" className="leading-[1.75] text-[#000000] dark:text-[#FFFFFF]">
-            {renderInlineFormatting(productText)}
+            {renderInlineFormatting(productText, uiLang, messageHasArabic)}
           </div>
           <a
             href={ALIEXPRESS_AFFILIATE_URL}
@@ -353,7 +615,7 @@ function renderTextWithBuyButtons(text: string): React.ReactNode {
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            اشتري من علي إكسبريس 🔥
+            {strings.ali.buyLegacyBtn}
           </a>
         </div>
       );
@@ -361,7 +623,11 @@ function renderTextWithBuyButtons(text: string): React.ReactNode {
 
     const cleaned = stripSpecialTags(chunk);
     if (!cleaned.trim()) return null;
-    return <React.Fragment key={`txt-${idx}`}>{renderInlineFormatting(cleaned)}</React.Fragment>;
+    return (
+      <React.Fragment key={`txt-${idx}`}>
+        {renderInlineFormatting(cleaned, uiLang, messageHasArabic)}
+      </React.Fragment>
+    );
   });
 }
 
@@ -409,7 +675,8 @@ function CodeBlock({
 }
 
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
-  ({ content, copyLabel, copiedLabel }) => {
+  ({ content, language = "en", copyLabel, copiedLabel }) => {
+    const messageHasArabic = /[\u0600-\u06FF]/.test(content);
     // Split content into code blocks and regular text blocks
     const segments = content.split(/(```[\s\S]*?```)/g);
 
@@ -419,13 +686,13 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
           if (segment.startsWith("```") && segment.endsWith("```")) {
             const inner = segment.slice(3, -3);
             const firstNewline = inner.indexOf("\n");
-            const language = firstNewline !== -1 ? inner.slice(0, firstNewline).trim() : "";
+            const langTag = firstNewline !== -1 ? inner.slice(0, firstNewline).trim() : "";
             const code = firstNewline !== -1 ? inner.slice(firstNewline + 1) : inner;
             return (
               <CodeBlock
                 key={segIdx}
                 code={code.trimEnd()}
-                language={language}
+                language={langTag}
                 copyLabel={copyLabel}
                 copiedLabel={copiedLabel}
               />
@@ -478,15 +745,32 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
                 key={`${keyPrefix}-cards`}
                 className={`my-2.5 grid ${gridCols} gap-3`}
               >
-                {cards.map((card) =>
-                  card.kind === "temu" ? (
-                    <TemuProductCard key={card.key} rawInner={card.inner} />
+                {cards.map((card) => {
+                  const cardLang = resolveCardLang(
+                    card.inner,
+                    language,
+                    messageHasArabic
+                  );
+                  return card.kind === "temu" ? (
+                    <TemuProductCard
+                      key={card.key}
+                      rawInner={card.inner}
+                      cardLang={cardLang}
+                    />
                   ) : card.kind === "ali" ? (
-                    <AliExpressProductCard key={card.key} rawInner={card.inner} />
+                    <AliExpressProductCard
+                      key={card.key}
+                      rawInner={card.inner}
+                      cardLang={cardLang}
+                    />
                   ) : (
-                    <NoonProductCard key={card.key} rawInner={card.inner} />
-                  )
-                )}
+                    <NoonProductCard
+                      key={card.key}
+                      rawInner={card.inner}
+                      cardLang={cardLang}
+                    />
+                  );
+                })}
               </div>
             );
           };
@@ -498,7 +782,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
                 <ol key={`${keyPrefix}-ol`} className="list-decimal list-inside space-y-1.5 ps-1 text-[#000000] dark:text-[#FFFFFF]">
                   {listItems.items.map((item, i) => (
                     <li key={i} dir="auto" className="leading-[1.7]">
-                      {renderTextWithBuyButtons(item)}
+                      {renderTextWithBuyButtons(item, language, messageHasArabic)}
                     </li>
                   ))}
                 </ol>
@@ -509,7 +793,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
                   {listItems.items.map((item, i) => (
                     <li key={i} dir="auto" className="flex items-start gap-2 leading-[1.7]">
                       <span className="mt-2.5 h-1.5 w-1.5 rounded-full bg-[#000000] dark:bg-[#FFFFFF] shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 flex-1">{renderTextWithBuyButtons(item)}</span>
+                      <span className="min-w-0 flex-1">
+                        {renderTextWithBuyButtons(item, language, messageHasArabic)}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -554,7 +840,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
               flushList(key);
               elements.push(
                 <h4 key={key} dir="auto" className="font-display text-base font-bold text-[#000000] dark:text-[#FFFFFF] pt-1">
-                  {renderTextWithBuyButtons(line.slice(4))}
+                  {renderTextWithBuyButtons(line.slice(4), language, messageHasArabic)}
                 </h4>
               );
               return;
@@ -565,7 +851,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
               const headingText = line.replace(/^#{1,2}\s+/, "");
               elements.push(
                 <h3 key={key} dir="auto" className="font-display text-[17px] font-bold text-[#000000] dark:text-[#FFFFFF] pt-1.5">
-                  {renderTextWithBuyButtons(headingText)}
+                  {renderTextWithBuyButtons(headingText, language, messageHasArabic)}
                 </h3>
               );
               return;
@@ -591,13 +877,13 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
             if (/\[BUY\]/i.test(line) || /\[\/BUY\]/i.test(line)) {
               elements.push(
                 <div key={key} dir="auto" className="leading-[1.75]">
-                  {renderTextWithBuyButtons(line)}
+                  {renderTextWithBuyButtons(line, language, messageHasArabic)}
                 </div>
               );
             } else {
               elements.push(
                 <p key={key} dir="auto" className="leading-[1.75]">
-                  {renderInlineFormatting(line)}
+                  {renderInlineFormatting(line, language, messageHasArabic)}
                 </p>
               );
             }

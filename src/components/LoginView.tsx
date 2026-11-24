@@ -15,7 +15,7 @@ import {
   User,
 } from "lucide-react";
 import { Language, UserProfile } from "../types";
-import { UI_TRANSLATIONS } from "../i18n";
+import { LANGUAGE_OPTIONS, UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { AdsterraNativeBanner } from "./AdsterraNativeBanner";
 import { mapSupabaseUser, supabase } from "../lib/supabase";
@@ -25,12 +25,6 @@ import {
   formatInternationalPhone,
   isValidInternationalPhone,
 } from "../data/countries";
-
-const LANGUAGE_OPTIONS: { code: Language; label: string; nativeName: string }[] = [
-  { code: "ar", label: "عربي", nativeName: "العربية" },
-  { code: "en", label: "EN", nativeName: "English" },
-  { code: "fr", label: "FR", nativeName: "Français" },
-];
 
 interface LoginViewProps {
   language: Language;
@@ -318,11 +312,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   return (
     <div className="w-surface relative min-h-[100dvh] w-full flex flex-col overflow-hidden transition-colors">
-      {/* Blurred ChatGPT-style Chat Background */}
+      {/* Subtle ChatGPT-style Chat Background (lightweight for fast mobile rendering) */}
       <div
         dir={isRtl ? "rtl" : "ltr"}
         aria-hidden="true"
-        className="w-surface pointer-events-none select-none fixed inset-0 z-0 flex flex-col items-center justify-center px-4 blur-md scale-[1.02]"
+        className="w-surface pointer-events-none select-none fixed inset-0 z-0 flex flex-col items-center justify-center px-4 opacity-15"
       >
         <div className="w-full max-w-2xl mx-auto flex flex-col items-center text-center space-y-5">
           <div className="w-card w-14 h-14 rounded-full border flex items-center justify-center">
@@ -407,22 +401,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </span>
             <span
               dir="auto"
-              className="font-display text-sm sm:text-xl font-extrabold tracking-tight text-[#000000] dark:text-[#FFFFFF] whitespace-nowrap"
+              className="font-display text-xs sm:text-xl font-extrabold tracking-tight text-[#000000] dark:text-[#FFFFFF] whitespace-nowrap"
             >
               {t.brandName}
             </span>
           </div>
 
-          {/* Top-Right: Download App + Login Button */}
+          {/* Top-Right: Download Vexsa App + Login Button */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <PWAInstallButton language={language} variant="header" />
             <button
               type="button"
               onClick={focusLoginForm}
-              className="w-btn-primary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-sm px-2.5 sm:px-5 min-h-[34px] sm:min-h-[40px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              aria-label={t.loginBtn}
+              className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-sm px-2 sm:px-4 min-h-[34px] sm:min-h-[38px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
-              <LogIn className="w-3 h-3 sm:w-4 sm:h-4 shrink-0" />
-              <span>{t.loginBtn}</span>
+              <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span className="hidden sm:inline">{t.loginBtn}</span>
             </button>
           </div>
         </div>

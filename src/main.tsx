@@ -53,36 +53,15 @@ class AppErrorBoundary extends React.Component<
 
 try {
   if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-    if (import.meta.env.DEV) {
-      void navigator.serviceWorker
-        .getRegistrations()
-        .then((registrations) => {
-          for (const reg of registrations) {
-            void reg.unregister();
-          }
-        })
-        .catch(() => {});
-      if ('caches' in window) {
-        void caches
-          .keys()
-          .then((keys) => {
-            for (const key of keys) {
-              void caches.delete(key);
-            }
-          })
-          .catch(() => {});
-      }
-    } else {
-      const updateSW = registerSW({
-        immediate: true,
-        onNeedRefresh() {
-          void updateSW(true);
-        },
-        onRegisterError() {
-          // Never block app rendering if service worker registration fails
-        },
-      });
-    }
+    const updateSW = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        void updateSW(true);
+      },
+      onRegisterError() {
+        // Never block app rendering if service worker registration fails
+      },
+    });
   }
 } catch {
   // Ignore service worker initialization errors in restricted environments

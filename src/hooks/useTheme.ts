@@ -2,70 +2,39 @@ import { useCallback, useEffect, useState } from "react";
 
 export type Theme = "light" | "dark";
 
-const THEME_STORAGE_KEY = "wameed_theme_v1";
+const THEME_STORAGE_KEY = "vexsa_theme_v2";
 
 export function getSystemTheme(): Theme {
-  if (typeof window === "undefined" || !window.matchMedia) {
-    return "light";
-  }
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return "dark";
 }
 
 export function applyThemeToDocument(theme: Theme): void {
   if (typeof document === "undefined") return;
-  document.documentElement.style.colorScheme = theme;
+  const root = document.documentElement;
+  root.classList.toggle("dark", theme === "dark");
+  root.classList.toggle("light", theme === "light");
+  root.style.colorScheme = theme;
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => getSystemTheme());
-
-  useEffect(() => {
+  const [theme, setTheme] = useState<Theme>(() => {
     try {
-      localStorage.removeItem(THEME_STORAGE_KEY);
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark") return saved;
     } catch {
       // Ignore storage errors
     }
-  }, []);
+    return "dark";
+  });
 
   useEffect(() => {
     applyThemeToDocument(theme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
   }, [theme]);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) {
-      return;
-    }
-
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const syncFromSystem = () => {
-      setTheme(mediaQuery.matches ? "dark" : "light");
-    };
-
-    const handleChange = (e: MediaQueryListEvent) => {
-      setTheme(e.matches ? "dark" : "light");
-    };
-
-    syncFromSystem();
-
-    if (typeof mediaQuery.addEventListener === "function") {
-      mediaQuery.addEventListener("change", handleChange);
-    } else if (typeof mediaQuery.addListener === "function") {
-      mediaQuery.addListener(handleChange);
-    }
-
-    window.addEventListener("focus", syncFromSystem);
-    document.addEventListener("visibilitychange", syncFromSystem);
-
-    return () => {
-      if (typeof mediaQuery.removeEventListener === "function") {
-        mediaQuery.removeEventListener("change", handleChange);
-      } else if (typeof mediaQuery.removeListener === "function") {
-        mediaQuery.removeListener(handleChange);
-      }
-      window.removeEventListener("focus", syncFromSystem);
-      document.removeEventListener("visibilitychange", syncFromSystem);
-    };
-  }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));

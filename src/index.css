@@ -1,11 +1,33 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --font-display: 'Cairo', system-ui, -apple-system, sans-serif;
   --font-body: 'IBM Plex Sans Arabic', 'Cairo', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-  color-scheme: light dark;
+  color-scheme: dark;
+  --w-bg: #000000;
+  --w-text: #FFFFFF;
+  --w-text-muted: #A3A3A3;
+  --w-card: #141414;
+  --w-card-alt: #222222;
+  --w-border: #2A2A2A;
+  --w-btn: #FFFFFF;
+  --w-btn-hover: #E5E5E5;
+  --w-btn-text: #000000;
+  --w-user-bg: #FFFFFF;
+  --w-user-text: #000000;
+  --w-assistant-bg: #141414;
+  --w-assistant-text: #FFFFFF;
+  --w-danger-bg: #1A1A1A;
+  --w-danger-border: #2A2A2A;
+  --w-danger-text: #FFFFFF;
+  --w-overlay: #000000;
+}
+
+:root.light {
+  color-scheme: light;
   --w-bg: #FFFFFF;
   --w-text: #000000;
   --w-text-muted: #525252;
@@ -25,62 +47,25 @@
   --w-overlay: #000000;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --w-bg: #FFFFFF;
-    --w-text: #000000;
-    --w-text-muted: #525252;
-    --w-card: #F5F5F5;
-    --w-card-alt: #EBEBEB;
-    --w-border: #E5E5E5;
-    --w-btn: #000000;
-    --w-btn-hover: #262626;
-    --w-btn-text: #FFFFFF;
-    --w-user-bg: #000000;
-    --w-user-text: #FFFFFF;
-    --w-assistant-bg: #F5F5F5;
-    --w-assistant-text: #000000;
-    --w-danger-bg: #F5F5F5;
-    --w-danger-border: #E5E5E5;
-    --w-danger-text: #000000;
-    --w-overlay: #000000;
-  }
-
-  html,
-  body {
-    background-color: #FFFFFF;
-    color: #000000;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --w-bg: #000000;
-    --w-text: #FFFFFF;
-    --w-text-muted: #A3A3A3;
-    --w-card: #1A1A1A;
-    --w-card-alt: #262626;
-    --w-border: #2A2A2A;
-    --w-btn: #FFFFFF;
-    --w-btn-hover: #E5E5E5;
-    --w-btn-text: #000000;
-    --w-user-bg: #FFFFFF;
-    --w-user-text: #000000;
-    --w-assistant-bg: #1A1A1A;
-    --w-assistant-text: #FFFFFF;
-    --w-danger-bg: #1A1A1A;
-    --w-danger-border: #2A2A2A;
-    --w-danger-text: #FFFFFF;
-    --w-overlay: #000000;
-  }
-
-  html,
-  body {
-    background-color: #000000;
-    color: #FFFFFF;
-  }
+:root.dark {
+  color-scheme: dark;
+  --w-bg: #000000;
+  --w-text: #FFFFFF;
+  --w-text-muted: #A3A3A3;
+  --w-card: #141414;
+  --w-card-alt: #222222;
+  --w-border: #2A2A2A;
+  --w-btn: #FFFFFF;
+  --w-btn-hover: #E5E5E5;
+  --w-btn-text: #000000;
+  --w-user-bg: #FFFFFF;
+  --w-user-text: #000000;
+  --w-assistant-bg: #141414;
+  --w-assistant-text: #FFFFFF;
+  --w-danger-bg: #1A1A1A;
+  --w-danger-border: #2A2A2A;
+  --w-danger-text: #FFFFFF;
+  --w-overlay: #000000;
 }
 
 @layer base {

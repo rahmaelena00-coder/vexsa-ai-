@@ -102,6 +102,7 @@ export const SocialCaptionsView: React.FC<SocialCaptionsViewProps> = React.memo(
 
               <MarkdownRenderer
                 content={caption.text}
+                language={language}
                 copyLabel={t.copy}
                 copiedLabel={t.copied}
               />

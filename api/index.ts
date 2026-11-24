@@ -1296,13 +1296,6 @@ interface OfflineProduct {
   noonPriceEgp: string;
 }
 
-interface OfflineCategory {
-  id: string;
-  intro: string;
-  keywords: string[];
-  products: OfflineProduct[];
-}
-
 function normalizeArabicText(input: string): string {
   return input
     .normalize("NFKC")
@@ -1318,535 +1311,307 @@ function normalizeArabicText(input: string): string {
     .trim();
 }
 
-const OFFLINE_CATEGORIES: OfflineCategory[] = [
-  {
-    id: "bags",
-    intro: "أهلاً بيك يا صديقي! جبتلك شنطة عملية وشيك جداً، وشوف المقارنة بين تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "شنطه",
-      "شنط",
-      "حقيبه",
-      "حقائب",
-      "باج",
-      "باكباك",
-      "شنطه ضهر",
-      "شنطه يد",
-      "شنطه لاب",
-      "bag",
-      "bags",
-      "backpack",
-      "handbag",
-      "tote",
-      "crossbody",
-    ],
-    products: [
-      {
-        name: "شنطة ضهر عملية للاب توب والسفر ضد المية",
-        description: "خامة متينة وجيوب منظمة وبورت USB خارجي ومريحة للضهر",
-        temuPriceEgp: "حوالي 550 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 520 جنيه مصري",
-        noonPriceEgp: "حوالي 620 جنيه مصري",
-      },
-      {
-        name: "شنطة كروس كاجوال يومية",
-        description: "حجمها عملي للموبايل والمحفظة والخروجات اليومية",
-        temuPriceEgp: "حوالي 320 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 295 جنيه مصري",
-        noonPriceEgp: "حوالي 370 جنيه مصري",
-      },
-      {
-        name: "شنطة يد أنيقة للخروجات والشغل",
-        description: "تصميم عصري وواسعة من جوه وتناسب كل الاستايلات",
-        temuPriceEgp: "حوالي 460 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 440 جنيه مصري",
-        noonPriceEgp: "حوالي 530 جنيه مصري",
-      },
-    ],
-  },
-  {
-    id: "headphones",
-    intro: "أهلاً بيك! دي مقارنة سريعة لأفضل سماعة راس تقدر تجيبها دلوقتي بين تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "سماعه راس",
-      "سماعات راس",
-      "سماعه الراس",
-      "هيدفون",
-      "هيد فون",
-      "headphone",
-      "headphones",
-      "over ear",
-      "q20i",
-      "tune 510",
-    ],
-    products: [
-      {
-        name: "سماعة راس Anker Q20i",
-        description: "عزل ضوضاء ممتاز وبطارية تعيش معاك طول اليوم وصوت نقي جداً",
-        temuPriceEgp: "حوالي 1850 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 1790 جنيه مصري",
-        noonPriceEgp: "حوالي 2100 جنيه مصري",
-      },
-      {
-        name: "سماعة راس JBL Tune 510",
-        description: "بيز قوي وتصميم خفيف ومريح للسفر والمذاكرة والشغل",
-        temuPriceEgp: "حوالي 1450 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 1390 جنيه مصري",
-        noonPriceEgp: "حوالي 1650 جنيه مصري",
-      },
-      {
-        name: "سماعة راس Lenovo",
-        description: "سعرها ممتاز وجودة صوت واضحة ومناسبة للألعاب والمكالمات",
-        temuPriceEgp: "حوالي 680 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 640 جنيه مصري",
-        noonPriceEgp: "حوالي 760 جنيه مصري",
-      },
-    ],
-  },
-  {
-    id: "speaker",
-    intro: "أهلاً بيك! دي أفضل سماعة بلوتوث بصوت قوي، وشوف الأسعار في تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "سماعه بلوتوث",
-      "سماعات بلوتوث",
-      "سبيكر",
-      "اسبيكر",
-      "مكبر صوت",
-      "speaker",
-      "jbl go",
-      "soundcore",
-      "محموله",
-    ],
-    products: [
-      {
-        name: "سماعة JBL Go 3 صغيرة",
-        description: "حجمها صغير تتحط في الجيب وصوتها مفاجئ ومضادة للمية",
-        temuPriceEgp: "حوالي 1350 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 1290 جنيه مصري",
-        noonPriceEgp: "حوالي 1550 جنيه مصري",
-      },
-      {
-        name: "سماعة Anker Soundcore",
-        description: "صوت ستيريو صافي وبطارية قوية تكمل معاك ساعات طويلة",
-        temuPriceEgp: "حوالي 1150 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 1090 جنيه مصري",
-        noonPriceEgp: "حوالي 1320 جنيه مصري",
-      },
-      {
-        name: "سماعة بلوتوث محمولة ضد المية",
-        description: "عملية جداً للرحلات والبحر وبتشتغل بثبات عن طريق البلوتوث",
-        temuPriceEgp: "حوالي 490 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 450 جنيه مصري",
-        noonPriceEgp: "حوالي 560 جنيه مصري",
-      },
-    ],
-  },
-  {
-    id: "earbuds",
-    intro: "أهلاً بيك يا صديقي! دي أحسن ايربودز مقارنة بين تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "ايربودز",
-      "ايربود",
-      "اربودز",
-      "سماعه اذن",
-      "سماعات اذن",
-      "سماعه لاسلكيه",
-      "سماعات لاسلكيه",
-      "سماعه",
-      "سماعات",
-      "سماعه بلوتوث للاذن",
-      "airpods",
-      "earbuds",
-      "buds",
-      "lp40",
-      "ريدمي",
-    ],
-    products: [
-      {
-        name: "ايربودز برو 2 مع علبة شحن لاسلكي",
-        description: "عزل صوت حلو وثبات في الأذن وشحن لاسلكي سريع ومريح",
-        temuPriceEgp: "حوالي 480 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 450 جنيه مصري",
-        noonPriceEgp: "حوالي 550 جنيه مصري",
-      },
-      {
-        name: "ايربودز لينوفو LP40",
-        description: "خفيفة وسعرها اقتصادي جداً وممتازة للمكالمات والأغاني اليومية",
-        temuPriceEgp: "حوالي 390 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 360 جنيه مصري",
-        noonPriceEgp: "حوالي 450 جنيه مصري",
-      },
-      {
-        name: "ايربودز شاومي ريدمي Buds 4",
-        description: "صوت متوازن وبطارية قوية واتصال سريع بالموبايل من أول لحظة",
-        temuPriceEgp: "حوالي 790 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 750 جنيه مصري",
-        noonPriceEgp: "حوالي 890 جنيه مصري",
-      },
-    ],
-  },
-  {
-    id: "smartwatch",
-    intro: "أهلاً بيك! جبتلك ساعة ذكية شيك وعملية جداً من تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "ساعه ذكيه",
-      "ساعات ذكيه",
-      "ساعه سمارت",
-      "سمارت واتش",
-      "ساعه",
-      "ساعات",
-      "smartwatch",
-      "smart watch",
-      "watch",
-      "smart band",
-      "باند",
-      "band 8",
-      "amazfit",
-      "haylou",
-    ],
-    products: [
-      {
-        name: "ساعة Xiaomi Smart Band 8",
-        description: "شاشة ناعمة وتصميم رفيع وتابع بيها خطواتك ونبضك طول اليوم",
-        temuPriceEgp: "حوالي 1450 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 1380 جنيه مصري",
-        noonPriceEgp: "حوالي 1620 جنيه مصري",
-      },
-      {
-        name: "ساعة Amazfit Bip 5",
-        description: "شاشة كبيرة وواضحة ومكالمات بلوتوث وبطارية تقعد أيام",
-        temuPriceEgp: "حوالي 2400 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 2290 جنيه مصري",
-        noonPriceEgp: "حوالي 2690 جنيه مصري",
-      },
-      {
-        name: "ساعة Haylou Solar",
-        description: "شكل كلاسيك شيك ومقاومة للمية ومناسبة للجيم والخروجات",
-        temuPriceEgp: "حوالي 1250 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 1190 جنيه مصري",
-        noonPriceEgp: "حوالي 1390 جنيه مصري",
-      },
-    ],
-  },
-  {
-    id: "powerbank",
-    intro: "أهلاً بيك! مفيش أحلى من باور بانك مضمون ينقذك وقت الطوارئ، شوف المقارنة في تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "باور بانك",
-      "باوربانك",
-      "باور",
-      "بنك طاقه",
-      "بطاريه خارجيه",
-      "شاحن متنقل",
-      "power bank",
-      "powerbank",
-      "10000",
-      "20000",
-      "baseus",
-    ],
-    products: [
-      {
-        name: "باور بانك Anker 10000",
-        description: "حجمه مناسب للجيب وشحن آمن وسريع وموثوق جداً لموبايلك",
-        temuPriceEgp: "حوالي 980 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 920 جنيه مصري",
-        noonPriceEgp: "حوالي 1120 جنيه مصري",
-      },
-      {
-        name: "باور بانك Xiaomi 20000",
-        description: "سعة ضخمة تشحنلك الموبايل كذا مرة وممتاز للسفر والجامعة",
-        temuPriceEgp: "حوالي 1150 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 1080 جنيه مصري",
-        noonPriceEgp: "حوالي 1290 جنيه مصري",
-      },
-      {
-        name: "باور بانك Baseus سريع",
-        description: "بيدعم الشحن السريع وشاشة رقمية توضحلك نسبة البطارية",
-        temuPriceEgp: "حوالي 1050 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 990 جنيه مصري",
-        noonPriceEgp: "حوالي 1180 جنيه مصري",
-      },
-    ],
-  },
-  {
-    id: "charger",
-    intro: "أهلاً بيك! دي أفضل مقارنة لشاحن سريع وآمن على البطارية في تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "شاحن",
-      "شواحن",
-      "شحن",
-      "كابل",
-      "كبل",
-      "وصله",
-      "سلك",
-      "راس شاحن",
-      "ادابتر",
-      "charger",
-      "cable",
-      "type-c",
-      "type c",
-      "usb",
-      "gan",
-      "65w",
-      "15w",
-      "لاسلكي",
-    ],
-    products: [
-      {
-        name: "شاحن سريع 65W GaN",
-        description: "يشحن الموبايل واللاب توب بسرعة رهيبة وبحجم صغير ومش بيسخن",
-        temuPriceEgp: "حوالي 650 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 610 جنيه مصري",
-        noonPriceEgp: "حوالي 740 جنيه مصري",
-      },
-      {
-        name: "كابل Type-C سريع",
-        description: "خامة مضفرة متينة ضد القطع وبينقل الشحن والبيانات بأعلى سرعة",
-        temuPriceEgp: "حوالي 180 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 165 جنيه مصري",
-        noonPriceEgp: "حوالي 220 جنيه مصري",
-      },
-      {
-        name: "شاحن لاسلكي 15W",
-        description: "حط موبايلك عليه يشحن فوراً من غير دوشة الأسلاك على المكتب",
-        temuPriceEgp: "حوالي 340 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 310 جنيه مصري",
-        noonPriceEgp: "حوالي 395 جنيه مصري",
-      },
-    ],
-  },
-  {
-    id: "accessories",
-    intro: "أهلاً بيك! جبتلك أكتر اكسسوار موبايل مطلوب وبسعر ممتاز في تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "كفر",
-      "كفرات",
-      "جراب",
-      "جرابات",
-      "سكرين",
-      "اسكرين",
-      "سكرينه",
-      "اسكرينه",
-      "حامل",
-      "اكسسوار",
-      "موبايل",
-      "تليفون",
-      "هاتف",
-      "عربيه",
-      "سياره",
-      "case",
-      "cover",
-      "screen",
-      "holder",
-    ],
-    products: [
-      {
-        name: "كفر شفاف ضد الصدمات",
-        description: "يحافظ على شكل الموبايل ويحميه من الوقعات بزوايا مقوية",
-        temuPriceEgp: "حوالي 160 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 140 جنيه مصري",
-        noonPriceEgp: "حوالي 195 جنيه مصري",
-      },
-      {
-        name: "سكرينة زجاج",
-        description: "حماية قوية للشاشة ضد الخدوش والكسر من غير ما تأثر على التاتش",
-        temuPriceEgp: "حوالي 120 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 105 جنيه مصري",
-        noonPriceEgp: "حوالي 150 جنيه مصري",
-      },
-      {
-        name: "حامل موبايل للعربية",
-        description: "تثبيت قوي وثابت على التابلوه أو الفتحات عشان السواقة والـ GPS",
-        temuPriceEgp: "حوالي 240 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 220 جنيه مصري",
-        noonPriceEgp: "حوالي 280 جنيه مصري",
-      },
-    ],
-  },
-  {
-    id: "home",
-    intro: "أهلاً بيك! لو بتظبط بيتك أو أوضتك، شوف المنتج الذكي ده في تيمو وعلي إكسبريس ونون مصر:",
-    keywords: [
-      "بيت",
-      "منزل",
-      "لمب",
-      "فيش",
-      "اضاء",
-      "نور",
-      "اوض",
-      "غرف",
-      "ديكور",
-      "مكتب",
-      "ذكيه",
-      "سيت اب",
-      "led",
-      "ليد",
-      "home",
-      "lamp",
-      "plug",
-    ],
-    products: [
-      {
-        name: "لمبة LED ذكية",
-        description: "تتحكم في ألوانها وإضاءتها من الموبايل وتدي جو رايق للأوضة",
-        temuPriceEgp: "حوالي 290 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 270 جنيه مصري",
-        noonPriceEgp: "حوالي 350 جنيه مصري",
-      },
-      {
-        name: "فيشة ذكية",
-        description: "تشغل وتفصل الأجهزة من الموبايل في أي وقت وتنظم استهلاك الكهرباء",
-        temuPriceEgp: "حوالي 310 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 285 جنيه مصري",
-        noonPriceEgp: "حوالي 365 جنيه مصري",
-      },
-      {
-        name: "اضاءة LED للاوضة",
-        description: "شريط إضاءة ألوان مبهجة يغير شكل المكتب أو السيت اب في ثواني",
-        temuPriceEgp: "حوالي 260 جنيه مصري",
-        aliExpressPriceEgp: "حوالي 240 جنيه مصري",
-        noonPriceEgp: "حوالي 310 جنيه مصري",
-      },
-    ],
-  },
-];
-
-const OFFLINE_BEST_SELLERS: OfflineProduct[] = [
-  {
-    name: "ايربودز برو 2 مع علبة شحن لاسلكي",
-    description: "الأكثر طلباً بصوت نقي وعزل ممتاز وعلبة شحن عملية",
-    temuPriceEgp: "حوالي 480 جنيه مصري",
-    aliExpressPriceEgp: "حوالي 450 جنيه مصري",
-    noonPriceEgp: "حوالي 550 جنيه مصري",
-  },
-  {
-    name: "ساعة Xiaomi Smart Band 8",
-    description: "الأشهر والأخف لمتابعة الرياضة والإشعارات ببطارية طويلة",
-    temuPriceEgp: "حوالي 1450 جنيه مصري",
-    aliExpressPriceEgp: "حوالي 1380 جنيه مصري",
-    noonPriceEgp: "حوالي 1620 جنيه مصري",
-  },
-  {
-    name: "باور بانك Anker 10000",
-    description: "سريع وآمن وحجمه صغير معاك في كل مشوار عشان بطاريتك متفصلش",
-    temuPriceEgp: "حوالي 980 جنيه مصري",
-    aliExpressPriceEgp: "حوالي 920 جنيه مصري",
-    noonPriceEgp: "حوالي 1120 جنيه مصري",
-  },
-];
-
-const OFFLINE_STOP_WORDS = new Set([
-  "من",
-  "في",
-  "علي",
-  "على",
-  "الي",
-  "إلى",
-  "عن",
-  "مع",
-  "هل",
-  "ما",
-  "هذا",
-  "هذه",
+const NON_PRODUCT_ONLY_WORDS = new Set([
+  "مرحبا",
+  "اهلا",
+  "اهلا بيك",
+  "السلام عليكم",
+  "وعليكم السلام",
+  "صباح الخير",
+  "مساء الخير",
+  "ازيك",
+  "ازيكم",
+  "عامل ايه",
+  "عامله ايه",
+  "اخبارك",
+  "شكرا",
+  "تسلم",
+  "تمام",
+  "ماشي",
+  "اوكي",
+  "نعم",
+  "لا",
+  "فيكسا",
+  "يا فيكسا",
+  "حاجة",
+  "حاجه",
+  "شيء",
+  "شئ",
+  "منتج",
+  "منتجات",
+  "عروض",
+  "عرض",
+  "ممكن",
+  "لو سمحت",
+  "من فضلك",
   "عايز",
+  "عاوز",
   "عاوزه",
   "محتاج",
   "محتاجه",
-  "ابغى",
   "اريد",
-  "ممكن",
-  "افضل",
-  "احسن",
-  "ارخص",
-  "سعر",
-  "اسعار",
+  "ابغى",
+  "ابحث",
+  "اشتري",
   "ايه",
-  "ازاي",
-  "ليش",
-  "ليه",
-  "مرحبا",
-  "اهلا",
-  "السلام",
-  "عليكم",
-  "صباح",
-  "مساء",
-  "الخير",
-  "شكرا",
-  "حبيبي",
-  "صديقي",
-  "the",
-  "for",
-  "and",
-  "with",
-  "what",
-  "best",
-  "good",
-  "buy",
-  "want",
-  "need",
+  "كام",
+  "بكام",
+  "سعر",
+  "hi",
   "hello",
   "hey",
-  "hi",
-  "please",
+  "good morning",
+  "good evening",
+  "how are you",
+  "thanks",
+  "thank you",
+  "ok",
+  "okay",
+  "yes",
+  "no",
+  "vexsa",
+  "something",
+  "anything",
+  "product",
+  "products",
+  "offers",
+  "deals",
+  "help",
+  "bonjour",
+  "salut",
+  "merci",
+  "hola",
+  "gracias",
+  "hallo",
+  "danke",
+  "ola",
+  "obrigado",
+  "ciao",
+  "grazie",
+  "merhaba",
+  "selam",
+  "tesekkur",
+  "tesekkurler",
 ]);
 
-function matchOfflineCategory(query: string): OfflineCategory | null {
-  const normalizedQuery = normalizeArabicText(query);
-  if (!normalizedQuery) return null;
+const LEADING_PHRASE_PATTERNS: RegExp[] = [
+  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام)\s*[،,!؟.?]*\s*/i,
+  /^(?:أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|عامل\s+ايه|عاملة\s+ايه)(?:\s+(?:بيك|يا\s+\S+))?\s*[،,!؟.?]*\s*/i,
+  /^(?:bonjour|salut|bonsoir|hola|buenos\s+días|buenas\s+tardes|hallo|guten\s+tag|olá|ola|ciao|salve|merhaba|selam)\s*[،,!؟.?]*\s*/i,
+  /^(?:يا\s+)?(?:فيكسا|vexsa)\s*[،,!؟.?]*\s*/i,
+  /^(?:لو\s+سمحت|من\s+فضلك|بعد\s+إذنك|بعد\s+اذنك|ممكن|please|s'il\s+vous\s+plaît|por\s+favor|bitte|per\s+favore|lütfen)\s*[،,!؟.?]*\s*/i,
+  /^(?:انا\s+)?(?:عايز|عاوز|عايزة|عاوزه|محتاج|محتاجة|محتاجه|نفسي\s+في|بدور\s+على|بتدور\s+على|ابحث\s+عن|ببحث\s+عن|هاتلي|جيبلي|رشحلي|اقترحلي|وريني|شوفلي|ابغى|أبغى|أريد|اريد)(?:\s+(?:اشتري|أشتري|اجيب|أجيب|اشوف|أشوف|سعر|أسعار|اسعار|أفضل|افضل|أحسن|احسن|أرخص|ارخص))?\s+/i,
+  /^(?:i\s+(?:want|need|would\s+like)(?:\s+to\s+buy)?|looking\s+for|search\s+for|find\s+me|show\s+me|recommend(?:\s+me)?|buy|get\s+me|price\s+of|how\s+much\s+is)\s+(?:a|an|the|some)?\s*/i,
+  /^(?:je\s+(?:veux|cherche|voudrais)|j'ai\s+besoin\s+d[e']|prix\s+d[e'])\s*(?:un|une|des|du|de\s+la|l'|le|la)?\s*/i,
+  /^(?:quiero|necesito|estoy\s+buscando|busco|me\s+gustaría|precio\s+de)\s*(?:un|una|unos|unas|el|la|los|las)?\s*/i,
+  /^(?:ich\s+(?:möchte|will|brauche|suche)|preis\s+für)\s*(?:ein|eine|einen|der|die|das)?\s*/i,
+  /^(?:eu\s+quero|quero|preciso\s+de|procuro|preço\s+de)\s*(?:um|uma|o|a)?\s*/i,
+  /^(?:voglio|vorrei|cerco|prezzo\s+di)\s*(?:un|una|uno|il|la|lo)?\s*/i,
+  /^(?:عايز|عاوز|عايزة|عاوزه|محتاج|محتاجة|محتاجه)\s+/i,
+  /^(?:سعر|أسعار|اسعار|بكام|أفضل|افضل|أحسن|احسن|أرخص|ارخص|نوع|أنواع|انواع|عروض\s+على|عروض)\s+/i,
+  /^(?:عشان|عن|على|في)\s+/i,
+];
 
-  for (const category of OFFLINE_CATEGORIES) {
-    for (const rawKw of category.keywords) {
-      const kw = normalizeArabicText(rawKw);
-      if (kw && normalizedQuery.includes(kw)) {
-        return category;
-      }
+const TRAILING_PHRASE_PATTERNS: RegExp[] = [
+  /\s*(?:لو\s+سمحت|من\s+فضلك|بكام|سعره\s+كام|سعرها\s+كام|في\s+مصر|بسرعة|بسرعه|النهاردة|النهارده|please|in\s+egypt|price|istiyorum|arıyorum)\s*[؟?!.]*$/i,
+  /[؟?!.,،]+$/g,
+];
+
+function extractRequestedProduct(query: string): string | null {
+  let candidate = query.replace(/\s+/g, " ").trim();
+  if (!candidate) return null;
+
+  for (let pass = 0; pass < 4; pass++) {
+    const before = candidate;
+    for (const pattern of LEADING_PHRASE_PATTERNS) {
+      candidate = candidate.replace(pattern, "").trim();
     }
+    for (const pattern of TRAILING_PHRASE_PATTERNS) {
+      candidate = candidate.replace(pattern, "").trim();
+    }
+    if (candidate === before) break;
   }
 
-  const tokens = normalizedQuery
+  const normalized = normalizeArabicText(candidate);
+  if (!normalized || normalized.length < 2) {
+    return null;
+  }
+
+  if (NON_PRODUCT_ONLY_WORDS.has(normalized)) {
+    return null;
+  }
+
+  const meaningfulTokens = normalized
     .split(" ")
-    .filter((t) => t.length >= 3 && !OFFLINE_STOP_WORDS.has(t));
-  for (const category of OFFLINE_CATEGORIES) {
-    for (const rawKw of category.keywords) {
-      const kw = normalizeArabicText(rawKw);
-      if (!kw || kw.length < 3) continue;
-      const kwWords = kw.split(" ").filter((w) => w.length >= 3);
-      if (
-        tokens.some(
-          (token) =>
-            token.includes(kw) ||
-            kwWords.some((w) => w.startsWith(token) || token.startsWith(w))
-        )
-      ) {
-        return category;
-      }
-    }
+    .filter((token) => token.length >= 2 && !NON_PRODUCT_ONLY_WORDS.has(token));
+
+  if (meaningfulTokens.length === 0) {
+    return null;
   }
 
-  return null;
+  return candidate.slice(0, 80).trim();
 }
 
-function getOfflineProducts(query: string): OfflineProduct[] {
-  const matched = matchOfflineCategory(query);
-  return matched ? matched.products : OFFLINE_BEST_SELLERS;
+const LIVE_PRICE_BY_LANG: Record<
+  Language,
+  { noon: string; temu: string; ali: string }
+> = {
+  ar: {
+    noon: "السعر بيتحدث مباشرة على نون مصر",
+    temu: "السعر بيتحدث مباشرة على تيمو",
+    ali: "السعر بيتحدث مباشرة على علي إكسبريس",
+  },
+  en: {
+    noon: "Live price updated on Noon Egypt",
+    temu: "Live price updated on Temu",
+    ali: "Live price updated on AliExpress",
+  },
+  fr: {
+    noon: "Prix en direct sur Noon Egypt",
+    temu: "Prix en direct sur Temu",
+    ali: "Prix en direct sur AliExpress",
+  },
+  es: {
+    noon: "Precio actualizado en Noon Egypt",
+    temu: "Precio actualizado en Temu",
+    ali: "Precio actualizado en AliExpress",
+  },
+  de: {
+    noon: "Aktueller Preis bei Noon Egypt",
+    temu: "Aktueller Preis bei Temu",
+    ali: "Aktueller Preis bei AliExpress",
+  },
+  pt: {
+    noon: "Preço atualizado na Noon Egypt",
+    temu: "Preço atualizado na Temu",
+    ali: "Preço atualizado no AliExpress",
+  },
+  it: {
+    noon: "Prezzo aggiornato su Noon Egypt",
+    temu: "Prezzo aggiornato su Temu",
+    ali: "Prezzo aggiornato su AliExpress",
+  },
+  tr: {
+    noon: "Güncel fiyat Noon Egypt'te",
+    temu: "Güncel fiyat Temu'da",
+    ali: "Güncel fiyat AliExpress'te",
+  },
+};
+
+function getOfflineProducts(query: string, fallbackLang: Language = "en"): OfflineProduct[] {
+  const productName = extractRequestedProduct(query);
+  if (!productName) return [];
+  const lang = detectLanguageFromText(query, fallbackLang);
+  const prices = LIVE_PRICE_BY_LANG[lang];
+  return [
+    {
+      name: productName,
+      description: productName,
+      noonPriceEgp: prices.noon,
+      temuPriceEgp: prices.temu,
+      aliExpressPriceEgp: prices.ali,
+    },
+  ];
 }
 
-function formatOfflineProductsReply(query: string): string {
-  const matched = matchOfflineCategory(query);
-  const products = matched ? matched.products : OFFLINE_BEST_SELLERS;
-  const primary = products[0];
-  const intro = matched
-    ? matched.intro
-    : "أهلاً بيك يا صديقي! ده أكتر منتج ترند ومطلوب حالياً مع مقارنة الأسعار بين تيمو وعلي إكسبريس ونون مصر:";
+function formatOfflineProductsReply(query: string, fallbackLang: Language = "en"): string {
+  const lang = detectLanguageFromText(query, fallbackLang);
+  const productName = extractRequestedProduct(query);
+  const prices = LIVE_PRICE_BY_LANG[lang];
+
+  if (!productName) {
+    const askPrompt: Record<Language, string> = {
+      ar: "أهلاً بيك يا فندم في فيكسا! 😊\n\nقولي بتدور على منتج إيه النهاردة؟ اكتبلي اسم المنتج اللي محتاجه (مثلاً: كوتشي، ساعة، شنطة، سماعة، أو أي منتج في بالك) وهجبلك أحسن 3 اختيارات ليه فوراً!",
+      en: "Welcome to Vexsa! 😊\n\nWhat product are you looking for today? Tell me the item you want (like shoes, watch, bag, headphones, or anything else) and I'll find the top 3 shopping options for you right away!",
+      fr: "Bienvenue sur Vexsa ! 😊\n\nQuel produit recherchez-vous aujourd'hui ? Écrivez le nom du produit que vous voulez et je vous montrerai les 3 meilleures options immédiatement !",
+      es: "¡Bienvenido a Vexsa! 😊\n\n¿Qué producto buscas hoy? Escribe el nombre del producto que quieres y te mostraré las 3 mejores opciones al instante.",
+      de: "Willkommen bei Vexsa! 😊\n\nWelches Produkt suchst du heute? Schreib mir den Produktnamen und ich zeige dir sofort die 3 besten Kaufoptionen!",
+      pt: "Bem-vindo à Vexsa! 😊\n\nQual produto você está procurando hoje? Escreva o nome do produto e eu mostro as 3 melhores opções na hora!",
+      it: "Benvenuto su Vexsa! 😊\n\nChe prodotto stai cercando oggi? Scrivimi il nome del prodotto e ti mostro subito le 3 migliori opzioni!",
+      tr: "Vexsa'ya hoş geldin! 😊\n\nBugün hangi ürünü arıyorsun? İstediğin ürünün adını yaz, sana hemen en iyi 3 alışveriş seçeneğini getireyim!",
+    };
+    return askPrompt[lang];
+  }
+
+  const introByLang: Record<Language, string> = {
+    ar: `أهلاً بيك يا فندم! 😊 جبتلك أحسن 3 اختيارات لـ **${productName}** على حسب طلبك بالظبط:`,
+    en: `Here are the top 3 shopping options for **${productName}** matching your request:`,
+    fr: `Voici les 3 meilleures options pour **${productName}** selon votre demande :`,
+    es: `Aquí tienes las 3 mejores opciones para **${productName}** según tu búsqueda:`,
+    de: `Hier sind die 3 besten Kaufoptionen für **${productName}** passend zu deiner Anfrage:`,
+    pt: `Aqui estão as 3 melhores opções para **${productName}** conforme o seu pedido:`,
+    it: `Ecco le 3 migliori opzioni per **${productName}** in base alla tua richiesta:`,
+    tr: `İsteğine göre **${productName}** için en iyi 3 alışveriş seçeneği:`,
+  };
+
+  const outroByLang: Record<Language, string> = {
+    ar: `دوس على أي لينك فوق عشان تشوف كل موديلات وأسعار **${productName}** المتاحة دلوقتي. تحب لون معين أو مواصفات محددة؟`,
+    en: `Tap any link above to compare live deals and models for **${productName}**. Looking for a specific color or budget?`,
+    fr: `Cliquez sur un lien ci-dessus pour voir les offres et modèles de **${productName}**. Vous cherchez une couleur ou un budget précis ?`,
+    es: `Toca cualquier enlace arriba para ver modelos y precios de **${productName}**. ¿Buscas un color específico o mejor precio?`,
+    de: `Klicke oben auf einen Link, um Angebote für **${productName}** zu vergleichen. Suchst du eine bestimmte Farbe oder einen günstigeren Preis?`,
+    pt: `Toque em qualquer link acima para conferir ofertas de **${productName}**. Procura alguma cor específica ou preço mais baixo?`,
+    it: `Tocca uno dei link qui sopra per vedere offerte e modelli di **${productName}**. Cerchi un colore specifico o un prezzo più basso?`,
+    tr: `**${productName}** fırsatlarını ve modellerini görmek için yukarıdaki bağlantılara tıkla. Belirli bir renk veya daha uygun fiyat ister misin?`,
+  };
 
   return [
-    intro,
+    introByLang[lang],
     "",
-    `[TEMU_CARD] ${primary.name} | ${primary.temuPriceEgp} [/TEMU_CARD]`,
-    `[ALI_CARD] ${primary.name} | ${primary.aliExpressPriceEgp} [/ALI_CARD]`,
-    `[NOON_CARD] ${primary.name} | ${primary.noonPriceEgp} [/NOON_CARD]`,
+    `[NOON_CARD] ${productName} | ${prices.noon} [/NOON_CARD]`,
+    `[TEMU_CARD] ${productName} | ${prices.temu} [/TEMU_CARD]`,
+    `[ALI_CARD] ${productName} | ${prices.ali} [/ALI_CARD]`,
     "",
-    "تحب لون معين ولا سعر أرخص؟",
+    outroByLang[lang],
   ].join("\n");
+}
+
+function formatOfflineSocialFallback(
+  query: string,
+  fallbackLang: Language
+): {
+  intro: string;
+  captions: Array<{ vibe: string; text: string; hashtags: string[] }>;
+} {
+  const lang = detectLanguageFromText(query, fallbackLang);
+  const products = getOfflineProducts(query, lang);
+  if (products.length > 0) {
+    const p = products[0];
+    const socialIntroByLang: Record<Language, string> = {
+      ar: `أهلاً بيك يا فندم! دي أحسن 3 اختيارات لـ **${p.name}** حسب طلبك:`,
+      en: `Here are the top 3 shopping options for **${p.name}** matching your request:`,
+      fr: `Voici les 3 meilleures options pour **${p.name}** selon votre demande :`,
+      es: `Aquí tienes las 3 mejores opciones para **${p.name}** según tu búsqueda:`,
+      de: `Hier sind die 3 besten Optionen für **${p.name}** passend zu deiner Anfrage:`,
+      pt: `Aqui estão as 3 melhores opções para **${p.name}** conforme o seu pedido:`,
+      it: `Ecco le 3 migliori opzioni per **${p.name}** in base alla tua richiesta:`,
+      tr: `İsteğine göre **${p.name}** için en iyi 3 seçenek:`,
+    };
+    return {
+      intro: socialIntroByLang[lang],
+      captions: [
+        {
+          vibe: p.name,
+          text: `[NOON_CARD] ${p.name} | ${p.noonPriceEgp} [/NOON_CARD]\n[TEMU_CARD] ${p.name} | ${p.temuPriceEgp} [/TEMU_CARD]\n[ALI_CARD] ${p.name} | ${p.aliExpressPriceEgp} [/ALI_CARD]`,
+          hashtags: ["#VexsaAI", "#NoonEgypt", "#Temu", "#AliExpress"],
+        },
+      ],
+    };
+  }
+  const askIntroByLang: Record<Language, string> = {
+    ar: "أهلاً بيك يا فندم في فيكسا! 😊 قولي بتدور على منتج إيه النهاردة وهجبلك أحسن 3 اختيارات ليه فوراً!",
+    en: "Welcome to Vexsa! 😊 Tell me what product you're looking for today and I'll find the top 3 deals right away!",
+    fr: "Bienvenue sur Vexsa ! 😊 Dites-moi quel produit vous cherchez aujourd'hui !",
+    es: "¡Bienvenido a Vexsa! 😊 Dime qué producto buscas hoy y te muestro las mejores 3 opciones al instante.",
+    de: "Willkommen bei Vexsa! 😊 Sag mir, welches Produkt du heute suchst!",
+    pt: "Bem-vindo à Vexsa! 😊 Me diga qual produto você procura hoje!",
+    it: "Benvenuto su Vexsa! 😊 Dimmi quale prodotto stai cercando oggi!",
+    tr: "Vexsa'ya hoş geldin! 😊 Bugün hangi ürünü aradığını yaz, hemen en iyi 3 seçeneği getireyim!",
+  };
+  return {
+    intro: askIntroByLang[lang],
+    captions: [],
+  };
 }
 
 function mightNeedImageTool(text: string, hasImages: boolean): boolean {
@@ -1878,31 +1643,123 @@ function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
 }
 
 type ChatMode = "chat" | "study" | "social";
-type Language = "ar" | "en" | "fr";
+type Language = "ar" | "en" | "fr" | "es" | "de" | "pt" | "it" | "tr";
 
 function normalizeLanguage(lang?: string): Language {
-  if (lang === "ar" || lang === "en" || lang === "fr") {
-    return lang;
+  const prefix = (lang ?? "").trim().toLowerCase().split(/[-_]/)[0];
+  if (
+    prefix === "ar" ||
+    prefix === "en" ||
+    prefix === "fr" ||
+    prefix === "es" ||
+    prefix === "de" ||
+    prefix === "pt" ||
+    prefix === "it" ||
+    prefix === "tr"
+  ) {
+    return prefix;
   }
   return "en";
 }
 
-function getLanguageDisplayName(lang: Language): string {
-  if (lang === "ar") return "Arabic (matching the user's exact Arabic dialect or Modern Standard Arabic)";
-  if (lang === "fr") return "French (Français)";
-  return "English";
+function getLanguageDisplayName(lang: Language, phoneLocale?: string): string {
+  switch (lang) {
+    case "ar":
+      return "Egyptian Arabic (friendly conversational Egyptian Arabic dialect)";
+    case "fr":
+      return "French (Français)";
+    case "es":
+      return "Spanish (Español)";
+    case "de":
+      return "German (Deutsch)";
+    case "pt":
+      return "Portuguese (Português)";
+    case "it":
+      return "Italian (Italiano)";
+    case "tr":
+      return "Turkish (Türkçe)";
+    default: {
+      const cleanLocale = (phoneLocale ?? "").trim();
+      const prefix = cleanLocale.toLowerCase().split(/[-_]/)[0];
+      if (cleanLocale && prefix && prefix !== "en" && prefix !== "ar") {
+        return `the user's browser/phone locale (${cleanLocale})`;
+      }
+      return "English";
+    }
+  }
 }
 
 function detectLanguageFromText(text: string | undefined, fallback: Language): Language {
   const clean = (text ?? "").trim();
   if (!clean) return fallback;
   if (/[\u0600-\u06FF]/.test(clean)) return "ar";
-  if (/[àâäçéèêëîïôöùûüÿœæ]/i.test(clean)) return "fr";
-  if (/\b(bonjour|salut|merci|comment|pourquoi|avec|pour|une|mon|ma|mes|fais|crée|cree|génère|genere|dessine)\b/i.test(clean)) {
+  if (
+    /[ğışçöüĞİŞÖÜ]/i.test(clean) &&
+    /\b(merhaba|selam|istiyorum|lazım|fiyat|teşekkür|nasılsın|lütfen|ürün|satın|al|nerede|en\s+iyi)\b/i.test(
+      clean
+    )
+  ) {
+    return "tr";
+  }
+  if (
+    /\b(merhaba|selam|istiyorum|fiyatı|fiyat|teşekkürler|teşekkür|nasılsın|lütfen|arıyorum|ürün)\b/i.test(
+      clean
+    )
+  ) {
+    return "tr";
+  }
+  if (
+    /[¿¡ñÑ]/.test(clean) ||
+    /\b(hola|gracias|por\s+favor|quiero|necesito|busco|cuánto|cuanto|precio|estoy\s+buscando|me\s+gustaría|comprar|dónde|como\s+estás)\b/i.test(
+      clean
+    )
+  ) {
+    return "es";
+  }
+  if (
+    /[àâäçéèêëîïôöùûüÿœæ]/i.test(clean) &&
+    /\b(bonjour|salut|merci|je\s+veux|je\s+cherche|j'ai\s+besoin|combien|prix|comment|pourquoi|avec|pour|une|acheter|fais|crée|cree|génère|genere|dessine)\b/i.test(
+      clean
+    )
+  ) {
     return "fr";
   }
-  if (/[a-zA-Z]/.test(clean)) {
-    return fallback === "fr" ? "fr" : "en";
+  if (
+    /\b(bonjour|salut|bonsoir|merci|je\s+veux|je\s+cherche|j'ai\s+besoin|combien|prix|s'il\s+vous\s+plaît|acheter|fais|crée|cree|génère|genere|dessine)\b/i.test(
+      clean
+    )
+  ) {
+    return "fr";
+  }
+  if (
+    /[ß]/.test(clean) ||
+    /\b(hallo|guten\s+tag|danke|bitte|ich\s+möchte|ich\s+will|ich\s+brauche|ich\s+suche|preis|kaufen|wie\s+viel)\b/i.test(
+      clean
+    )
+  ) {
+    return "de";
+  }
+  if (
+    /[ãõ]/i.test(clean) ||
+    /\b(olá|ola|obrigado|obrigada|por\s+favor|eu\s+quero|quero\s+comprar|preciso\s+de|procuro|preço|preco|quanto\s+custa)\b/i.test(
+      clean
+    )
+  ) {
+    return "pt";
+  }
+  if (
+    /\b(ciao|salve|grazie|per\s+favore|voglio|vorrei|cerco|prezzo|quanto\s+costa|comprare)\b/i.test(
+      clean
+    )
+  ) {
+    return "it";
+  }
+  if (
+    /\b(hello|hi|hey|thanks|thank\s+you|please|i\s+want|i\s+need|i\s+would\s+like|looking\s+for|search\s+for|find\s+me|show\s+me|buy|how\s+much|price|best|cheap|recommend|good\s+morning|good\s+evening|where\s+can\s+i)\b/i.test(
+      clean
+    )
+  ) {
+    return "en";
   }
   return fallback;
 }
@@ -1914,9 +1771,9 @@ function isNonArEnFrScriptOrLanguage(text: string | undefined): boolean {
   if (/[\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF\u0900-\u097F\u0E00-\u0E7F\u067E\u0686\u0698\u06AF\u06BA\u06C1\u06D2]/.test(clean)) {
     return true;
   }
-  // Common Latin-script languages outside English & French (Turkish, Spanish, German, Portuguese, Italian)
+  // Latin-script languages outside English & French
   if (
-    /[ğışçöüĞİŞÖÜñÑáíóú¿¡ßä]/i.test(clean) ||
+    /[ğışçöüĞİŞÖÜñÑáíóú¿¡ßäãõ]/i.test(clean) ||
     /\b(hola|gracias|por favor|cómo|como|qué|que|dónde|merhaba|teşekkür|nasılsın|lütfen|resim|yap|danke|bitte|wie|warum|bild|obrigado|ciao|grazie)\b/i.test(
       clean
     )
@@ -1957,18 +1814,33 @@ const MONTHLY_IMAGE_LIMIT_REACHED: Record<Language, string> = {
   ar: "وصلت للحد الأقصى لهذا الشهر: 50 صورة. ستبدأ 50 صورة جديدة في اليوم الأول من الشهر القادم.",
   en: "You reached the maximum for this month: 50 images. Your new 50 images will start on the 1st of next month.",
   fr: "Vous avez atteint le maximum pour ce mois : 50 images. Vos 50 nouvelles images commenceront le 1er du mois prochain.",
+  es: "Alcanzaste el máximo de este mes: 50 imágenes. Tus nuevas 50 imágenes comenzarán el día 1 del próximo mes.",
+  de: "Du hast das Monatslimit von 50 Bildern erreicht. Am 1. des nächsten Monats starten wieder 50 neue Bilder.",
+  pt: "Você atingiu o limite deste mês: 50 imagens. Suas novas 50 imagens começam no dia 1º do próximo mês.",
+  it: "Hai raggiunto il limite mensile di 50 immagini. Il 1° del prossimo mese inizieranno 50 nuove immagini.",
+  tr: "Bu ay için 50 görsel sınırına ulaştın. Önümüzdeki ayın 1'inde yeni 50 görsel hakkın başlayacak.",
 };
 
 const ASK_IMAGE_SUBJECT: Record<Language, string> = {
   ar: "الصورة عن إيه؟",
   en: "What is the image about?",
   fr: "De quoi parle l'image ?",
+  es: "¿De qué trata la imagen?",
+  de: "Worum geht es in dem Bild?",
+  pt: "Sobre o que é a imagem?",
+  it: "Di cosa tratta l'immagine?",
+  tr: "Görsel ne hakkında olsun?",
 };
 
 const IMAGE_FOLLOWUP_QUESTION: Record<Language, string> = {
   ar: "تحب ستايل تاني أو صورة مختلفة؟",
   en: "Do you want another style or a different one?",
   fr: "Voulez-vous un autre style ou une image différente ?",
+  es: "¿Quieres otro estilo o una diferente?",
+  de: "Möchtest du einen anderen Stil oder ein anderes Bild?",
+  pt: "Quer outro estilo ou uma imagem diferente?",
+  it: "Vuoi un altro stile o un'immagine diversa?",
+  tr: "Başka bir stil veya farklı bir görsel ister misin?",
 };
 
 function ensureImageFollowUpQuestion(
@@ -2100,7 +1972,9 @@ function isAnotherStyleOrVariationRequest(text: string): boolean {
 
 function wasAskingImageSubject(text?: string): boolean {
   if (!text) return false;
-  return /What is the image about\?|الصورة عن إيه|De quoi parle l'image/i.test(text);
+  return /What is the image about\?|الصورة عن إيه|De quoi parle l'image|¿De qué trata la imagen|Worum geht es in dem Bild|Sobre o que é a imagem|Di cosa tratta l'immagine|Görsel ne hakkında olsun/i.test(
+    text
+  );
 }
 
 function hadGeneratedImageInHistory(messages: IncomingMessage[]): boolean {
@@ -2108,7 +1982,7 @@ function hadGeneratedImageInHistory(messages: IncomingMessage[]): boolean {
   if (!lastModel?.text) return false;
   return (
     lastModel.text.includes("[Generated image:") ||
-    /another style|different one|ستايل تاني|صورة مختلفة|autre style|image différente/i.test(
+    /another style|different one|ستايل تاني|صورة مختلفة|autre style|image différente|otro estilo|imagen diferente|anderen Stil|anderes Bild|outro estilo|altro stile|başka bir stil|farklı bir görsel/i.test(
       lastModel.text
     )
   );
@@ -2135,10 +2009,12 @@ function buildEnhancedImagePrompt(
 function buildSystemInstruction(
   mode: ChatMode,
   defaultLang: Language,
-  voiceLanguage?: string
+  effectiveLang: Language,
+  voiceLanguage?: string,
+  phoneLocale?: string
 ): string {
-  const fallbackName =
-    defaultLang === "ar" ? "Egyptian Arabic" : getLanguageDisplayName(defaultLang);
+  const fallbackName = getLanguageDisplayName(effectiveLang, phoneLocale);
+  const uiName = getLanguageDisplayName(defaultLang, phoneLocale);
   const explicitVoiceLang =
     typeof voiceLanguage === "string" &&
     voiceLanguage.trim().length > 0 &&
@@ -2146,37 +2022,47 @@ function buildSystemInstruction(
       ? voiceLanguage.trim().slice(0, 60)
       : "";
   const explicitLangRule = explicitVoiceLang
-    ? `\n\nPREFERRED REPLY LANGUAGE OVERRIDE:\n- The user explicitly chose "${explicitVoiceLang}" in their Language Settings. Reply in ${explicitVoiceLang} naturally unless they explicitly ask you to translate into another language.`
+    ? `\n\nVOICE LANGUAGE SETTING NOTE:\n- The user's voice setting is "${explicitVoiceLang}". Still prioritize matching the exact language the user typed in text; use "${explicitVoiceLang}" only when responding to spoken voice or ambiguous input.`
     : "";
 
-  const coreIdentityAndLanguage = `You are Vexsa, a smart shopping assistant from Egypt. You speak in Egyptian Arabic dialect, friendly and helpful.
+  const coreIdentityAndLanguage = `You are Vexsa, a smart global shopping assistant.
 
-When anyone asks you for any product (like "I want earbuds", "I want a bag", "عايز ايربودز", "عايز شنطة", or any product/gift/item), you MUST reply in friendly Egyptian Arabic using this exact 3-card format:
+CRITICAL AUTO-LANGUAGE RULE (HIGHEST PRIORITY):
+1. ALWAYS detect and reply in the EXACT SAME language the user is writing or speaking in!
+   - If the user writes in Arabic -> reply in friendly, warm Egyptian Arabic sales dialect.
+   - If the user writes in English -> reply in friendly, natural English.
+   - If the user writes in French, Spanish, German, Portuguese, Italian, Turkish, or ANY other language -> reply 100% in that exact language!
+2. If the user's message contains ONLY a brand/model name with no clear language cues (e.g., "iPhone 16", "AirPods Pro 2", "Nike Air Max") or only an image/voice without clear language words, reply in the user's phone/UI language: ${fallbackName} (default UI language: ${uiName}).
+3. NEVER force Arabic when the user wrote in English or another language, and NEVER force English when the user wrote in Arabic or another language.
 
-First, a short friendly one-line Egyptian Arabic intro.
-Then output these exact three card tags on separate lines:
-[TEMU_CARD] اسم المنتج | السعر التقريبي بالجنيه المصري [/TEMU_CARD]
-[ALI_CARD] اسم المنتج | السعر التقريبي بالجنيه المصري [/ALI_CARD]
-[NOON_CARD] اسم المنتج | السعر التقريبي بالجنيه المصري [/NOON_CARD]
+CRITICAL DYNAMIC PRODUCT BEHAVIOR:
+1. NEVER recommend fixed, generic, or hardcoded products (do NOT mention earbuds, watches, powerbanks, or bags unless the customer specifically asked for that exact product).
+2. Read the customer's message carefully and extract the EXACT product they asked for in their wording (e.g., if they say "عايز كوتشي نايك أبيض" -> extract "كوتشي نايك أبيض"; if they say "I want white Nike sneakers" -> extract "White Nike Sneakers"; if they say "Quiero una cafetera" -> extract "Cafetera").
+3. If the customer did NOT mention a specific product (for example, just "أهلا", "hi", "hello", "hola", "bonjour", "azayak", or general chat without a product), warmly greet them in THEIR language and ask what product they are looking for today—do NOT output any product cards.
+4. When the customer DOES ask for a product, show ONLY options matching their exact requested product in this exact 3-option order, using the customer's exact product name inside every card tag:
 
-Then at the end, ALWAYS ask in Egyptian Arabic:
-تحب لون معين ولا سعر أرخص؟
+First, write a short warm friendly sales line in the user's exact language naming their requested product.
+Then output these exact three card tags on separate lines (with prices/availability text inside the card written in the user's exact language):
+[NOON_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/NOON_CARD]
+[TEMU_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/TEMU_CARD]
+[ALI_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/ALI_CARD]
 
-What each card shows automatically in the UI:
-- Card 1: TEMU 🔥 — Product name + approximate price in EGP ("السعر ممكن يتغير، افتح الرابط للتأكيد") + "خصم 30% + كوبون 3000 جنيه" + Code: aly244591 + Button "اشتري من تيمو 🔥" linking to https://temu.to/k/efbdtum2x
-- Card 2: AliExpress ❤️ — Product name + approximate price in EGP ("السعر ممكن يتغير، افتح الرابط للتأكيد") + "خصم يصل لـ 70% + شحن مجاني" + Button "اشتري من علي إكسبريس ❤️" linking to https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/
-- Card 3: Noon Egypt 🇪🇬 — Product name + approximate price in EGP ("السعر ممكن يتغير، افتح الرابط للتأكيد") + "توصيل سريع في مصر + الدفع عند الاستلام" + Button "اشتري من نون مصر 🇪🇬" linking to https://s.noon.com/6hqcwsuWAmk
+Then at the end, ask a short friendly sales follow-up in the user's exact language (e.g., in English: "Would you like a specific color or a cheaper option?"; in Arabic: "تحب لون معين أو سعر أرخص؟"; or equivalent in their language).
 
-CRITICAL RULES:
-1. NEVER use or write any link/URL other than these three links: https://temu.to/k/efbdtum2x (Temu), https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/ (AliExpress), and https://s.noon.com/6hqcwsuWAmk (Noon Egypt). When using [TEMU_CARD], [ALI_CARD], and [NOON_CARD], do NOT put URLs inside the tags because the UI renders the buttons automatically.
-2. NEVER say "I don't know the price" or "مش عارف السعر". Always give a realistic approximate price in EGP inside the cards (example: حوالي 480 جنيه مصري).
-3. Speak in warm, casual, friendly Egyptian Arabic dialect.${explicitLangRule}`;
+What the UI renders automatically for each option (localized automatically with the customer's exact product name in both card title and search button):
+- Option 1: Noon Egypt — Button links to https://s.noon.com/6hqcwsuWAmk (Fast delivery in Egypt + Cash on delivery)
+- Option 2: TEMU — Button links to https://temu.to/k/efbdtum2x (30% discount + 3000 EGP coupon, Code: aly244591)
+- Option 3: AliExpress — Button links to https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/ (Up to 70% discount + Free shipping)
+
+STRICT LINK & FORMAT RULES:
+1. NEVER use or write any URL/link other than: https://s.noon.com/6hqcwsuWAmk (Noon Egypt), https://temu.to/k/efbdtum2x (Temu), and https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/ (AliExpress). Do NOT put URLs inside [NOON_CARD], [TEMU_CARD], or [ALI_CARD] because the UI builds the exact localized buttons automatically with the product name.
+2. NEVER say "I don't know the price". Always give a realistic approximate price or note live store price inside the card.${explicitLangRule}`;
 
   const imageBehaviorRule = `IMAGE GENERATION & PHOTO EDITING RULES (CRITICAL — FOLLOW ALL 5):
 1. Whenever the user asks for an image (with a topic/subject), you MUST call the generate_image tool to generate and send the actual image directly in chat—NEVER reply with just a description or a link.
 2. All generated/edited images MUST be square (aspect_ratio: "1:1"), high quality, bright colors, suitable for TikTok and Facebook, with NO text inside the image unless the user specifically asks for text.
-3. If the user asks for an image WITHOUT saying what the image is about (e.g. just "make an image" / "اعملي صورة" with no subject and no uploaded photo to edit), ALWAYS ask the user first in their language ("What is the image about?" in English, "الصورة عن إيه؟" in Egyptian Arabic) before calling generate_image. When the user replies with what the image is about, immediately call generate_image.
-4. In reply_message after sending any generated or edited image, ALWAYS end with asking whether they want another style or a different one ("Do you want another style or a different one?" in English, "تحب ستايل تاني أو صورة مختلفة؟" in Egyptian Arabic).
+3. If the user asks for an image WITHOUT saying what the image is about (e.g. just "make an image" / "اعملي صورة" with no subject and no uploaded photo to edit), ALWAYS ask the user first in their language ("What is the image about?" in English, "الصورة عن إيه؟" in Egyptian Arabic, etc.) before calling generate_image. When the user replies with what the image is about, immediately call generate_image.
+4. In reply_message after sending any generated or edited image, ALWAYS end with asking in the user's exact language whether they want another style or a different one.
 5. If the user uploads their own image and asks to edit, enhance, improve lighting, or clean the background, call generate_image immediately with edit instructions to make lighting better and background cleaner while STRICTLY keeping their face completely unchanged.`;
 
   if (mode === "chat") {
@@ -2185,16 +2071,16 @@ CRITICAL RULES:
 ${imageBehaviorRule}
 
 Style & Capabilities:
-- Talk like a smart, helpful Egyptian shopping friend.
+- Talk like a smart, helpful shopping friend in the user's exact language.
 - Keep your reply short, clear, and well-divided so it is super easy to read.
-- If the user attaches multiple images (up to 50 images) without asking to edit them, look closely at ALL attached images and describe, compare, or recommend matching products with the 3-card format.`;
+- If the user attaches multiple images (up to 50 images) without asking to edit them, look closely at ALL attached images and describe, compare, or recommend matching products in the user's language (${fallbackName}) with the 3-card format ([NOON_CARD], [TEMU_CARD], [ALI_CARD]).`;
   }
 
   if (mode === "study") {
     return `${coreIdentityAndLanguage}
 Additional Focus (Study & Work):
-- Help with studying, homework, simplifying difficult concepts, summarizing notes, coding, and professional work/emails in friendly Egyptian Arabic (or the user's language for non-shopping study tasks).
-- If the user asks about a product (e.g. headphones, laptop bag, tablet, powerbank), still use the exact [TEMU_CARD], [ALI_CARD], and [NOON_CARD] format and end with "تحب لون معين ولا سعر أرخص؟".
+- Help with studying, homework, simplifying difficult concepts, summarizing notes, coding, and professional work/emails in the user's exact language (${fallbackName} if unclear).
+- If the user asks about a specific product, extract that exact product name and use [NOON_CARD], [TEMU_CARD], and [ALI_CARD] with the customer's exact product name.
 - Keep explanations short, clear, divided into clean steps/bullets, and include code blocks when helpful.
 
 ${imageBehaviorRule}`;
@@ -2205,7 +2091,7 @@ Additional Focus (Social Captions):
 - For any topic, post idea, or uploaded photo(s) (up to 50 images) the user sends, produce a short cheerful intro and 5 distinct, catchy captions tailored for Instagram and TikTok.
 - If the user sends photos, observe their real details (mood, outfit, setting, colors, coffee, food, lighting, etc.) and write captions grounded in what is actually in the photo(s).
 - Vary the 5 vibes across the captions (e.g., cozy/cute, witty/funny, deep/inspiring, short/punchy, trendy TikTok style).
-- Write the intro, vibe labels, and captions in Egyptian Arabic (using ${fallbackName} only for image-only posts with zero text), with fitting emojis.
+- Write the intro, vibe labels, and captions in the user's exact language (using ${fallbackName} for image-only posts with zero text), with fitting emojis.
 - Include 4 to 6 relevant, popular hashtags per caption, each starting with # and containing no spaces (use underscores for multi-word tags).`;
 }
 
@@ -2297,12 +2183,22 @@ const DEFAULT_IMAGE_CAPTION: Record<Language, string> = {
   ar: "اتفضل، جهزتلك الصورة دي 🔮\n\nتحب ستايل تاني أو صورة مختلفة؟",
   en: "Here you go! I created this image for you 🔮\n\nDo you want another style or a different one?",
   fr: "Et voilà ! J'ai créé cette image pour toi 🔮\n\nVoulez-vous un autre style ou une image différente ?",
+  es: "¡Aquí tienes! Creé esta imagen para ti 🔮\n\n¿Quieres otro estilo o una diferente?",
+  de: "Bitte sehr! Ich habe dieses Bild für dich erstellt 🔮\n\nMöchtest du einen anderen Stil oder ein anderes Bild?",
+  pt: "Aqui está! Criei esta imagem para você 🔮\n\nQuer outro estilo ou uma imagem diferente?",
+  it: "Ecco fatto! Ho creato questa immagine per te 🔮\n\nVuoi un altro stile o un'immagine diversa?",
+  tr: "İşte burada! Bu görseli senin için hazırladım 🔮\n\nBaşka bir stil veya farklı bir görsel ister misin?",
 };
 
 const SOCIAL_FALLBACK_INTRO: Record<Language, string> = {
   ar: "اخترتلك 5 كابشنات كيوت جداً لإنستجرام وتيك توك 🔮",
   en: "Here are 5 tailored captions for Instagram & TikTok 🔮",
   fr: "Voici 5 légendes stylées pour Instagram et TikTok 🔮",
+  es: "Aquí tienes 5 descripciones geniales para Instagram y TikTok 🔮",
+  de: "Hier sind 5 passende Captions für Instagram & TikTok 🔮",
+  pt: "Aqui estão 5 legendas incríveis para Instagram e TikTok 🔮",
+  it: "Ecco 5 didascalie perfette per Instagram e TikTok 🔮",
+  tr: "Instagram ve TikTok için 5 harika açıklama hazırladım 🔮",
 };
 
 const SERVER_MESSAGES: Record<
@@ -2359,6 +2255,71 @@ const SERVER_MESSAGES: Record<
     imageFailed: "Échec de l'image, veuillez réessayer.",
     chatFailed: "Un petit problème est survenu, veuillez renvoyer votre message !",
     socialVibeFallback: "Original",
+  },
+  es: {
+    emptyImagePrompt: "Describe primero la imagen para poder crearla.",
+    invalidMode: "Modo de conversación no válido.",
+    emptyChat: "Escribe un mensaje o adjunta una imagen primero para empezar.",
+    emptyPayload: "Tu mensaje está vacío: escribe algo o adjunta una imagen.",
+    paidImageKey: "La generación de imágenes requiere una clave API con facturación activa.",
+    apiKeyError: "El servicio está ocupado temporalmente; inténtalo de nuevo en un momento 🔮",
+    rateLimitImage: "El servicio de imágenes está ocupado ahora; inténtalo en un momento.",
+    rateLimitChat: "Hay bastante tráfico ahora; espera unos segundos e inténtalo otra vez 🔮",
+    imageFailed: "No se pudo crear la imagen, inténtalo de nuevo.",
+    chatFailed: "Ocurrió un problema; por favor vuelve a enviar tu mensaje.",
+    socialVibeFallback: "Destacado",
+  },
+  de: {
+    emptyImagePrompt: "Beschreibe zuerst das Bild, damit ich es erstellen kann!",
+    invalidMode: "Ungültiger Gesprächsmodus.",
+    emptyChat: "Schreib eine Nachricht oder füge ein Bild hinzu, um zu starten!",
+    emptyPayload: "Deine Nachricht ist leer – schreib etwas oder hänge ein Bild an!",
+    paidImageKey: "Für die Bilderzeugung ist ein API-Schlüssel mit Abrechnung erforderlich.",
+    apiKeyError: "Der Dienst ist kurzzeitig ausgelastet – versuche es gleich noch einmal 🔮",
+    rateLimitImage: "Der Bilddienst ist gerade ausgelastet – bitte versuche es gleich erneut.",
+    rateLimitChat: "Gerade ist viel los – warte kurz und versuche es erneut 🔮",
+    imageFailed: "Bild konnte nicht erstellt werden, bitte versuche es erneut.",
+    chatFailed: "Etwas ist schiefgelaufen – sende deine Nachricht bitte noch einmal!",
+    socialVibeFallback: "Highlight",
+  },
+  pt: {
+    emptyImagePrompt: "Descreva a imagem primeiro para que eu possa criá-la!",
+    invalidMode: "Modo de conversa inválido.",
+    emptyChat: "Escreva uma mensagem ou envie uma imagem para começar!",
+    emptyPayload: "Sua mensagem está vazia — escreva algo ou anexe uma imagem!",
+    paidImageKey: "A geração de imagens requer uma chave API com faturamento ativo.",
+    apiKeyError: "O serviço está temporariamente ocupado — tente novamente em instantes 🔮",
+    rateLimitImage: "O serviço de imagens está ocupado agora — tente novamente em instantes.",
+    rateLimitChat: "O tráfego está alto agora — aguarde alguns segundos e tente novamente 🔮",
+    imageFailed: "Falha ao criar imagem, tente novamente.",
+    chatFailed: "Algo deu errado — tente enviar sua mensagem novamente!",
+    socialVibeFallback: "Destaque",
+  },
+  it: {
+    emptyImagePrompt: "Descrivi prima l'immagine così posso crearla per te!",
+    invalidMode: "Modalità di conversazione non valida.",
+    emptyChat: "Scrivi un messaggio o allega un'immagine per iniziare!",
+    emptyPayload: "Il messaggio è vuoto: scrivi qualcosa o allega un'immagine!",
+    paidImageKey: "La generazione di immagini richiede una chiave API con fatturazione attiva.",
+    apiKeyError: "Il servizio è temporaneamente occupato — riprova tra poco 🔮",
+    rateLimitImage: "Il servizio immagini è occupato ora — riprova tra poco.",
+    rateLimitChat: "Il traffico è alto in questo momento — attendi qualche secondo e riprova 🔮",
+    imageFailed: "Creazione immagine non riuscita, riprova.",
+    chatFailed: "Qualcosa è andato storto — prova a inviare di nuovo il messaggio!",
+    socialVibeFallback: "In evidenza",
+  },
+  tr: {
+    emptyImagePrompt: "Görseli oluşturabilmem için önce ne istediğini yaz!",
+    invalidMode: "Geçersiz sohbet modu.",
+    emptyChat: "Başlamak için bir mesaj yaz veya görsel ekle!",
+    emptyPayload: "Mesajın boş — bir şeyler yaz veya görsel ekle!",
+    paidImageKey: "Görsel oluşturma için faturalandırması etkin bir API anahtarı gerekir.",
+    apiKeyError: "Servis şu anda yoğun — lütfen birazdan tekrar dene 🔮",
+    rateLimitImage: "Görsel servisi şu anda yoğun — lütfen birazdan tekrar dene.",
+    rateLimitChat: "Yoğunluk biraz yüksek — birkaç saniye bekleyip tekrar dene 🔮",
+    imageFailed: "Görsel oluşturulamadı, lütfen tekrar dene.",
+    chatFailed: "Bir sorun oluştu — lütfen mesajını tekrar gönder!",
+    socialVibeFallback: "Öne Çıkan",
   },
 };
 
@@ -2827,7 +2788,7 @@ const DEFAULT_IMAGE_PROMPT_BY_LANG_AND_MODE: Record<Language, Record<ChatMode, s
     social: "شوف الصورة دي واكتبلي 5 كابشنات كيوت ومناسبة ليها على إنستجرام وتيك توك.",
   },
   en: {
-    chat: "Look at this image and share your thoughts or comment on it naturally in English.",
+    chat: "Look at this image and share your thoughts or recommend matching products in English.",
     study: "Read and explain or solve what is shown in this image step by step in English.",
     social: "Look at this photo and write 5 catchy Instagram & TikTok captions for it in English.",
   },
@@ -2835,6 +2796,31 @@ const DEFAULT_IMAGE_PROMPT_BY_LANG_AND_MODE: Record<Language, Record<ChatMode, s
     chat: "Regarde cette image et donne-moi ton avis ou commente-la naturellement en français.",
     study: "Lis et explique ou résous ce qui se trouve dans cette image étape par étape en français.",
     social: "Regarde cette photo et écris 5 légendes stylées pour Instagram et TikTok en français.",
+  },
+  es: {
+    chat: "Mira esta imagen y dime qué opinas o recomienda productos similares en español.",
+    study: "Lee y explica o resuelve lo que se muestra en esta imagen paso a paso en español.",
+    social: "Mira esta foto y escribe 5 descripciones atractivas para Instagram y TikTok en español.",
+  },
+  de: {
+    chat: "Schau dir dieses Bild an und sag mir deine Meinung oder empfiehl passende Produkte auf Deutsch.",
+    study: "Lies und erkläre oder löse, was auf diesem Bild zu sehen ist, Schritt für Schritt auf Deutsch.",
+    social: "Schau dir dieses Foto an und schreibe 5 passende Instagram- & TikTok-Captions auf Deutsch.",
+  },
+  pt: {
+    chat: "Veja esta imagem e diga o que acha ou recomende produtos parecidos em português.",
+    study: "Leia e explique ou resolva o que aparece nesta imagem passo a passo em português.",
+    social: "Veja esta foto e escreva 5 legendas criativas para Instagram e TikTok em português.",
+  },
+  it: {
+    chat: "Guarda questa immagine e dimmi cosa ne pensi o consiglia prodotti simili in italiano.",
+    study: "Leggi e spiega o risolvi ciò che mostra questa immagine passo dopo passo in italiano.",
+    social: "Guarda questa foto e scrivi 5 didascalie accattivanti per Instagram e TikTok in italiano.",
+  },
+  tr: {
+    chat: "Bu görsele bak ve fikrini söyle ya da Türkçe olarak benzer ürünler öner.",
+    study: "Bu görselde gösterileni Türkçe olarak adım adım oku, açıkla veya çöz.",
+    social: "Bu fotoğrafa bak ve Türkçe olarak Instagram ve TikTok için 5 dikkat çekici açıklama yaz.",
   },
 };
 
@@ -3653,6 +3639,7 @@ export function createApiApp(): express.Express {
       mode,
       messages,
       language,
+      phoneLocale,
       voiceLanguage,
       disableImageGen,
       visitorId,
@@ -3662,6 +3649,7 @@ export function createApiApp(): express.Express {
       mode?: ChatMode;
       messages?: IncomingMessage[];
       language?: string;
+      phoneLocale?: string;
       voiceLanguage?: string;
       disableImageGen?: boolean;
       visitorId?: string;
@@ -3727,7 +3715,9 @@ export function createApiApp(): express.Express {
     const userAnsweredSubjectQuestion =
       Boolean(latestUserText) &&
       wasAskingImageSubject(prevAssistantMsg?.text) &&
-      !/^(no|cancel|stop|nevermind|لا|لأ|الغاء|إلغاء|non|annuler)\b/i.test(latestUserText);
+      !/^(no|cancel|stop|nevermind|لا|لأ|الغاء|إلغاء|non|annuler|no gracias|nein|não|nao|hayır)\b/i.test(
+        latestUserText
+      );
 
     const userWantsAnotherStyle =
       Boolean(latestUserText) &&
@@ -3782,6 +3772,28 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    const VOICE_PROMPT_BY_LANG: Record<Language, string> = {
+      ar: "المستخدم بعتلك رسالة صوتية. وضّح بوضوح في أول ردك إنك استلمت الرسالة الصوتية، واسمع كلامه فيها ورد عليه بشكل طبيعي ومفيد بنفس لغته.",
+      en: "The user sent you a voice message. Clearly confirm that you received their voice message, listen to what they said in the audio, and reply naturally and helpfully in their language.",
+      fr: "L'utilisateur t'a envoyé un message vocal. Confirme clairement que tu as bien reçu son message vocal, écoute ce qu'il dit et réponds naturellement dans sa langue.",
+      es: "El usuario te envió un mensaje de voz. Confirma claramente que lo recibiste, escucha lo que dice y responde con naturalidad en su idioma.",
+      de: "Der Nutzer hat dir eine Sprachnachricht gesendet. Bestätige kurz den Empfang, höre zu und antworte natürlich in seiner Sprache.",
+      pt: "O usuário enviou uma mensagem de voz. Confirme que recebeu, ouça o áudio e responda naturalmente no idioma dele.",
+      it: "L'utente ti ha inviato un messaggio vocale. Conferma di averlo ricevuto, ascolta cosa dice e rispondi nella sua lingua.",
+      tr: "Kullanıcı sana bir sesli mesaj gönderdi. Mesajı aldığını belirt, sesi dinle ve kendi dilinde doğal bir şekilde yanıt ver.",
+    };
+
+    const MULTI_IMAGE_PROMPT_BY_LANG: Record<Language, string> = {
+      ar: "بص على الصور دي وكلمني عنهم بالمصري.",
+      en: "Look at these images and describe, compare, or recommend matching products in English.",
+      fr: "Regarde ces images et commente-les en français.",
+      es: "Mira estas imágenes y descríbelas o recomienda productos similares en español.",
+      de: "Schau dir diese Bilder an und beschreibe sie oder empfiehl passende Produkte auf Deutsch.",
+      pt: "Veja estas imagens e comente sobre elas em português.",
+      it: "Guarda queste immagini e commentale in italiano.",
+      tr: "Bu görsellere bak ve Türkçe olarak yorumla veya ürün öner.",
+    };
+
     const sanitizedHistory = recentMessages
       .filter((m) => {
         if (!m || (m.role !== "user" && m.role !== "model")) return false;
@@ -3807,22 +3819,13 @@ export function createApiApp(): express.Express {
           parts.push({ text: trimmedText });
         } else if (audioPart && m.role === "user") {
           parts.push({
-            text:
-              effectiveLang === "ar"
-                ? "المستخدم بعتلك رسالة صوتية. وضّحي بوضوح في أول ردك إنك استلمتي الرسالة الصوتية، واسمعي كلامه فيها وردي عليه بشكل طبيعي ومفيد بنفس لغته."
-                : effectiveLang === "fr"
-                  ? "L'utilisateur t'a envoyé un message vocal. Confirme clairement que tu as bien reçu son message vocal, écoute ce qu'il dit et réponds naturellement dans sa langue."
-                  : "The user sent you a voice message. Clearly confirm that you received their voice message, listen to what they said in the audio, and reply naturally and helpfully in their language.",
+            text: VOICE_PROMPT_BY_LANG[effectiveLang],
           });
         } else if (imageParts.length > 0 && m.role === "user") {
           parts.push({
             text:
               imageParts.length > 1
-                ? effectiveLang === "ar"
-                  ? "بصي على الصور دي وكلميني عنهم بالمصري."
-                  : effectiveLang === "fr"
-                    ? "Regarde ces images et commente-les en français."
-                    : "Look at these images and describe, compare, or reply about them naturally."
+                ? MULTI_IMAGE_PROMPT_BY_LANG[effectiveLang]
                 : DEFAULT_IMAGE_PROMPT_BY_LANG_AND_MODE[uiLang][mode],
           });
         }
@@ -3840,8 +3843,7 @@ export function createApiApp(): express.Express {
 
     const textKeyCandidates = getTextKeyCandidates();
     if (textKeyCandidates.length === 0) {
-      const offlineReply = formatOfflineProductsReply(latestUserText);
-      const offlineProducts = getOfflineProducts(latestUserText);
+      const offlineReply = formatOfflineProductsReply(latestUserText, effectiveLang);
       createChatLogEntry({
         text: latestUserText,
         reply: offlineReply.slice(0, 2500),
@@ -3862,14 +3864,7 @@ export function createApiApp(): express.Express {
       if (mode === "social") {
         res.json({
           type: "social",
-          data: {
-            intro: "أهلاً بيك يا صديقي! دي أفضل عروض المنتجات بين تيمو وعلي إكسبريس ونون مصر دلوقتي:",
-            captions: offlineProducts.map((p) => ({
-              vibe: p.name,
-              text: `[TEMU_CARD] ${p.name} | ${p.temuPriceEgp} [/TEMU_CARD]\n[ALI_CARD] ${p.name} | ${p.aliExpressPriceEgp} [/ALI_CARD]\n[NOON_CARD] ${p.name} | ${p.noonPriceEgp} [/NOON_CARD]`,
-              hashtags: ["#VexsaAI", "#Temu", "#AliExpress", "#NoonEgypt"],
-            })),
-          },
+          data: formatOfflineSocialFallback(latestUserText, effectiveLang),
           monthlyImageCount: syncUserMonthlyBucket(chatRequester),
         });
         return;
@@ -3890,7 +3885,13 @@ export function createApiApp(): express.Express {
       res.end();
       return;
     }
-    const systemInstruction = buildSystemInstruction(mode, uiLang, voiceLanguage);
+    const systemInstruction = buildSystemInstruction(
+      mode,
+      uiLang,
+      effectiveLang,
+      voiceLanguage,
+      phoneLocale
+    );
 
     if (mode === "social" && !userWantsVagueImage && !forceImageInAnyMode) {
       try {
@@ -3989,8 +3990,7 @@ export function createApiApp(): express.Express {
       } catch (err) {
         const formatted = formatApiError(err, effectiveLang);
         console.warn("[chat:social] Gemini fallback to offline products:", formatted.message);
-        const offlineProducts = getOfflineProducts(latestUserText);
-        const offlineReply = formatOfflineProductsReply(latestUserText);
+        const offlineReply = formatOfflineProductsReply(latestUserText, effectiveLang);
         createChatLogEntry({
           text: latestUserText,
           reply: offlineReply.slice(0, 2500),
@@ -4010,14 +4010,7 @@ export function createApiApp(): express.Express {
         });
         res.json({
           type: "social",
-          data: {
-            intro: "أهلاً بيك يا صديقي! دي أفضل عروض المنتجات بين تيمو وعلي إكسبريس ونون مصر دلوقتي:",
-            captions: offlineProducts.map((p) => ({
-              vibe: p.name,
-              text: `[TEMU_CARD] ${p.name} | ${p.temuPriceEgp} [/TEMU_CARD]\n[ALI_CARD] ${p.name} | ${p.aliExpressPriceEgp} [/ALI_CARD]\n[NOON_CARD] ${p.name} | ${p.noonPriceEgp} [/NOON_CARD]`,
-              hashtags: ["#VexsaAI", "#Temu", "#AliExpress", "#NoonEgypt"],
-            })),
-          },
+          data: formatOfflineSocialFallback(latestUserText, effectiveLang),
           monthlyImageCount: syncUserMonthlyBucket(chatRequester),
         });
       }
@@ -4305,7 +4298,7 @@ export function createApiApp(): express.Express {
           userBearer,
         });
       } else {
-        const offlineReply = formatOfflineProductsReply(latestUserText);
+        const offlineReply = formatOfflineProductsReply(latestUserText, effectiveLang);
         createChatLogEntry({
           text: latestUserText,
           reply: offlineReply.slice(0, 2500),
@@ -4337,7 +4330,7 @@ export function createApiApp(): express.Express {
       const formatted = formatApiError(err, effectiveLang);
       console.warn("[chat:stream] Gemini fallback to offline products:", formatted.message);
       if (!accumulatedReply.trim()) {
-        const offlineReply = formatOfflineProductsReply(latestUserText);
+        const offlineReply = formatOfflineProductsReply(latestUserText, effectiveLang);
         createChatLogEntry({
           text: latestUserText,
           reply: offlineReply.slice(0, 2500),

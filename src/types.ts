@@ -1,5 +1,5 @@
 export type ChatMode = "chat" | "study" | "social";
-export type Language = "ar" | "en" | "fr";
+export type Language = "ar" | "en" | "fr" | "es" | "de" | "pt" | "it" | "tr";
 
 export type UserRole = "admin" | "user";
 

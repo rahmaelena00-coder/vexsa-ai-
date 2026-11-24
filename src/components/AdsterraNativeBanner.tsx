@@ -1,38 +1,213 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
-const NATIVE_BANNER_SRC = "https://bicea.org/21/f3faec6e8986a37a596907651da3df16";
-const NATIVE_BANNER_CONTAINER_ID = "container-f3faec6e8986a37a596907651da3df16";
+// Only allow explicit Banner zone key via VITE_ADSTERRA_BANNER_KEY (never Social Bar, Popunder, or Direct Link).
+const ADSTERRA_BANNER_KEY = (import.meta.env.VITE_ADSTERRA_BANNER_KEY || "").trim();
+const ADSTERRA_BANNER_DOMAIN = (
+  import.meta.env.VITE_ADSTERRA_BANNER_DOMAIN || "www.highperformanceformat.com"
+).trim();
+
+// Automatically block any Social Bar, Popunder, Direct Link, Adult, Dating, Gambling, or APK overlay
+const BLOCKED_AD_PATTERN =
+  /(ukrain|ukrainian|russian\s*girls?|hot\s*girls?|meet\s*(?:girls?|women|singles)|dating|hookup|flirt|lonely|singles?|bride|marry\s*me|mature\s*women|milf|camgirl|onlyfans|porn|xxx|nsfw|erotic|escort|nude|adult|18\+|casino|betting|1xbet|melbet|bet365|mostbet|slots|jackpot|roulette|poker|gambl|sportsbook|spin\s*to\s*win|virus\s*detected|phone\s*is\s*infected|download\s*apk|\.apk\b|cleaner\s*pro|زواج|بنات|فتيات|أوكرانيا|اوكرانيا|روسيات|تعارف|مواعدة|دردشة\s*بنات|للكبار|كازينو|مراهنات|قمار|رهان)/i;
+
+const BLOCKED_SCRIPT_HOSTS = /(bicea\.org|effectivegatecpm|profitablegate|social[-_]?bar|popunder)/i;
+
+let globalBodyGuardInstalled = false;
+
+function installAntiSocialBarGuard(): void {
+  if (globalBodyGuardInstalled || typeof document === "undefined") return;
+  globalBodyGuardInstalled = true;
+
+  const cleanRogueElements = () => {
+    // Strip any Social Bar / Popunder / bicea scripts if injected dynamically or cached
+    document.querySelectorAll("script").forEach((s) => {
+      const src = s.getAttribute("src") || "";
+      if (BLOCKED_SCRIPT_HOSTS.test(src) || /\/21\/f3faec6e8986a37a596907651da3df16|1d14dcf1eeb8d4f9a8e8a3c6d4cae6cf/i.test(src)) {
+        s.remove();
+      }
+    });
+
+    const bodyChildren = Array.from(document.body.children);
+    for (const child of bodyChildren) {
+      if (!(child instanceof HTMLElement)) continue;
+      if (
+        child.id === "root" ||
+        child.tagName === "A" ||
+        child.tagName === "STYLE" ||
+        child.tagName === "LINK" ||
+        child.tagName === "SCRIPT" ||
+        child.hasAttribute("data-wameed-sidebar") ||
+        child.getAttribute("role") === "dialog" ||
+        child.getAttribute("role") === "alertdialog"
+      ) {
+        continue;
+      }
+      if (child.querySelector('[role="dialog"], [role="alertdialog"], [data-wameed-sidebar]')) {
+        continue;
+      }
+
+      const style = window.getComputedStyle(child);
+      const isOverlayOrFixed =
+        style.position === "fixed" ||
+        style.position === "sticky" ||
+        Number.parseInt(style.zIndex || "0", 10) >= 1000;
+      const textAndAttrs = `${child.innerText || ""} ${child.innerHTML || ""}`.slice(0, 4000);
+
+      if (
+        isOverlayOrFixed ||
+        BLOCKED_AD_PATTERN.test(textAndAttrs) ||
+        BLOCKED_SCRIPT_HOSTS.test(textAndAttrs) ||
+        child.id.includes("social") ||
+        child.className.toString().toLowerCase().includes("social") ||
+        child.className.toString().toLowerCase().includes("pop")
+      ) {
+        child.remove();
+      }
+    }
+  };
+
+  cleanRogueElements();
+  const bodyObserver = new MutationObserver(() => {
+    cleanRogueElements();
+  });
+  bodyObserver.observe(document.body, { childList: true });
+}
+
+function inspectAndSanitizeBanner(container: HTMLElement): boolean {
+  const rawContent = [
+    container.innerText || "",
+    container.textContent || "",
+    ...Array.from(container.querySelectorAll("a, img, iframe, div, span, p")).map((el) =>
+      [
+        el.getAttribute("href") || "",
+        el.getAttribute("src") || "",
+        el.getAttribute("alt") || "",
+        el.getAttribute("title") || "",
+        el.getAttribute("aria-label") || "",
+      ].join(" ")
+    ),
+  ].join(" ");
+
+  if (BLOCKED_AD_PATTERN.test(rawContent) || BLOCKED_SCRIPT_HOSTS.test(rawContent)) {
+    return false;
+  }
+
+  const links = container.querySelectorAll("a");
+  links.forEach((a) => {
+    const href = a.getAttribute("href") || "";
+    if (BLOCKED_AD_PATTERN.test(href) || /^javascript:/i.test(href)) {
+      a.remove();
+      return;
+    }
+    a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "noopener noreferrer nofollow");
+  });
+
+  const iframes = container.querySelectorAll("iframe");
+  iframes.forEach((iframe) => {
+    const src = iframe.getAttribute("src") || "";
+    if (BLOCKED_AD_PATTERN.test(src) || BLOCKED_SCRIPT_HOSTS.test(src)) {
+      iframe.remove();
+      return;
+    }
+    iframe.setAttribute(
+      "sandbox",
+      "allow-scripts allow-popups allow-popups-to-escape-sandbox"
+    );
+    iframe.style.maxHeight = "90px";
+    iframe.style.maxWidth = "100%";
+    iframe.style.position = "static";
+  });
+
+  const children = container.querySelectorAll<HTMLElement>("*");
+  for (const el of children) {
+    const computed = window.getComputedStyle(el);
+    if (computed.position === "fixed") {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.height > 120) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 export const AdsterraNativeBanner: React.FC = () => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [hiddenForSafety, setHiddenForSafety] = useState(false);
 
   useEffect(() => {
-    const wrapper = wrapperRef.current;
-    if (!wrapper || typeof document === "undefined") return;
+    installAntiSocialBarGuard();
+  }, []);
 
-    const existingScripts = document.querySelectorAll(
-      `script[data-adsterra-native="${NATIVE_BANNER_CONTAINER_ID}"]`
-    );
-    existingScripts.forEach((node) => node.remove());
+  useEffect(() => {
+    if (!ADSTERRA_BANNER_KEY || hiddenForSafety) return;
+    const wrapper = wrapperRef.current;
+    const container = containerRef.current;
+    if (!wrapper || !container || typeof document === "undefined") return;
+
+    const runSafetyCheck = () => {
+      if (!inspectAndSanitizeBanner(container)) {
+        container.innerHTML = "";
+        setHiddenForSafety(true);
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      runSafetyCheck();
+    });
+    observer.observe(container, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      characterData: true,
+    });
+
+    (window as unknown as { atOptions?: Record<string, unknown> }).atOptions = {
+      key: ADSTERRA_BANNER_KEY,
+      format: "iframe",
+      height: 50,
+      width: 320,
+      params: {},
+    };
 
     const script = document.createElement("script");
     script.async = true;
-    script.setAttribute("data-cfasync", "false");
-    script.setAttribute("data-adsterra-native", NATIVE_BANNER_CONTAINER_ID);
-    script.src = NATIVE_BANNER_SRC;
-    wrapper.appendChild(script);
+    script.type = "text/javascript";
+    script.src = `https://${ADSTERRA_BANNER_DOMAIN}/${encodeURIComponent(ADSTERRA_BANNER_KEY)}/invoke.js`;
+    script.onerror = () => {
+      setHiddenForSafety(true);
+    };
+    container.appendChild(script);
+
+    const checkTimer = window.setInterval(runSafetyCheck, 1200);
 
     return () => {
+      observer.disconnect();
+      window.clearInterval(checkTimer);
       script.remove();
     };
-  }, []);
+  }, [hiddenForSafety]);
+
+  // Never load Social Bar or any unverified ad script when no clean Banner key is configured
+  if (!ADSTERRA_BANNER_KEY || hiddenForSafety) {
+    return null;
+  }
 
   return (
     <div
       ref={wrapperRef}
-      className="w-full max-w-2xl mx-auto flex justify-center items-center px-4 my-4 shrink-0"
+      style={{ contain: "layout style paint" }}
+      className="relative w-full max-w-[340px] sm:max-w-[728px] max-h-[100px] overflow-hidden mx-auto flex justify-center items-center px-3 my-2 shrink-0 rounded-xl"
     >
-      <div id={NATIVE_BANNER_CONTAINER_ID} />
+      <div
+        ref={containerRef}
+        id={`adsterra-banner-${ADSTERRA_BANNER_KEY}`}
+        className="w-full max-h-[95px] overflow-hidden flex justify-center"
+      />
     </div>
   );
 };

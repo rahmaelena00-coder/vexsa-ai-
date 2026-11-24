@@ -81,15 +81,27 @@ export function usePWAInstall() {
     }
   };
 
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const isIOS =
     typeof navigator !== "undefined" &&
-    (/iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (/iphone|ipad|ipod/i.test(ua) ||
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+  const isAndroid = /Android/i.test(ua);
+  const isSamsungBrowser = /SamsungBrowser/i.test(ua);
+  const isXiaomiBrowser = /MiuiBrowser|XiaoMi|Mint Browser/i.test(ua);
+  const isInAppBrowser =
+    /FBAN|FBAV|Instagram|Line\/|Telegram|WhatsApp|TikTok|Snapchat|BytedanceWebview|;\s*wv\)/i.test(
+      ua
+    );
 
   return {
     isInstallable: Boolean(deferredPrompt ?? cachedDeferredPrompt),
     isInstalled,
     isIOS,
+    isAndroid,
+    isSamsungBrowser,
+    isXiaomiBrowser,
+    isInAppBrowser,
     install,
   };
 }

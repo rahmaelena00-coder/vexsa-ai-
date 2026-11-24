@@ -148,9 +148,17 @@ export function resolveSpeechRecognitionLocale(uiLang: Language): string {
   if (typeof navigator !== "undefined" && navigator.language) {
     return navigator.language;
   }
-  if (uiLang === "ar") return "ar-EG";
-  if (uiLang === "fr") return "fr-FR";
-  return "en-US";
+  const localeMap: Record<Language, string> = {
+    ar: "ar-EG",
+    en: "en-US",
+    fr: "fr-FR",
+    es: "es-ES",
+    de: "de-DE",
+    pt: "pt-BR",
+    it: "it-IT",
+    tr: "tr-TR",
+  };
+  return localeMap[uiLang] ?? "en-US";
 }
 
 export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConstructor | null {
