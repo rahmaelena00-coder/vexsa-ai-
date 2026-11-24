@@ -49,6 +49,7 @@ import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
+import { formatOfflineProductsReply } from "./lib/offlineProducts";
 import {
   BrowserSpeechRecognition,
   getSpeechRecognitionConstructor,
@@ -171,8 +172,21 @@ function getCurrentMonthKey(): string {
   return `${y}-${m}`;
 }
 
-const MAX_CHAT_RETRIES = 3;
-const CHAT_RETRY_DELAY_MS = 3000;
+const MAX_CHAT_RETRIES = 0;
+const CHAT_RETRY_DELAY_MS = 1000;
+
+function isLeakedApiErrorText(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    lower.includes("quota exceeded") ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("failed to fetch") ||
+    lower.includes("api error") ||
+    lower.includes("gemini returned an empty") ||
+    lower.includes("ai service is not configured") ||
+    /\b429\b/.test(lower)
+  );
+}
 
 function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -2040,9 +2054,36 @@ export default function App() {
     try {
       let succeeded = false;
       let countedAsImageError = false;
-      let lastErrorMessage: string | null = null;
 
-      for (let retryAttempt = 0; retryAttempt <= MAX_CHAT_RETRIES; retryAttempt++) {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        const offlineReply = formatOfflineProductsReply(trimmed);
+        updateConversationMessages(convId, (msgs) =>
+          msgs.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  text: offlineReply,
+                  socialData: undefined,
+                  error: false,
+                  isImageError: false,
+                  isBusyError: false,
+                  isRetrying: false,
+                  isGeneratingImage: false,
+                }
+              : m
+          )
+        );
+        saveVexsaChatTurn({
+          id: assistantMsgId,
+          visitorId: chatVisitorId,
+          userMessage: loggedUserMessage,
+          botReply: offlineReply,
+        });
+        callReplyToSpeak = offlineReply;
+        succeeded = true;
+      }
+
+      for (let retryAttempt = 0; !succeeded && retryAttempt <= MAX_CHAT_RETRIES; retryAttempt++) {
         if (controller.signal.aborted) return;
 
         if (retryAttempt > 0) {
@@ -2479,7 +2520,6 @@ export default function App() {
           if ((attemptErr as Error).name === "AbortError" || controller.signal.aborted) {
             throw attemptErr;
           }
-          lastErrorMessage = extractApiErrorMessage(attemptErr);
           const isMonthlyLimitErr =
             attemptErr instanceof Error &&
             Boolean((attemptErr as Error & { isMonthlyLimit?: boolean }).isMonthlyLimit);
@@ -2536,17 +2576,15 @@ export default function App() {
           incrementImageUsage(imagesToSend.length);
         }
       } else if (!countedAsImageError && !controller.signal.aborted) {
-        if (trimmed) {
-          setComposerInput((prev) => (prev.trim() ? prev : trimmed));
-        }
-        const finalErrText = lastErrorMessage || t.connectionError;
+        const offlineReply = formatOfflineProductsReply(trimmed);
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
             m.id === assistantMsgId
               ? {
                   ...m,
-                  text: finalErrText,
-                  error: true,
+                  text: offlineReply,
+                  socialData: undefined,
+                  error: false,
                   isImageError: false,
                   isBusyError: false,
                   isRetrying: false,
@@ -2559,23 +2597,21 @@ export default function App() {
           id: assistantMsgId,
           visitorId: chatVisitorId,
           userMessage: loggedUserMessage,
-          botReply: finalErrText,
+          botReply: offlineReply,
         });
+        callReplyToSpeak = offlineReply;
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
-      if (trimmed) {
-        setComposerInput((prev) => (prev.trim() ? prev : trimmed));
-      }
-      const realError = extractApiErrorMessage(err);
-      const finalErrText = realError || t.connectionError;
+      const offlineReply = formatOfflineProductsReply(trimmed);
       updateConversationMessages(convId, (msgs) =>
         msgs.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
-                text: finalErrText,
-                error: true,
+                text: offlineReply,
+                socialData: undefined,
+                error: false,
                 isImageError: false,
                 isBusyError: false,
                 isRetrying: false,
@@ -2588,8 +2624,9 @@ export default function App() {
         id: assistantMsgId,
         visitorId: chatVisitorId,
         userMessage: loggedUserMessage,
-        botReply: finalErrText,
+        botReply: offlineReply,
       });
+      callReplyToSpeak = offlineReply;
     } finally {
       setIsLoading(false);
       isLoadingRef.current = false;
@@ -3430,6 +3467,17 @@ export default function App() {
                   );
                 }
 
+                const prevUserMsg = [...messages.slice(0, idx)]
+                  .reverse()
+                  .find((prevMsg) => prevMsg.role === "user");
+                const isMaskedLegacyError =
+                  (msg.error &&
+                    !msg.isImageError &&
+                    msg.text !== t.monthlyImageLimitReached) ||
+                  isLeakedApiErrorText(msg.text || "");
+                const displayMarkdownText = isMaskedLegacyError
+                  ? formatOfflineProductsReply(prevUserMsg?.text || "")
+                  : msg.text;
                 const errorDisplayText = msg.isImageError
                   ? t.imageFailedRetry
                   : msg.isBusyError
@@ -3447,7 +3495,7 @@ export default function App() {
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-2.5">
-                        {msg.error ? (
+                        {msg.error && !isMaskedLegacyError ? (
                           <div
                             className={`rounded-3xl p-4 text-sm space-y-3 ${
                               msg.isImageError
@@ -3481,14 +3529,14 @@ export default function App() {
                           <div className="w-bubble-assistant rounded-3xl px-4 py-3.5 inline-flex items-center gap-2 text-sm font-medium">
                             <span>{t.typing}</span>
                           </div>
-                        ) : msg.socialData ? (
+                        ) : msg.socialData && !isMaskedLegacyError ? (
                           <SocialCaptionsView data={msg.socialData} language={language} />
                         ) : (
                           <>
-                            {msg.text && (
+                            {displayMarkdownText && (
                               <div className="w-bubble-assistant rounded-3xl px-4 sm:px-5 py-3.5">
                                 <MarkdownRenderer
-                                  content={msg.text}
+                                  content={displayMarkdownText}
                                   copyLabel={t.copy}
                                   copiedLabel={t.copied}
                                 />
@@ -3496,7 +3544,7 @@ export default function App() {
                                   <div className="w-divider mt-2.5 pt-2 border-t flex items-center justify-end">
                                     <button
                                       type="button"
-                                      onClick={() => handleCopyMessage(msg.id, msg.text)}
+                                      onClick={() => handleCopyMessage(msg.id, displayMarkdownText)}
                                       className="w-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer min-h-[38px]"
                                     >
                                       {copiedMsgId === msg.id ? (

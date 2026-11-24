@@ -11,7 +11,7 @@ interface MarkdownRendererProps {
 }
 
 function stripBuyTags(text: string): string {
-  return text.replace(/\[\/?BUY\]/gi, "");
+  return text.replace(/\\?\[\/?BUY\\?\]/gi, "");
 }
 
 function renderInlineFormatting(text: string): React.ReactNode[] {

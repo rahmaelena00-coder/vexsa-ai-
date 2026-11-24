@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Language, SocialPayload } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
+import { MarkdownRenderer } from "./MarkdownRenderer";
 
 interface SocialCaptionsViewProps {
   data: SocialPayload;
@@ -13,6 +14,9 @@ export const SocialCaptionsView: React.FC<SocialCaptionsViewProps> = React.memo(
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
 
+  const cleanBuyMarkup = (value: string) =>
+    value.replace(/\\?\[\/?BUY\\?\]/gi, "").replace(/\s{2,}/g, " ").trim();
+
   const formatHashtag = (tag: string) => {
     const clean = tag.trim().replace(/\s+/g, "_");
     return clean.startsWith("#") ? clean : `#${clean}`;
@@ -22,7 +26,7 @@ export const SocialCaptionsView: React.FC<SocialCaptionsViewProps> = React.memo(
     const item = data.captions[index];
     if (!item) return;
     const tags = item.hashtags.map(formatHashtag).join(" ");
-    const fullText = `${item.text}\n\n${tags}`.trim();
+    const fullText = `${cleanBuyMarkup(item.text)}\n\n${tags}`.trim();
     try {
       await navigator.clipboard.writeText(fullText);
       setCopiedIndex(index);
@@ -36,7 +40,7 @@ export const SocialCaptionsView: React.FC<SocialCaptionsViewProps> = React.memo(
     const allText = data.captions
       .map((item, idx) => {
         const tags = item.hashtags.map(formatHashtag).join(" ");
-        return `${idx + 1}. (${item.vibe})\n${item.text}\n${tags}`;
+        return `${idx + 1}. (${item.vibe})\n${cleanBuyMarkup(item.text)}\n${tags}`;
       })
       .join("\n\n---\n\n");
     try {
@@ -51,7 +55,7 @@ export const SocialCaptionsView: React.FC<SocialCaptionsViewProps> = React.memo(
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p dir="auto" className="text-[15px] leading-relaxed text-[#000000] dark:text-[#FFFFFF]">{data.intro}</p>
+        <p dir="auto" className="text-[15px] leading-relaxed text-[#000000] dark:text-[#FFFFFF]">{cleanBuyMarkup(data.intro)}</p>
         {data.captions.length > 1 && (
           <button
             type="button"
@@ -96,9 +100,11 @@ export const SocialCaptionsView: React.FC<SocialCaptionsViewProps> = React.memo(
                 </button>
               </div>
 
-              <p dir="auto" className="text-[15px] leading-[1.7] text-[#000000] dark:text-[#FFFFFF] whitespace-pre-line">
-                {caption.text}
-              </p>
+              <MarkdownRenderer
+                content={caption.text}
+                copyLabel={t.copy}
+                copiedLabel={t.copied}
+              />
 
               {caption.hashtags && caption.hashtags.length > 0 && (
                 <div className="w-divider mt-3 pt-2.5 border-t flex flex-wrap gap-x-2.5 gap-y-1 text-[13px] text-[#525252] dark:text-[#A3A3A3]">
