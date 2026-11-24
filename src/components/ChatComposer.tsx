@@ -510,6 +510,21 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
           </div>
         </form>
 
+        <a
+          href="https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/"
+          target="_blank"
+          rel="noopener noreferrer sponsored"
+          dir="ltr"
+          className="mx-auto mt-2.5 w-full max-w-3xl rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] px-4 py-2.5 flex flex-col items-center justify-center gap-2 text-center shadow-sm transition-colors cursor-pointer"
+        >
+          <span className="text-xs sm:text-sm font-bold tracking-tight">
+            AliExpress Offers 🔥 Up to 70% OFF
+          </span>
+          <span className="inline-flex items-center justify-center rounded-lg bg-[#FFFFFF] text-[#5B21B6] font-bold text-xs px-4 py-1.5 shadow-xs">
+            Check Offers Now
+          </span>
+        </a>
+
         {galleryModalOpen && (
           <div
             role="dialog"
