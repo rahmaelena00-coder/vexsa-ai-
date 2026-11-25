@@ -14,6 +14,8 @@ const IS_SERVERLESS = Boolean(
 const DATA_DIR = IS_SERVERLESS ? os.tmpdir() : process.cwd();
 
 const MANAGER_PASSWORD = process.env.MANAGER_PASSWORD || "2426";
+const HAYA_ADMIN_PASSWORD =
+  process.env.ADMIN_HAYA_PASSWORD?.trim() || MANAGER_PASSWORD;
 const STATS_FILE_PATH = path.join(DATA_DIR, ".wameed-stats.json");
 const AUTH_FILE_PATH = path.join(DATA_DIR, ".wameed-auth.json");
 const SESSION_COOKIE_NAME = "wameed_session";
@@ -469,6 +471,26 @@ interface ActivationCodeEntry {
   usedByEmail?: string;
 }
 
+interface HayaMessageEntry {
+  id: string;
+  source: "contact" | "chat";
+  name: string;
+  phone: string;
+  email?: string;
+  message: string;
+  createdAt: number;
+}
+
+interface HayaVisitorEntry {
+  id: string;
+  visitorId: string;
+  name: string;
+  phone: string;
+  email?: string;
+  page?: string;
+  visitedAt: number;
+}
+
 interface PersistedStats {
   visitorsByDate: Record<string, string[]>;
   visitsCountByDate: Record<string, number>;
@@ -478,6 +500,9 @@ interface PersistedStats {
   conversations: AdminConversationEntry[];
   messages: AdminChatEntry[];
   activationCodes: ActivationCodeEntry[];
+  hayaMessages: HayaMessageEntry[];
+  hayaVisitors: HayaVisitorEntry[];
+  deletedHayaMessageIds: string[];
 }
 
 function getTodayDateKey(): string {
@@ -518,6 +543,9 @@ function loadPersistedStats(): PersistedStats {
     conversations: [],
     messages: [],
     activationCodes: [],
+    hayaMessages: [],
+    hayaVisitors: [],
+    deletedHayaMessageIds: [],
   };
   try {
     if (!existsSync(STATS_FILE_PATH)) return empty;
@@ -554,6 +582,15 @@ function loadPersistedStats(): PersistedStats {
             };
             return rest;
           })
+        : [],
+      hayaMessages: Array.isArray(parsed.hayaMessages)
+        ? parsed.hayaMessages.slice(0, 5000)
+        : [],
+      hayaVisitors: Array.isArray(parsed.hayaVisitors)
+        ? parsed.hayaVisitors.slice(0, 5000)
+        : [],
+      deletedHayaMessageIds: Array.isArray(parsed.deletedHayaMessageIds)
+        ? parsed.deletedHayaMessageIds.slice(0, 5000)
         : [],
     };
   } catch {
@@ -1030,7 +1067,8 @@ function recordAppVisit(
   phone?: string,
   userBearer?: string,
   authUid?: string,
-  role?: UserRole
+  role?: UserRole,
+  page?: string
 ): void {
   const today = getTodayDateKey();
   const cleanId = visitorId.trim().slice(0, 64) || "anon";
@@ -1042,6 +1080,38 @@ function recordAppVisit(
   }
   serverStats.visitsCountByDate[today] = (serverStats.visitsCountByDate[today] ?? 0) + 1;
   upsertAdminUser({ visitorId: cleanId, authUid, name, email, phone, role, userBearer });
+
+  const now = Date.now();
+  const cleanPage = typeof page === "string" && page.trim() ? page.trim().slice(0, 120) : "/";
+  const cleanName = typeof name === "string" && name.trim() ? name.trim().slice(0, 120) : "Website Visitor";
+  const cleanPhone = typeof phone === "string" ? phone.trim().slice(0, 40) : "";
+  const cleanEmail = typeof email === "string" ? email.trim().slice(0, 160) : "";
+  const recentSameVisitor = serverStats.hayaVisitors.find(
+    (v) =>
+      v.visitorId === cleanId &&
+      (v.page || "/") === cleanPage &&
+      now - v.visitedAt < 60_000
+  );
+  if (recentSameVisitor) {
+    if (cleanName && cleanName !== "Website Visitor") recentSameVisitor.name = cleanName;
+    if (cleanPhone) recentSameVisitor.phone = cleanPhone;
+    if (cleanEmail) recentSameVisitor.email = cleanEmail;
+    recentSameVisitor.visitedAt = now;
+  } else {
+    serverStats.hayaVisitors.unshift({
+      id: `vis_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      visitorId: cleanId,
+      name: cleanName,
+      phone: cleanPhone,
+      ...(cleanEmail ? { email: cleanEmail } : {}),
+      page: cleanPage,
+      visitedAt: now,
+    });
+    if (serverStats.hayaVisitors.length > 5000) {
+      serverStats.hayaVisitors.length = 5000;
+    }
+  }
+
   scheduleStatsPersist();
 }
 
@@ -1187,6 +1257,18 @@ function createChatLogEntry(opts: {
   serverStats.messages.unshift(entry);
   if (serverStats.messages.length > 5000) {
     serverStats.messages.length = 5000;
+  }
+  serverStats.hayaMessages.unshift({
+    id: entry.id,
+    source: "chat",
+    name: entry.userName || "Visitor",
+    phone: entry.userPhone || "",
+    ...(entry.userEmail ? { email: entry.userEmail } : {}),
+    message: entry.text,
+    createdAt: entry.createdAt,
+  });
+  if (serverStats.hayaMessages.length > 5000) {
+    serverStats.hayaMessages.length = 5000;
   }
   scheduleStatsPersist();
   void syncMessageToSupabase(entry, opts.userBearer);
@@ -3375,11 +3457,12 @@ export function createApiApp(): express.Express {
 
   app.post("/api/analytics/visit", async (req, res) => {
     const authUser = await resolveAuthenticatedUser(req);
-    const { visitorId, name, email, phone } = (req.body ?? {}) as {
+    const { visitorId, name, email, phone, page } = (req.body ?? {}) as {
       visitorId?: string;
       name?: string;
       email?: string;
       phone?: string;
+      page?: string;
     };
     recordAppVisit(
       typeof visitorId === "string" ? visitorId : "anon",
@@ -3388,7 +3471,8 @@ export function createApiApp(): express.Express {
       authUser?.phone || (typeof phone === "string" ? phone : undefined),
       getRequestBearerToken(req),
       authUser?.id,
-      authUser?.role
+      authUser?.role,
+      typeof page === "string" ? page : undefined
     );
     res.json({ ok: true });
   });
@@ -3775,23 +3859,141 @@ export function createApiApp(): express.Express {
     });
   });
 
-  app.post("/api/contact", (req, res) => {
-    const { name, email, message } = (req.body ?? {}) as {
-      name?: string;
-      email?: string;
-      message?: string;
-    };
-    const trimmedName = typeof name === "string" ? name.trim() : "";
-    const trimmedEmail = typeof email === "string" ? email.trim() : "";
-    const trimmedMessage = typeof message === "string" ? message.trim() : "";
+  function timingSafeComparePassword(input: string, expected: string): boolean {
+    const a = Buffer.from(input, "utf8");
+    const b = Buffer.from(expected, "utf8");
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  }
 
-    if (!trimmedName || !trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) || !trimmedMessage) {
-      res.status(400).json({ ok: false, error: "Please provide a valid name, email, and message." });
+  function verifyHayaAdminBearer(req: express.Request, res: express.Response): boolean {
+    const token = getRequestBearerToken(req);
+    if (!verifyAdminAccessToken(token, "haya-admin")) {
+      res.status(401).json({ ok: false, error: "Unauthorized" });
+      return false;
+    }
+    return true;
+  }
+
+  app.post("/api/haya-admin/login", (req, res) => {
+    const { password } = (req.body ?? {}) as { password?: string };
+    const cleanPassword = typeof password === "string" ? password.trim() : "";
+    if (!cleanPassword || !timingSafeComparePassword(cleanPassword, HAYA_ADMIN_PASSWORD)) {
+      res.status(401).json({ ok: false, error: "Wrong password" });
+      return;
+    }
+    const token = createAdminAccessToken("haya-admin");
+    res.json({ ok: true, token });
+  });
+
+  app.get("/api/haya-admin/data", (req, res) => {
+    if (!verifyHayaAdminBearer(req, res)) return;
+
+    const deletedSet = new Set(serverStats.deletedHayaMessageIds);
+    const msgMap = new Map<string, HayaMessageEntry>();
+
+    for (const m of serverStats.hayaMessages) {
+      if (!m || !m.id || deletedSet.has(m.id)) continue;
+      msgMap.set(m.id, m);
+    }
+    for (const chat of serverStats.messages) {
+      if (!chat || !chat.id || deletedSet.has(chat.id) || msgMap.has(chat.id)) continue;
+      msgMap.set(chat.id, {
+        id: chat.id,
+        source: "chat",
+        name: chat.userName || "Visitor",
+        phone: chat.userPhone || "",
+        ...(chat.userEmail ? { email: chat.userEmail } : {}),
+        message: chat.text,
+        createdAt: chat.createdAt,
+      });
+    }
+
+    const messages = Array.from(msgMap.values()).sort(
+      (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+    );
+
+    const visitorList: HayaVisitorEntry[] = [...serverStats.hayaVisitors];
+    const knownVisitorIds = new Set(visitorList.map((v) => v.visitorId));
+    for (const u of serverStats.users) {
+      if (!u) continue;
+      const vid = u.visitorId || u.id;
+      if (knownVisitorIds.has(vid)) continue;
+      knownVisitorIds.add(vid);
+      visitorList.push({
+        id: `usr_${u.id}`,
+        visitorId: vid,
+        name: u.name || "Website Visitor",
+        phone: u.phone || "",
+        ...(u.email ? { email: u.email } : {}),
+        page: "/",
+        visitedAt: u.lastSeenAt || u.enteredAt || Date.now(),
+      });
+    }
+    visitorList.sort((a, b) => (b.visitedAt || 0) - (a.visitedAt || 0));
+
+    res.json({
+      ok: true,
+      messages,
+      visitors: visitorList,
+    });
+  });
+
+  app.delete("/api/haya-admin/messages/:id", (req, res) => {
+    if (!verifyHayaAdminBearer(req, res)) return;
+    const targetId = typeof req.params.id === "string" ? req.params.id.trim() : "";
+    if (!targetId) {
+      res.status(400).json({ ok: false, error: "Missing message id." });
       return;
     }
 
-    console.log(`[Contact Us] Message received from ${trimmedName} <${trimmedEmail}>`);
+    serverStats.hayaMessages = serverStats.hayaMessages.filter((m) => m.id !== targetId);
+    serverStats.messages = serverStats.messages.filter((m) => m.id !== targetId);
+    if (!serverStats.deletedHayaMessageIds.includes(targetId)) {
+      serverStats.deletedHayaMessageIds.unshift(targetId);
+      if (serverStats.deletedHayaMessageIds.length > 5000) {
+        serverStats.deletedHayaMessageIds.length = 5000;
+      }
+    }
+    scheduleStatsPersist(true);
     res.json({ ok: true });
+  });
+
+  app.post("/api/contact", (req, res) => {
+    const { name, phone, email, message } = (req.body ?? {}) as {
+      name?: string;
+      phone?: string;
+      email?: string;
+      message?: string;
+    };
+    const trimmedName = typeof name === "string" ? name.trim().slice(0, 120) : "";
+    const trimmedPhone = typeof phone === "string" ? phone.trim().slice(0, 40) : "";
+    const trimmedEmail = typeof email === "string" ? email.trim().slice(0, 160) : "";
+    const trimmedMessage = typeof message === "string" ? message.trim().slice(0, 3000) : "";
+
+    if (!trimmedName || !trimmedMessage || (!trimmedPhone && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))) {
+      res.status(400).json({ ok: false, error: "Please provide a valid name, phone number or email, and message." });
+      return;
+    }
+
+    const now = Date.now();
+    const contactEntry: HayaMessageEntry = {
+      id: `contact_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      source: "contact",
+      name: trimmedName,
+      phone: trimmedPhone,
+      ...(trimmedEmail ? { email: trimmedEmail } : {}),
+      message: trimmedMessage,
+      createdAt: now,
+    };
+    serverStats.hayaMessages.unshift(contactEntry);
+    if (serverStats.hayaMessages.length > 5000) {
+      serverStats.hayaMessages.length = 5000;
+    }
+    scheduleStatsPersist(true);
+
+    console.log(`[Contact Us] Message received from ${trimmedName} (${trimmedPhone || trimmedEmail})`);
+    res.json({ ok: true, id: contactEntry.id });
   });
 
   app.post("/api/image", async (req, res) => {

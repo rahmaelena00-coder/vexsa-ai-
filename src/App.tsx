@@ -152,6 +152,9 @@ const TermsOfUseView = lazy(() =>
 const AdminView = lazy(() =>
   import("./components/AdminView").then((m) => ({ default: m.AdminView }))
 );
+const HayaAdminView = lazy(() =>
+  import("./components/HayaAdminView").then((m) => ({ default: m.HayaAdminView }))
+);
 
 const STORAGE_KEY = "wameed_conversations_v1";
 const USER_STORAGE_KEY = "wameed_user_v1";
@@ -495,10 +498,20 @@ export default function App() {
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<
-    "home" | "about" | "privacy" | "disclaimer" | "contact" | "terms" | "terms-of-use" | "blog" | "admin"
+    | "home"
+    | "about"
+    | "privacy"
+    | "disclaimer"
+    | "contact"
+    | "terms"
+    | "terms-of-use"
+    | "blog"
+    | "admin"
+    | "admin-haya"
   >(() => {
     if (typeof window === "undefined") return "home";
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
+    if (path === "/admin-haya") return "admin-haya";
     if (path === "/admin") return "admin";
     if (path === "/about") return "about";
     if (path === "/privacy" || path === "/privacy-policy") return "privacy";
@@ -522,6 +535,7 @@ export default function App() {
   const prevMsgCountRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const visitLoggedRef = useRef(false);
+  const guestVisitLoggedRef = useRef(false);
   const countedImageMsgIdsRef = useRef<Set<string>>(new Set());
   const langMenuRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
@@ -1025,12 +1039,35 @@ export default function App() {
     };
   }, [clearAuthLocalState]);
 
+  // Record anonymous website visits (skipping hidden admin pages)
+  useEffect(() => {
+    if (activePage === "admin-haya" || activePage === "admin") return;
+    if (guestVisitLoggedRef.current) return;
+    guestVisitLoggedRef.current = true;
+    const currentPage =
+      typeof window !== "undefined" ? window.location.pathname || "/" : "/";
+    void fetch("/api/analytics/visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        visitorId,
+        name: user?.name || undefined,
+        email: user?.email || undefined,
+        phone: user?.phone || undefined,
+        page: currentPage,
+      }),
+    }).catch(() => {});
+  }, [activePage, visitorId, user?.email, user?.name, user?.phone]);
+
   // Record authenticated visit & sync activation + monthly image quota
   useEffect(() => {
     if (!user) return;
 
     if (!visitLoggedRef.current) {
       visitLoggedRef.current = true;
+      const currentPage =
+        typeof window !== "undefined" ? window.location.pathname || "/" : "/";
       void fetch("/api/analytics/visit", {
         method: "POST",
         headers: buildAuthHeaders(),
@@ -1040,6 +1077,7 @@ export default function App() {
           name: user.name,
           email: user.email,
           phone: user.phone,
+          page: currentPage,
         }),
       }).catch(() => {});
     }
@@ -1501,7 +1539,10 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       const path = window.location.pathname.replace(/\/+$/, "") || "/";
-      if (path === "/admin") {
+      if (path === "/admin-haya") {
+        setActivePage("admin-haya");
+        setBlogSlug(null);
+      } else if (path === "/admin") {
         setActivePage("admin");
         setBlogSlug(null);
       } else if (path === "/about") {
@@ -1630,6 +1671,7 @@ export default function App() {
           name: normalizedProfile.name,
           email: normalizedProfile.email,
           phone: normalizedProfile.phone,
+          page: typeof window !== "undefined" ? window.location.pathname || "/" : "/",
         }),
       }).catch(() => {});
     },
@@ -3002,6 +3044,14 @@ export default function App() {
 
   const routeFallback = <div className="w-surface min-h-[100dvh] w-full" />;
 
+  if (activePage === "admin-haya") {
+    return (
+      <Suspense fallback={routeFallback}>
+        <HayaAdminView />
+      </Suspense>
+    );
+  }
+
   if (activePage === "admin") {
     if (!user) {
       return (
@@ -3073,6 +3123,7 @@ export default function App() {
         <ContactUsView
           onBackHome={goHomePage}
           defaultName={user?.name ?? ""}
+          defaultPhone={user?.phone ?? ""}
           theme={theme}
           onToggleTheme={toggleTheme}
         />

@@ -7,13 +7,16 @@ interface ContactUsViewProps {
   onToggleTheme?: () => void;
   onBackHome: () => void;
   defaultName?: string;
+  defaultPhone?: string;
 }
 
 export const ContactUsView: React.FC<ContactUsViewProps> = ({
   onBackHome,
   defaultName = "",
+  defaultPhone = "",
 }) => {
   const [name, setName] = useState(defaultName);
+  const [phone, setPhone] = useState(defaultPhone);
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -23,6 +26,7 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
+    const trimmedPhone = phone.trim();
     const trimmedEmail = email.trim();
     const trimmedMessage = message.trim();
 
@@ -30,7 +34,11 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
       setError("Please enter your name.");
       return;
     }
-    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    if (!trimmedPhone) {
+      setError("Please enter your phone number.");
+      return;
+    }
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError("Please enter a valid email address.");
       return;
     }
@@ -47,6 +55,7 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: trimmedName,
+          phone: trimmedPhone,
           email: trimmedEmail,
           message: trimmedMessage,
         }),
@@ -59,6 +68,7 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
         throw new Error(data.error || "Could not send message. Please try again.");
       }
       setSubmitted(true);
+      setPhone("");
       setEmail("");
       setMessage("");
     } catch (err) {
@@ -194,10 +204,33 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
 
                 <div className="space-y-1.5">
                   <label
+                    htmlFor="contact-phone"
+                    className="block text-xs font-semibold uppercase tracking-wide text-[#000000] dark:text-[#FFFFFF]"
+                  >
+                    Phone Number
+                  </label>
+                  <input
+                    id="contact-phone"
+                    type="tel"
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="+20 100 000 0000"
+                    autoComplete="tel"
+                    required
+                    className="w-surface w-full min-h-[48px] rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] px-4 py-3 text-[16px] sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
                     htmlFor="contact-email"
                     className="block text-xs font-semibold uppercase tracking-wide text-[#000000] dark:text-[#FFFFFF]"
                   >
-                    Email
+                    Email (Optional)
                   </label>
                   <input
                     id="contact-email"
@@ -210,7 +243,6 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                     }}
                     placeholder="you@example.com"
                     autoComplete="email"
-                    required
                     className="w-surface w-full min-h-[48px] rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] px-4 py-3 text-[16px] sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none"
                   />
                 </div>
