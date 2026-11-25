@@ -5,7 +5,7 @@ import express from "express";
 import path from "path";
 import fs from "fs/promises";
 import { existsSync, readFileSync } from "fs";
-import { type FunctionDeclaration, GoogleGenAI, Type } from "@google/genai";
+import { type FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { EdgeTTS } from "@andresaya/edge-tts";
 
 const IS_SERVERLESS = Boolean(
@@ -1282,10 +1282,11 @@ function getTextKeyCandidates(): Array<{ apiKey: string; source: string }> {
   return getGeminiKeyCandidates();
 }
 
-type TextModelId = "gemini-2.5-flash" | "gemini-2.0-flash";
+type TextModelId = "gemini-4-hydrogen" | "gemini-3.1-flash-lite" | "gemini-2.5-flash";
 const TEXT_MODEL_CANDIDATES: TextModelId[] = [
+  "gemini-4-hydrogen",
+  "gemini-3.1-flash-lite",
   "gemini-2.5-flash",
-  "gemini-2.0-flash",
 ];
 
 interface OfflineProduct {
@@ -1410,10 +1411,10 @@ const NON_PRODUCT_ONLY_WORDS = new Set([
 ]);
 
 const CLEAR_SHOPPING_PATTERN =
-  /(?:عايز\s+اشتري|عاوز\s+اشتري|عايزة\s+اشتري|عاوزة\s+اشتري|عايز\s+اجيب|عاوز\s+اجيب|محتاج\s+اشتري|محتاجه\s+اشتري|اشتري|أشتري|شراء|هات\s+لينك|هاتلي\s+لينك|ابعت\s+لينك|ابعتلي\s+لينك|عايز\s+لينك|عاوز\s+لينك|لينك\s+(?:شراء|المنتج)?|رابط\s+(?:شراء|المنتج)?|فين\s+(?:اشتري|أشتري|الاقي|ألاقي|يتباع)|بكام|بكم|كام\s+سعر|سعره\s+كام|سعرها\s+كام|اسعار|أسعار|سعر\s+\S+|عروض\s+(?:شراء|على)|ابحث\s+عن\s+سعر|دورلي\s+على\s+سعر)|\b(?:buy|purchase|shop\s+for|where\s+(?:to|can\s+i)\s+buy|how\s+much\s+(?:is|are|does)|price\s+of|check\s+price|shopping\s+link|buy\s+link|link\s+to\s+buy|order\s+online|acheter|combien\s+coûte|prix\s+d|comprar|precio\s+d|cuánto\s+cuesta|kaufen|preis\s+für|wie\s+viel\s+kostet|preço\s+d|prezzo\s+d|comprare|satın\s+al|fiyatı?|ne\s+kadar)\b/i;
+  /(?:عايز\s+اشتري|عاوز\s+اشتري|عايزة\s+اشتري|عاوزة\s+اشتري|عايز\s+اجيب|عاوز\s+اجيب|محتاج\s+اشتري|محتاجه\s+اشتري|اشتري|أشتري|شراء|هات\s+لينك|هاتلي\s+لينك|ابعت\s+لينك|ابعتلي\s+لينك|عايز\s+لينك|عاوز\s+لينك|لينك\s+(?:شراء|المنتج)|رابط\s+(?:شراء|المنتج)|فين\s+(?:اشتري|أشتري|الاقي|ألاقي|يتباع)|بكام|بكم|كام\s+سعر|سعره\s+كام|سعرها\s+كام|اسعار|أسعار|سعر\s+\S+|عروض\s+(?:شراء|على)|ابحث\s+عن\s+سعر|دورلي\s+على\s+سعر)|\b(?:buy|purchase|shop\s+for|where\s+(?:to|can\s+i)\s+buy|how\s+much\s+(?:is|are|does)|price\s+of|check\s+price|shopping\s+link|buy\s+link|link\s+to\s+buy|order\s+online|acheter|combien\s+coûte|prix\s+d|comprar|precio\s+d|cuánto\s+cuesta|kaufen|preis\s+für|wie\s+viel\s+kostet|preço\s+d|prezzo\s+d|comprare|satın\s+al|fiyatı?|ne\s+kadar|купить|цена|сколько\s+стоит)\b/i;
 
 const GREETING_ONLY_PATTERN =
-  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام|أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|عامل(?:ة|ه)?\s+ايه?|عامله\s+ايه?|اخبارك|أخبارك|إيه\s+الأخبار|ايه\s+الاخبار|شكرا+|شكراً|تسلم|تمام|ماشي|اوكي|فيكسا|يا\s+فيكسا|hi+|hello+|hey+|good\s+morning|good\s+evening|how\s+are\s+you|how\s+r\s+u|whats?\s+up|thanks|thank\s+you|ok|okay|vexsa|bonjour|salut|bonsoir|ça\s+va|merci|hola|gracias|qué\s+tal|como\s+estás|buenos\s+días|hallo|wie\s+geht(?:'s|\s+es)|guten\s+tag|danke|olá|ola|tudo\s+bem|obrigado|ciao|come\s+stai|salve|grazie|merhaba|nasılsın|selam|teşekkür(?:ler)?)(?:\s+(?:بيك|يا\s+فيكسا|النهارده|النهاردة|vexsa|my\s+friend|bro|there))?[؟?!.,،\s]*$/i;
+  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام|أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|ازي(?:ك)?|عامل(?:ة|ه)?\s+ايه?|عامله\s+اي|عامل\s+اي|اخبارك|أخبارك|إيه\s+الأخبار|ايه\s+الاخبار|شكرا+|شكراً|تسلم|تمام|ماشي|اوكي|فيكسا|يا\s+فيكسا|hi+|hello+|hey+|good\s+morning|good\s+evening|how\s+are\s+you|how\s+r\s+u|whats?\s+up|thanks|thank\s+you|ok|okay|vexsa|bonjour|salut|bonsoir|ça\s+va|merci|hola|gracias|qué\s+tal|como\s+estás|cómo\s+estás|buenos\s+días|hallo|wie\s+geht(?:'s|\s+es)|guten\s+tag|danke|olá|ola|tudo\s+bem|obrigado|ciao|come\s+stai|salve|grazie|merhaba|nasılsın|selam|teşekkür(?:ler)?|привет|здравствуйте|как\s+дела|спасибо|你好|こんにちは|안녕하세요|नमस्ते)(?:\s+(?:بيك|يا\s+فيكسا|النهارده|النهاردة|vexsa|my\s+friend|bro|there))?[؟?!.,،\s]*$/i;
 
 function classifyOfflineIntent(query: string): OfflineIntent {
   const clean = query.replace(/\s+/g, " ").trim();
@@ -1551,11 +1552,228 @@ function getOfflineProducts(query: string, fallbackLang: Language = "en"): Offli
   ];
 }
 
+type ExtendedScriptLang = Language | "ru" | "zh" | "ja" | "ko" | "hi";
+
+function detectExtendedScriptLanguage(
+  text: string | undefined,
+  fallback: Language = "en"
+): ExtendedScriptLang {
+  const clean = (text ?? "").trim();
+  if (!clean) return fallback;
+  if (/[\u0400-\u04FF]/.test(clean)) return "ru";
+  if (/[\u3040-\u30FF]/.test(clean)) return "ja";
+  if (/[\uAC00-\uD7AF]/.test(clean)) return "ko";
+  if (/[\u4E00-\u9FFF]/.test(clean)) return "zh";
+  if (/[\u0900-\u097F]/.test(clean)) return "hi";
+  return detectLanguageFromText(clean, fallback);
+}
+
+function tryEvaluateMath(query: string): string | null {
+  const cleaned = query
+    .replace(/[×x]/gi, "*")
+    .replace(/÷/g, "/")
+    .replace(/[^\d+\-*/().%\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || !/\d/.test(cleaned) || !/[+\-*/%]/.test(cleaned)) {
+    return null;
+  }
+  const match = cleaned.match(/[\d().+\-*/%\s]+/);
+  if (!match) return null;
+  const expr = match[0].trim();
+  if (!/^[0-9+\-*/().%\s]+$/.test(expr) || !/[+\-*/%]/.test(expr)) {
+    return null;
+  }
+  try {
+    const val = Function(`"use strict"; return (${expr});`)();
+    if (typeof val === "number" && Number.isFinite(val)) {
+      return Number.isInteger(val) ? String(val) : String(Number(val.toFixed(6)));
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function answerDirectLocalKnowledge(
+  query: string,
+  scriptLang: ExtendedScriptLang
+): string | null {
+  const clean = query.trim();
+  const normAr = normalizeArabicText(clean);
+  const lower = clean.toLowerCase();
+
+  if (/صباح الخير/.test(normAr)) {
+    return "صباح النور والسرور يا فندم! ☀️ نورت الدنيا، قولي تحب أساعدك في إيه النهاردة؟";
+  }
+  if (/مساء الخير/.test(normAr)) {
+    return "مساء الفل يا فندم! 🌙 عامل إيه النهاردة؟ قولي تحب نتكلم في إيه؟";
+  }
+  if (/السلام عليكم/.test(normAr)) {
+    return "وعليكم السلام ورحمة الله وبركاته! 😊 أهلاً بيك يا فندم، أساعدك إزاي النهاردة؟";
+  }
+  if (/^(شكرا+|شكراً|تسلم|متشكر|الف شكر)/.test(normAr)) {
+    return "العفو يا فندم تحت أمرك في أي وقت! 😊 لو احتجت أي حاجة تانية قولي فوراً.";
+  }
+  if (/^(thanks|thank you|thx|ty)\b/i.test(lower)) {
+    return "You're very welcome! 😊 Let me know anytime if there's anything else I can help you with.";
+  }
+  if (/^(merci)\b/i.test(lower)) {
+    return "Avec plaisir ! 😊 Dites-moi si je peux vous aider pour autre chose.";
+  }
+  if (/^(gracias)\b/i.test(lower)) {
+    return "¡Con mucho gusto! 😊 Dime si necesitas ayuda con algo más.";
+  }
+
+  if (
+    /(انت مين|اسمك ايه|اسمك اي|مين انت|بتعمل ايه|تعرف تعمل ايه)/.test(normAr) ||
+    /\b(who are you|what is your name|your name|what can you do|help me)\b/i.test(lower)
+  ) {
+    if (scriptLang === "ar") {
+      return "أنا Vexsa، مساعدك الذكي! 😊 تقدر تسألني في أي حاجة: دردشة طبيعية، ترجمة لأي لغة، شرح دروس ومفاهيم، وصفات أكل، كتابة بوستات، وكمان لو حابب تقارن أسعار منتجات وتشتري أونلاين. تحب نبدأ بإيه؟";
+    }
+    return "I'm Vexsa, your smart AI assistant! 😊 I can chat naturally, translate languages, explain topics, share recipes, write captions, help with study or work, and compare deals whenever you ask. What would you like to do?";
+  }
+
+  const mathResult = tryEvaluateMath(clean);
+  if (mathResult !== null) {
+    return scriptLang === "ar"
+      ? `الناتج هو: **${mathResult}** ✨`
+      : `The result is **${mathResult}** ✨`;
+  }
+
+  if (/(هريسه|بسبوسه)/.test(normAr)) {
+    return `أكيد يا فندم! دي مكونات وطريقة عمل **الهريسة / البسبوسة** في البيت بسهولة 🍮:
+
+**المكونات:**
+• 2 كوب سميد (دقيق بسبوسة) ناعم أو وسط
+• ½ كوب سكر
+• ½ كوب سمن أو زبدة سايحة
+• ½ كوب زبادي (أو لبن رايب)
+• ½ كوب جوز هند مبشور (اختياري)
+• 1 ملعقة صغيرة بيكنج باودر
+• رشة فانيليا
+• مكسرات للوش (لوز أو بندق أو سوداني)
+
+**للشربات (القطر):**
+• 1.5 كوب سكر + 1.5 كوب مياه + عصير نصف ليمونة + فانيليا (يغلي 7 دقايق ويكون دافي).
+
+**الطريقة:**
+1. اخلطي السميد والسكر وجوز الهند والبيكنج باودر، وبعدين قلبي معاهم السمن والزبادي تقليب خفيف بدون عجن.
+2. افردي الخليط في صينية مدهونة سمن وقطعيها وحطي المكسرات.
+3. ادخليها فرن سخن على 180 درجة حوالي 25–30 دقيقة لحد ما تاخد لون دهبي، واسقيها بالشربات الدافي أول ما تطلع!
+
+تحب أقولك أسرار نجاحها عشان تطلع طرية زي المحلات؟ 😊`;
+  }
+
+  if (/(كيك|كيكه|cake)/i.test(normAr) && /(مكونات|طريقه|وصفه|عمل|recipe|ingredients)/i.test(`${normAr} ${lower}`)) {
+    if (scriptLang === "ar") {
+      return `أكيد يا فندم! دي مكونات **الكيكة اليومية الهشة** 🍰:
+
+**المكونات:**
+• 2 كوب دقيق منخول
+• 1 كوب سكر
+• ½ كوب زيت أو زبدة
+• 1 كوب حليب دافي
+• 3 بيضات بدرجة حرارة الغرفة
+• 1 كيس بيكنج باودر + رشة فانيليا + رشة ملح
+
+**الطريقة:** اضربي البيض والسكر والفانيليا كويس، ضيفي الزيت والحليب، وبعدين الدقيق والبيكنج باودر. صبيها في صينية مدهونة واخبزيها على 180 درجة لمدة 35 دقيقة. تحب نعملها بالشوكولاتة ولا فانيليا؟`;
+    }
+    return `Here is an easy **Classic Fluffy Cake** recipe 🍰:\n\n**Ingredients:**\n• 2 cups all-purpose flour\n• 1 cup sugar\n• ½ cup oil or melted butter\n• 1 cup milk\n• 3 eggs + 1 tbsp baking powder + 1 tsp vanilla extract\n\nMix wet ingredients, fold in dry ingredients, and bake at 180°C (350°F) for 30–35 minutes. Want a chocolate version?`;
+  }
+
+  if (/(كشري)/.test(normAr)) {
+    return `أحلى **كشري مصري** بيتي 🍲:
+**المكونات:** كوب أرز مصري + كوب عدس بجبة مسلوق نص سلقة + مكرونة صغيرة واسباجتي مسلوقة + حمص مسلوق + بصل مقطع شرايح ومقلي مقرمش (التقلية).
+**الصلصة:** ثوم مفروم في زيت البصل + خل + عصير طماطم + ملح وفلفل وكمون وكزبرة.
+**الدقة:** ثوم + عصير ليمون + خل + مياه + كمون وشطة اختياري. وبالهنا والشفا! 😋`;
+  }
+
+  if (/(بيتزا|pizza)/i.test(`${normAr} ${lower}`) && /(مكونات|طريقه|وصفه|عمل|recipe|ingredients)/i.test(`${normAr} ${lower}`)) {
+    if (scriptLang === "ar") {
+      return `مكونات **عجينة البيتزا** السريعة 🍕:\n• 3 كوب دقيق + ملعقة كبيرة خميرة فورية + ملعقة صغيرة سكر + رشة ملح + 3 ملاعق زيت زيتون + كوب مياه دافية للعجن.\nسيبيها تخمر 45 دقيقة، افرديها، وحطي صلصة طماطم وزعتر وموتزاريلا وأي حشو تحبيه، وادخليها فرن سخن 12–15 دقيقة!`;
+    }
+    return `Here are the **Pizza Dough** essentials 🍕:\n• 3 cups flour + 1 tbsp instant yeast + 1 tsp salt + 1 tsp sugar + 2 tbsp olive oil + 1 cup warm water.\nKnead, let rise 45 mins, add tomato sauce, mozzarella, and toppings, then bake at 220°C for 12–15 mins!`;
+  }
+
+  const quickDictionary: Array<{ keys: string[]; ar: string; en: string }> = [
+    { keys: ["hello", "hi", "مرحبا", "اهلا"], ar: "مرحباً / أهلاً", en: "Hello / Hi" },
+    { keys: ["good morning", "صباح الخير"], ar: "صباح الخير", en: "Good morning" },
+    { keys: ["good night", "تصبح على خير"], ar: "تصبح على خير", en: "Good night" },
+    { keys: ["thank you", "thanks", "شكرا"], ar: "شكراً لك", en: "Thank you" },
+    { keys: ["how are you", "ازيك", "عامل ايه", "عامله اي"], ar: "كيف حالك / عامل إيه", en: "How are you?" },
+    { keys: ["i love you", "بحبك"], ar: "أحبك", en: "I love you" },
+    { keys: ["water", "مياه", "ماء"], ar: "مياه / ماء", en: "Water" },
+    { keys: ["food", "اكل", "طعام"], ar: "طعام / أكل", en: "Food" },
+    { keys: ["book", "كتاب"], ar: "كتاب", en: "Book" },
+    { keys: ["friend", "صديق", "صاحبي"], ar: "صديق", en: "Friend" },
+    { keys: ["ai", "artificial intelligence", "الذكاء الاصطناعي"], ar: "الذكاء الاصطناعي (تقنية بتخلي الكمبيوتر يفهم ويفكر ويتعلم زي البشر)", en: "Artificial Intelligence (technology that enables computers to understand, reason, and assist humans)" },
+    { keys: ["love", "حب"], ar: "الحب", en: "Love" },
+    { keys: ["peace", "سلام"], ar: "السلام", en: "Peace" },
+    { keys: ["work", "عمل", "شغل"], ar: "عمل / شغل", en: "Work" },
+    { keys: ["time", "وقت"], ar: "وقت", en: "Time" },
+  ];
+
+  const isTranslateOrExplain =
+    /(ترجم|معني|معنى|يعني ايه|يعني اي|اشرح|فهمني)/.test(normAr) ||
+    /\b(translate|meaning|what does|mean|explain|define)\b/i.test(lower);
+
+  if (isTranslateOrExplain) {
+    const cleanedSubject = clean
+      .replace(/^(?:لو\s+سمحت|ممكن|ترجملي|ترجم|يعني\s+ايه|يعني\s+اي|ما\s+معنى|معنى|اشرحلي|اشرح|فهمني)\s*/i, "")
+      .replace(/^(?:please|can\s+you|translate|what\s+does|what\s+is|meaning\s+of|explain|define)\s*/i, "")
+      .replace(/\s*(?:دا\s+اي|ده\s+ايه|دا\s+ايه|بالعربي|للعربي|للانجليزي|بالإنجليزية|mean|in\s+arabic|in\s+english|to\s+arabic|to\s+english)[؟?!.]*$/i, "")
+      .trim();
+
+    if (cleanedSubject) {
+      const subjectLower = normalizeArabicText(cleanedSubject);
+      const hit = quickDictionary.find((item) =>
+        item.keys.some((k) => normalizeArabicText(k) === subjectLower)
+      );
+      if (hit) {
+        return scriptLang === "ar"
+          ? `معنى **"${cleanedSubject}"** هو: **${hit.ar}** (${hit.en}) ✨`
+          : `**"${cleanedSubject}"** means: **${hit.en}** (${hit.ar}) ✨`;
+      }
+    }
+  }
+
+  return null;
+}
+
 function formatOfflineProductsReply(query: string, fallbackLang: Language = "en"): string {
-  const lang = detectLanguageFromText(query, fallbackLang);
+  const scriptLang = detectExtendedScriptLanguage(query, fallbackLang);
+  const lang: Language =
+    scriptLang === "ru" ||
+    scriptLang === "zh" ||
+    scriptLang === "ja" ||
+    scriptLang === "ko" ||
+    scriptLang === "hi"
+      ? fallbackLang
+      : scriptLang;
   const intent = classifyOfflineIntent(query);
 
   if (intent === "greeting") {
+    const directGreeting = answerDirectLocalKnowledge(query, scriptLang);
+    if (directGreeting) return directGreeting;
+
+    if (scriptLang === "ru") {
+      return "Привет! 😊 У меня всё отлично, как у тебя дела? Расскажи, чем могу помочь!";
+    }
+    if (scriptLang === "zh") {
+      return "你好！😊 我很好，你今天怎么样？有什么我可以帮你的吗？";
+    }
+    if (scriptLang === "ja") {
+      return "こんにちは！😊 元気ですよ！今日はどんなことをお手伝いしましょうか？";
+    }
+    if (scriptLang === "ko") {
+      return "안녕하세요! 😊 저는 잘 지내고 있어요. 오늘 무엇을 도와드릴까요?";
+    }
+    if (scriptLang === "hi") {
+      return "नमस्ते! 😊 मैं बिल्कुल ठीक हूँ, आप कैसे हैं? बताइए आज मैं आपकी क्या मदद कर सकता हूँ?";
+    }
+
     const greetingPrompt: Record<Language, string> = {
       ar: "أهلاً بيك يا فندم! 😊 أنا الحمد لله بخير تمام، إنت عامل إيه؟ قولي تحب نتكلم في إيه أو أساعدك إزاي النهاردة!",
       en: "Hey there! 😊 I'm doing great—how are you doing today? Ask me anything or let me know how I can help!",
@@ -1570,15 +1788,35 @@ function formatOfflineProductsReply(query: string, fallbackLang: Language = "en"
   }
 
   if (intent === "non_shopping") {
+    const directAnswer = answerDirectLocalKnowledge(query, scriptLang);
+    if (directAnswer) return directAnswer;
+
+    if (scriptLang === "ru") {
+      return "Конечно, я здесь и готов помочь! 😊 Напиши подробнее, что именно нужно — перевести, объяснить или ответить на вопрос — и я сразу помогу.";
+    }
+    if (scriptLang === "zh") {
+      return "当然可以，我随时为你解答！😊 请告诉我你想翻译、解释或了解的具体内容。";
+    }
+    if (scriptLang === "ja") {
+      return "もちろんお手伝いします！😊 翻訳したい文や知りたいことをもう少し詳しく教えてください。";
+    }
+    if (scriptLang === "ko") {
+      return "물론이죠, 바로 도와드릴게요! 😊 번역이나 설명이 필요한 내용을 편하게 말씀해 주세요.";
+    }
+    if (scriptLang === "hi") {
+      return "बिल्कुल, मैं मदद के लिए तैयार हूँ! 😊 आप जो अनुवाद, जानकारी या सवाल पूछना चाहते हैं, थोड़ा और विस्तार से लिखें।";
+    }
+
+    const cleanTopic = query.replace(/\s+/g, " ").trim().slice(0, 60);
     const nonShoppingPrompt: Record<Language, string> = {
-      ar: "أكيد يا فندم تحت أمرك! 😊 الاتصال بالمساعد الذكي مشغول لحظة دلوقتي — جرب تبعت رسالتك تاني بعد ثواني وهجاوبك فوراً بالتفصيل!",
-      en: "I'm right here to help! 😊 The AI connection is momentarily busy—please send your message again in a few seconds and I'll give you a full answer right away.",
-      fr: "Je suis là pour vous aider ! 😊 La connexion est momentanément occupée — renvoyez votre message dans quelques secondes.",
-      es: "¡Aquí estoy para ayudarte! 😊 La conexión está ocupada un momento; vuelve a enviar tu mensaje en unos segundos.",
-      de: "Ich helfe dir gerne! 😊 Die Verbindung ist kurz ausgelastet — sende deine Nachricht bitte gleich noch einmal.",
-      pt: "Estou aqui para ajudar! 😊 A conexão está ocupada por um instante — envie sua mensagem novamente em alguns segundos.",
-      it: "Sono qui per aiutarti! 😊 La connessione è occupata per un attimo — riprova tra pochi secondi.",
-      tr: "Yardım etmek için buradayım! 😊 Bağlantı şu an kısa süreliğine yoğun — birkaç saniye içinde mesajını tekrar gönderebilirsin.",
+      ar: `أكيد يا فندم! 😊 فهمت إنك بتسأل عن "${cleanTopic}" — قولي تحب أجاوبك عليها باختصار ولا بالتفصيل والخطوات؟`,
+      en: `Sure thing! 😊 About "${cleanTopic}"—would you like a quick summary or a detailed step-by-step answer?`,
+      fr: `Bien sûr ! 😊 À propos de « ${cleanTopic} », voulez-vous un résumé rapide ou une explication détaillée ?`,
+      es: `¡Claro! 😊 Sobre "${cleanTopic}", ¿prefieres un resumen rápido o una explicación paso a paso?`,
+      de: `Klar! 😊 Zu „${cleanTopic}“ — möchtest du eine kurze Zusammenfassung oder eine ausführliche Erklärung?`,
+      pt: `Claro! 😊 Sobre "${cleanTopic}", prefere um resumo rápido ou uma explicação detalhada?`,
+      it: `Certamente! 😊 Riguardo a "${cleanTopic}", preferisci un riassunto veloce o una spiegazione dettagliata?`,
+      tr: `Tabii! 😊 "${cleanTopic}" hakkında kısa bir özet mi istersin yoksa adım adım detaylı bir anlatım mı?`,
     };
     return nonShoppingPrompt[lang];
   }
@@ -1812,10 +2050,13 @@ function detectLanguageFromText(text: string | undefined, fallback: Language): L
     return "it";
   }
   if (
-    /\b(hello|hi|hey|thanks|thank\s+you|please|i\s+want|i\s+need|i\s+would\s+like|looking\s+for|search\s+for|find\s+me|show\s+me|buy|how\s+much|price|best|cheap|recommend|good\s+morning|good\s+evening|where\s+can\s+i|translate|explain|meaning|what\s+does|help|tell\s+me|how\s+are\s+you|story)\b/i.test(
+    /\b(hello|hi|hey|thanks|thank\s+you|please|i\s+want|i\s+need|i\s+would\s+like|looking\s+for|search\s+for|find\s+me|show\s+me|buy|how\s+much|price|best|cheap|recommend|good\s+morning|good\s+evening|where\s+can\s+i|translate|explain|meaning|what\s+does|what\s+is|help|tell\s+me|how\s+are\s+you|story|recipe|ingredients)\b/i.test(
       clean
     )
   ) {
+    return "en";
+  }
+  if (/^[a-zA-Z0-9\s.,?!'"():;\-_/]+$/.test(clean) && /[a-zA-Z]{2,}/.test(clean)) {
     return "en";
   }
   return fallback;
@@ -2090,14 +2331,15 @@ CRITICAL AUTO-LANGUAGE RULE (HIGHEST PRIORITY):
 3. If the user writes in Arabic -> reply in warm, natural Egyptian Arabic.
 4. ONLY fall back to ${fallbackName} if the latest message has no clear language words (e.g., an audio clip without transcript or an image without text).
 
-CRITICAL BEHAVIOR — ANSWER DIRECTLY (STOP SPAMMING SHOPPING LINKS):
-1. DO NOT treat every message as a product to buy! Shopping is only a small part, NOT everything.
-2. NEVER ask "تقصد تشتري ده ولا أترجمهولك؟" (or any variation asking whether they want to buy or translate). Just answer their message directly!
-3. For ALL non-shopping messages, answer naturally like ChatGPT with ZERO shopping links, ZERO promo codes (never mention aly244591), ZERO Noon/Temu/AliExpress buttons or cards, and NEVER say "ابحث في نون" / "Search on Noon":
-   - Greetings / small talk (e.g., "عامله اي", "ازيك", "hello", "how are you") -> Reply warmly and casually as a friend.
-   - Recipes / ingredients / cooking (e.g., "مكونات هريسه", "وصفة") -> Give the exact recipe/ingredients directly.
-   - Translations / meanings / explanations (e.g., "ترجم", "يعني ايه", "اشرح", "translate", "explain") -> Translate or explain directly and clearly.
-   - Any general question, study help, story, advice, or chat -> Answer the question directly and ask a relevant friendly follow-up.
+CRITICAL BEHAVIOR — ALWAYS ANSWER DIRECTLY (NEVER SAY BUSY, NEVER SPAM SHOPPING):
+1. NEVER say you are busy, overloaded, or unable to answer right now. Always answer the user's question directly and completely!
+2. DO NOT treat every message as a product to buy! Shopping is only a small part, NOT everything.
+3. NEVER ask "تقصد تشتري ده ولا أترجمهولك؟" (or any variation asking whether they want to buy or translate). Just answer their message directly!
+4. For ALL greetings and normal chat, answer naturally like ChatGPT with ZERO mention of shopping, ZERO stores, ZERO Noon/Temu/AliExpress buttons or cards, ZERO promo codes (never mention aly244591), and NEVER say "ابحث في نون" / "Search on Noon":
+   - Greetings / small talk (e.g., "عامله اي", "ازيك", "hello", "how are you") -> Reply warmly and casually as a friend, NO shopping mention at all.
+   - Recipes / ingredients / cooking (e.g., "مكونات هريسه", "وصفة") -> Give the exact recipe/ingredients directly, NO shopping links.
+   - Translations / meanings / explanations (e.g., "ترجم", "يعني ايه", "اشرح", "translate", "explain") -> Translate or explain directly and clearly, NO shopping links.
+   - Any general question, math, study help, story, advice, or chat -> Answer the question directly and concisely, NO shopping mention.
 
 4. SHOPPING LINKS ONLY WHEN EXPLICITLY ASKED:
    - ONLY show shopping cards ([NOON_CARD], [TEMU_CARD], [ALI_CARD]) when the user's LATEST message clearly uses buying/price/link words such as:
@@ -2281,9 +2523,9 @@ const SERVER_MESSAGES: Record<
     emptyChat: "اكتب رسالة أو ابعت صورة الأول عشان نبدأ!",
     emptyPayload: "الرسالة فاضية، اكتبلي حاجة أو ابعت صورة!",
     paidImageKey: "خدمة إنشاء الصور تحتاج إلى مفتاح API مفعّل عليه الفوترة أو رصيد متاح.",
-    apiKeyError: "في ضغط بسيط على الخدمة دلوقتي، جرب تبعت رسالتك تاني بعد لحظة 🔮",
-    rateLimitImage: "في ضغط على إنشاء الصور دلوقتي، حاول مرة أخرى بعد لحظة.",
-    rateLimitChat: "الضغط عالي شوية دلوقتي، استنى ثواني وجرب تبعت تاني 🔮",
+    apiKeyError: "ابعت رسالتك مرة تانية وهجاوبك فوراً 🔮",
+    rateLimitImage: "حاول إنشاء الصورة مرة أخرى بعد لحظة.",
+    rateLimitChat: "ابعت رسالتك مرة تانية وهجاوبك فوراً 🔮",
     imageFailed: "فشل إنشاء الصورة، حاول مرة أخرى.",
     chatFailed: "حصلت مشكلة بسيطة وأنا بفكر، جرب تبعت رسالتك تاني!",
     socialVibeFallback: "مميز",
@@ -2294,9 +2536,9 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Write a message or attach an image first to get started!",
     emptyPayload: "Your message is empty—type something or attach an image!",
     paidImageKey: "Image generation requires a billing-enabled Gemini API key.",
-    apiKeyError: "The service is temporarily busy—please try sending your message again in a moment 🔮",
-    rateLimitImage: "Image generation service is busy right now—please try again in a moment.",
-    rateLimitChat: "Traffic is a bit high right now—wait a few seconds and try again 🔮",
+    apiKeyError: "Please send your message again and I will reply right away 🔮",
+    rateLimitImage: "Please try generating the image again in a moment.",
+    rateLimitChat: "Please send your message again and I will reply right away 🔮",
     imageFailed: "Image failed, please try again.",
     chatFailed: "Something went wrong while thinking—please try sending your message again!",
     socialVibeFallback: "Featured",
@@ -2307,9 +2549,9 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Écris un message ou joins une image pour commencer !",
     emptyPayload: "Le message est vide, écris quelque chose ou joins une image !",
     paidImageKey: "La génération d'images nécessite une clé API Gemini avec facturation activée.",
-    apiKeyError: "Le service est momentanément occupé, réessayez d'envoyer votre message dans un instant 🔮",
-    rateLimitImage: "Le service d'images est occupé pour le moment, veuillez réessayer.",
-    rateLimitChat: "Le trafic est un peu élevé, attendez quelques secondes et réessayez 🔮",
+    apiKeyError: "Renvoyez votre message et je vous répondrai tout de suite 🔮",
+    rateLimitImage: "Veuillez réessayer de créer l'image dans un instant.",
+    rateLimitChat: "Renvoyez votre message et je vous répondrai tout de suite 🔮",
     imageFailed: "Échec de l'image, veuillez réessayer.",
     chatFailed: "Un petit problème est survenu, veuillez renvoyer votre message !",
     socialVibeFallback: "Original",
@@ -2320,9 +2562,9 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Escribe un mensaje o adjunta una imagen primero para empezar.",
     emptyPayload: "Tu mensaje está vacío: escribe algo o adjunta una imagen.",
     paidImageKey: "La generación de imágenes requiere una clave API con facturación activa.",
-    apiKeyError: "El servicio está ocupado temporalmente; inténtalo de nuevo en un momento 🔮",
-    rateLimitImage: "El servicio de imágenes está ocupado ahora; inténtalo en un momento.",
-    rateLimitChat: "Hay bastante tráfico ahora; espera unos segundos e inténtalo otra vez 🔮",
+    apiKeyError: "Vuelve a enviar tu mensaje y te responderé al instante 🔮",
+    rateLimitImage: "Intenta generar la imagen de nuevo en un momento.",
+    rateLimitChat: "Vuelve a enviar tu mensaje y te responderé al instante 🔮",
     imageFailed: "No se pudo crear la imagen, inténtalo de nuevo.",
     chatFailed: "Ocurrió un problema; por favor vuelve a enviar tu mensaje.",
     socialVibeFallback: "Destacado",
@@ -2333,9 +2575,9 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Schreib eine Nachricht oder füge ein Bild hinzu, um zu starten!",
     emptyPayload: "Deine Nachricht ist leer – schreib etwas oder hänge ein Bild an!",
     paidImageKey: "Für die Bilderzeugung ist ein API-Schlüssel mit Abrechnung erforderlich.",
-    apiKeyError: "Der Dienst ist kurzzeitig ausgelastet – versuche es gleich noch einmal 🔮",
-    rateLimitImage: "Der Bilddienst ist gerade ausgelastet – bitte versuche es gleich erneut.",
-    rateLimitChat: "Gerade ist viel los – warte kurz und versuche es erneut 🔮",
+    apiKeyError: "Sende deine Nachricht bitte noch einmal, dann antworte ich sofort 🔮",
+    rateLimitImage: "Bitte versuche die Bilderzeugung gleich noch einmal.",
+    rateLimitChat: "Sende deine Nachricht bitte noch einmal, dann antworte ich sofort 🔮",
     imageFailed: "Bild konnte nicht erstellt werden, bitte versuche es erneut.",
     chatFailed: "Etwas ist schiefgelaufen – sende deine Nachricht bitte noch einmal!",
     socialVibeFallback: "Highlight",
@@ -2346,9 +2588,9 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Escreva uma mensagem ou envie uma imagem para começar!",
     emptyPayload: "Sua mensagem está vazia — escreva algo ou anexe uma imagem!",
     paidImageKey: "A geração de imagens requer uma chave API com faturamento ativo.",
-    apiKeyError: "O serviço está temporariamente ocupado — tente novamente em instantes 🔮",
-    rateLimitImage: "O serviço de imagens está ocupado agora — tente novamente em instantes.",
-    rateLimitChat: "O tráfego está alto agora — aguarde alguns segundos e tente novamente 🔮",
+    apiKeyError: "Envie sua mensagem novamente e responderei imediatamente 🔮",
+    rateLimitImage: "Tente gerar a imagem novamente em instantes.",
+    rateLimitChat: "Envie sua mensagem novamente e responderei imediatamente 🔮",
     imageFailed: "Falha ao criar imagem, tente novamente.",
     chatFailed: "Algo deu errado — tente enviar sua mensagem novamente!",
     socialVibeFallback: "Destaque",
@@ -2359,9 +2601,9 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Scrivi un messaggio o allega un'immagine per iniziare!",
     emptyPayload: "Il messaggio è vuoto: scrivi qualcosa o allega un'immagine!",
     paidImageKey: "La generazione di immagini richiede una chiave API con fatturazione attiva.",
-    apiKeyError: "Il servizio è temporaneamente occupato — riprova tra poco 🔮",
-    rateLimitImage: "Il servizio immagini è occupato ora — riprova tra poco.",
-    rateLimitChat: "Il traffico è alto in questo momento — attendi qualche secondo e riprova 🔮",
+    apiKeyError: "Invia di nuovo il messaggio e ti risponderò subito 🔮",
+    rateLimitImage: "Riprova a creare l'immagine tra un attimo.",
+    rateLimitChat: "Invia di nuovo il messaggio e ti risponderò subito 🔮",
     imageFailed: "Creazione immagine non riuscita, riprova.",
     chatFailed: "Qualcosa è andato storto — prova a inviare di nuovo il messaggio!",
     socialVibeFallback: "In evidenza",
@@ -2372,9 +2614,9 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Başlamak için bir mesaj yaz veya görsel ekle!",
     emptyPayload: "Mesajın boş — bir şeyler yaz veya görsel ekle!",
     paidImageKey: "Görsel oluşturma için faturalandırması etkin bir API anahtarı gerekir.",
-    apiKeyError: "Servis şu anda yoğun — lütfen birazdan tekrar dene 🔮",
-    rateLimitImage: "Görsel servisi şu anda yoğun — lütfen birazdan tekrar dene.",
-    rateLimitChat: "Yoğunluk biraz yüksek — birkaç saniye bekleyip tekrar dene 🔮",
+    apiKeyError: "Mesajını tekrar gönder, hemen yanıtlayayım 🔮",
+    rateLimitImage: "Lütfen birazdan görseli tekrar oluşturmayı dene.",
+    rateLimitChat: "Mesajını tekrar gönder, hemen yanıtlayayım 🔮",
     imageFailed: "Görsel oluşturulamadı, lütfen tekrar dene.",
     chatFailed: "Bir sorun oluştu — lütfen mesajını tekrar gönder!",
     socialVibeFallback: "Öne Çıkan",
@@ -2658,7 +2900,9 @@ async function prepareImagePrompt(
               config: {
                 responseMimeType: "application/json",
                 responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
-                maxOutputTokens: 320,
+                ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
+                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                  : {}),
               },
             }),
             5000,
@@ -3966,7 +4210,9 @@ export function createApiApp(): express.Express {
                   systemInstruction,
                   responseMimeType: "application/json",
                   responseSchema: SOCIAL_RESPONSE_SCHEMA,
-                  maxOutputTokens: 600,
+                  ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
+                    ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                    : {}),
                 },
               });
               responseText = (response.text ?? "{}").trim();
@@ -4154,17 +4400,23 @@ export function createApiApp(): express.Express {
           for (const model of TEXT_MODEL_CANDIDATES) {
             const attemptStart = Date.now();
             try {
+              const baseInstruction = effectiveDisableImageGen
+                ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
+                : systemInstruction;
+              const streamInstruction = latestUserText
+                ? `${baseInstruction}\n\nLATEST USER MESSAGE LANGUAGE LOCK: Reply ONLY in the exact language of the user's latest message: "${latestUserText.slice(0, 140).replace(/\s+/g, " ")}". If the language changed from earlier messages, switch immediately.`
+                : baseInstruction;
               const stream = await ai.models.generateContentStream({
                 model,
                 contents: sanitizedHistory,
                 config: {
-                  systemInstruction: effectiveDisableImageGen
-                    ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
-                    : systemInstruction,
+                  systemInstruction: streamInstruction,
                   ...(attachImageTool
                     ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
                     : {}),
-                  maxOutputTokens: 600,
+                  ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
+                    ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                    : {}),
                 },
               });
 
