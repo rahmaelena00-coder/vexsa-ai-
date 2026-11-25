@@ -1277,11 +1277,15 @@ function createChatLogEntry(opts: {
 
 const PLACEHOLDER_API_KEYS = new Set([
   "MY_GEMINI_API_KEY",
+  "MY_GEMINI_API_KEY_1",
   "MY_GEMINI_API_KEY_2",
+  "MY_GEMINI_API_KEY_3",
   "YOUR_API_KEY",
   "YOUR_NEW_GEMINI_API_KEY",
   "REPLACE_WITH_GEMINI_API_KEY",
 ]);
+
+const QUOTA_EXHAUSTED_USER_MESSAGE = "خلصت محاولاتي النهاردة، جربي بعد ساعة";
 
 function readValidEnvKey(name: string): string | undefined {
   const raw = process.env[name];
@@ -1297,46 +1301,54 @@ function readValidEnvKey(name: string): string | undefined {
   return val;
 }
 
-function getPrimaryGeminiApiKey(): string | undefined {
-  return (
-    readValidEnvKey("GEMINI_API_KEY") ??
-    readValidEnvKey("VITE_GEMINI_API_KEY") ??
-    readValidEnvKey("API_KEY") ??
-    readValidEnvKey("VITE_API_KEY")
-  );
-}
+function getNumberedApiKeys(): Array<{ apiKey: string; source: string }> {
+  const results: Array<{ apiKey: string; source: string }> = [];
+  const seenKeys = new Set<string>();
 
-function getSecondaryApiKey(): { apiKey: string | undefined; source: string } {
-  const directCandidates = [
-    "Gemini API Key 2",
-    "GEMINI_API_KEY_2",
-    "VITE_GEMINI_API_KEY_2",
-    "GEMINI_API_KEY2",
-    "Gemini_API_Key_2",
-    "gemini_api_key_2",
-  ];
-
-  for (const name of directCandidates) {
-    const val = readValidEnvKey(name);
-    if (val) return { apiKey: val, source: name };
-  }
-
-  for (const [envName, rawVal] of Object.entries(process.env)) {
-    const normalized = envName.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (normalized === "geminiapikey2" || normalized === "vitegeminiapikey2") {
-      const val = typeof rawVal === "string" ? rawVal.trim() : "";
-      if (val && !PLACEHOLDER_API_KEYS.has(val)) {
-        return { apiKey: val, source: envName };
+  for (const slot of ["1", "2", "3"] as const) {
+    const directCandidates = [
+      `GEMINI_API_KEY_${slot}`,
+      `VITE_GEMINI_API_KEY_${slot}`,
+      `GEMINI_API_KEY${slot}`,
+      `Gemini API Key ${slot}`,
+      `Gemini_API_Key_${slot}`,
+      `gemini_api_key_${slot}`,
+    ];
+    let addedForSlot = false;
+    for (const name of directCandidates) {
+      const val = readValidEnvKey(name);
+      if (val && !seenKeys.has(val)) {
+        seenKeys.add(val);
+        results.push({ apiKey: val, source: name });
+        addedForSlot = true;
+        break;
+      }
+    }
+    if (!addedForSlot) {
+      for (const [envName, rawVal] of Object.entries(process.env)) {
+        const normalized = envName.toLowerCase().replace(/[^a-z0-9]/g, "");
+        if (
+          normalized === `geminiapikey${slot}` ||
+          normalized === `vitegeminiapikey${slot}`
+        ) {
+          const val = typeof rawVal === "string" ? rawVal.trim() : "";
+          if (val && !PLACEHOLDER_API_KEYS.has(val) && !seenKeys.has(val)) {
+            seenKeys.add(val);
+            results.push({ apiKey: val, source: envName });
+            break;
+          }
+        }
       }
     }
   }
 
-  return { apiKey: undefined, source: "none" };
+  return results;
 }
 
 function getGeminiKeyCandidates(): Array<{ apiKey: string; source: string }> {
   const candidates: Array<{ apiKey: string; source: string }> = [];
   const seenKeys = new Set<string>();
+
   const primaryEnvNames = [
     "GEMINI_API_KEY",
     "VITE_GEMINI_API_KEY",
@@ -1350,11 +1362,14 @@ function getGeminiKeyCandidates(): Array<{ apiKey: string; source: string }> {
       candidates.push({ apiKey: keyVal, source: envName });
     }
   }
-  const secondary = getSecondaryApiKey();
-  if (secondary.apiKey && !seenKeys.has(secondary.apiKey)) {
-    seenKeys.add(secondary.apiKey);
-    candidates.push({ apiKey: secondary.apiKey, source: secondary.source });
+
+  for (const entry of getNumberedApiKeys()) {
+    if (!seenKeys.has(entry.apiKey)) {
+      seenKeys.add(entry.apiKey);
+      candidates.push(entry);
+    }
   }
+
   return candidates;
 }
 
@@ -1370,10 +1385,10 @@ const GEMINI_REQUEST_TIMEOUT_MS = 60_000;
 const GEMINI_503_RETRY_DELAY_MS = 3_000;
 const GEMINI_503_MAX_RETRIES = 3;
 
-type TextModelId = "gemini-4-hydrogen" | "gemini-3.1-flash-lite";
+type TextModelId = "gemini-3.1-flash-lite" | "gemini-3.8-flash";
 const TEXT_MODEL_CANDIDATES: TextModelId[] = [
-  "gemini-4-hydrogen",
   "gemini-3.1-flash-lite",
+  "gemini-3.8-flash",
 ];
 
 function mightNeedImageTool(text: string, hasImages: boolean): boolean {
@@ -1426,6 +1441,70 @@ function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
       },
     },
   });
+}
+
+async function executeWithKeyAndModelFallback<T>(
+  candidates: Array<{ apiKey: string; source: string }>,
+  label: string,
+  invoke: (ai: GoogleGenAI, model: TextModelId) => Promise<T>,
+  shouldAbortImmediately?: () => boolean
+): Promise<{ result: T; model: TextModelId; source: string; trace: string[] }> {
+  let lastErr: unknown;
+  const trace: string[] = [];
+
+  for (const candidate of candidates) {
+    const ai = createGeminiClient(candidate.apiKey);
+    const unavailableForKey = new Set<TextModelId>();
+    let retriesOn503 = 0;
+
+    for (
+      let step = 0;
+      step < TEXT_MODEL_CANDIDATES.length * (GEMINI_503_MAX_RETRIES + 1);
+      step++
+    ) {
+      const availableModels = TEXT_MODEL_CANDIDATES.filter(
+        (m) => !unavailableForKey.has(m)
+      );
+      if (availableModels.length === 0) break;
+      const model = availableModels[step % availableModels.length];
+      const attemptStart = Date.now();
+      try {
+        const result = await invoke(ai, model);
+        trace.push(
+          `${candidate.source}:${model}:ok:${Date.now() - attemptStart}ms`
+        );
+        return { result, model, source: candidate.source, trace };
+      } catch (err) {
+        lastErr = err;
+        const rawErr = extractRealGeminiError(err);
+        trace.push(
+          `${candidate.source}:${model}:err(${rawErr.slice(0, 80)}):${Date.now() - attemptStart}ms`
+        );
+
+        if (shouldAbortImmediately?.()) {
+          throw err;
+        }
+        if (!isFallbackEligibleTextError(err)) {
+          break;
+        }
+        if (is503OrTransientUnavailable(err)) {
+          if (retriesOn503 >= GEMINI_503_MAX_RETRIES) {
+            break;
+          }
+          retriesOn503 += 1;
+          console.warn(
+            `[${label}] 503/unavailable on ${model}; waiting ${GEMINI_503_RETRY_DELAY_MS}ms before retry ${retriesOn503}/${GEMINI_503_MAX_RETRIES}`
+          );
+          await sleep(GEMINI_503_RETRY_DELAY_MS);
+        } else {
+          unavailableForKey.add(model);
+        }
+      }
+    }
+  }
+
+  console.warn(`[${label}] All keys/models failed:`, trace.join(" -> "));
+  throw lastErr ?? new Error(`${label} failed.`);
 }
 
 type ChatMode = "chat" | "study" | "social";
@@ -2151,6 +2230,19 @@ function formatApiError(
   const raw = realMessage.toLowerCase();
   if (
     raw.includes("limit: 0") ||
+    raw.includes("resource_exhausted") ||
+    raw.includes("rate limit") ||
+    raw.includes("too many requests") ||
+    raw.includes("quota") ||
+    raw.includes("429")
+  ) {
+    return {
+      status: 429,
+      message: QUOTA_EXHAUSTED_USER_MESSAGE,
+      retryable: false,
+    };
+  }
+  if (
     raw.includes("api_key") ||
     raw.includes("api key") ||
     raw.includes("permission_denied") ||
@@ -2162,9 +2254,8 @@ function formatApiError(
     raw.includes("403") ||
     raw.includes("404")
   ) {
-    const status = raw.includes("limit: 0")
-      ? 429
-      : raw.includes("404") || raw.includes("not_found")
+    const status =
+      raw.includes("404") || raw.includes("not_found")
         ? 404
         : raw.includes("400") || raw.includes("invalid")
           ? 400
@@ -2186,19 +2277,6 @@ function formatApiError(
       status: 503,
       message: realMessage,
       retryable: true,
-    };
-  }
-  if (
-    raw.includes("resource_exhausted") ||
-    raw.includes("rate limit") ||
-    raw.includes("too many requests") ||
-    raw.includes("quota") ||
-    raw.includes("429")
-  ) {
-    return {
-      status: 429,
-      message: realMessage,
-      retryable: false,
     };
   }
   return {
@@ -2373,50 +2451,30 @@ async function prepareImagePrompt(
     const guidance = hasReferenceImages
       ? `The user uploaded their own photo to edit/enhance. Convert their request into an English editing prompt that improves lighting (bright, crisp, flattering), makes the background cleaner and tidier, keeps bright vibrant colors suitable for TikTok and Facebook in 1:1 square format, and STRICTLY preserves the person's exact face and identity without any facial alteration.${wantsText ? "" : " Strictly NO text, words, or watermarks inside the image."}`
       : `Convert this user image request into a rich, vivid English visual prompt for a square 1:1, high-quality, bright colorful image suitable for TikTok and Facebook.${wantsText ? "" : " Strictly ensure NO text, words, or letters appear inside the image."}`;
-    let prepResponseText = "";
-    let lastPrepErr: unknown;
-    outerPrep: for (const candidate of keyCandidates) {
-      const ai = createGeminiClient(candidate.apiKey);
-      let retriesOn503 = 0;
-      for (let attempt = 0; attempt <= GEMINI_503_MAX_RETRIES; attempt++) {
-        const model = TEXT_MODEL_CANDIDATES[attempt % TEXT_MODEL_CANDIDATES.length];
-        try {
-          const prepResponse = await withTimeout(
-            ai.models.generateContent({
-              model,
-              contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa AI in 100% the EXACT SAME language, dialect, and style as the user's request (whether Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, mixed, or any other language—NEVER translate to another language) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
-              config: {
-                responseMimeType: "application/json",
-                responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
-                ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
-                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                  : {}),
-              },
-            }),
-            GEMINI_REQUEST_TIMEOUT_MS,
-            `prepareImagePrompt(${model})`
-          );
-          prepResponseText = (prepResponse.text ?? "{}").trim();
-          break outerPrep;
-        } catch (err) {
-          lastPrepErr = err;
-          if (!isFallbackEligibleTextError(err)) {
-            break;
-          }
-          if (is503OrTransientUnavailable(err)) {
-            if (retriesOn503 >= GEMINI_503_MAX_RETRIES) {
-              break;
-            }
-            retriesOn503 += 1;
-            await sleep(GEMINI_503_RETRY_DELAY_MS);
-          } else if (attempt >= TEXT_MODEL_CANDIDATES.length - 1) {
-            break;
-          }
-        }
+    const { result: prepResponseText } = await executeWithKeyAndModelFallback(
+      keyCandidates,
+      "prepareImagePrompt",
+      async (ai, model) => {
+        const prepResponse = await withTimeout(
+          ai.models.generateContent({
+            model,
+            contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa AI in 100% the EXACT SAME language, dialect, and style as the user's request (whether Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, mixed, or any other language—NEVER translate to another language) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
+              ...(model === "gemini-3.1-flash-lite"
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                : {}),
+            },
+          }),
+          GEMINI_REQUEST_TIMEOUT_MS,
+          `prepareImagePrompt(${model})`
+        );
+        return (prepResponse.text ?? "{}").trim();
       }
-    }
+    );
     if (!prepResponseText) {
-      throw lastPrepErr ?? new Error("Failed to prepare image prompt");
+      throw new Error("Failed to prepare image prompt");
     }
     const parsed = JSON.parse(prepResponseText) as {
       prompt?: string;
@@ -3802,55 +3860,29 @@ export function createApiApp(): express.Express {
 
     if (mode === "social" && !userWantsVagueImage && !forceImageInAnyMode) {
       try {
-        let responseText: string | undefined;
-        let lastSocialErr: unknown;
-        outerSocial: for (const candidate of textKeyCandidates) {
-          const ai = createGeminiClient(candidate.apiKey);
-          let retriesOn503 = 0;
-          for (let attempt = 0; attempt <= GEMINI_503_MAX_RETRIES; attempt++) {
-            const model = TEXT_MODEL_CANDIDATES[attempt % TEXT_MODEL_CANDIDATES.length];
-            try {
-              const response = await withTimeout(
-                ai.models.generateContent({
-                  model,
-                  contents: sanitizedHistory,
-                  config: {
-                    systemInstruction,
-                    responseMimeType: "application/json",
-                    responseSchema: SOCIAL_RESPONSE_SCHEMA,
-                    ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
-                      ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                      : {}),
-                  },
-                }),
-                GEMINI_REQUEST_TIMEOUT_MS,
-                `chat:social(${model})`
-              );
-              responseText = (response.text ?? "{}").trim();
-              break outerSocial;
-            } catch (err) {
-              lastSocialErr = err;
-              if (!isFallbackEligibleTextError(err)) {
-                break;
-              }
-              if (is503OrTransientUnavailable(err)) {
-                if (retriesOn503 >= GEMINI_503_MAX_RETRIES) {
-                  break;
-                }
-                retriesOn503 += 1;
-                console.warn(
-                  `[chat:social] 503/unavailable on ${model}; waiting ${GEMINI_503_RETRY_DELAY_MS}ms before retry ${retriesOn503}/${GEMINI_503_MAX_RETRIES}`
-                );
-                await sleep(GEMINI_503_RETRY_DELAY_MS);
-              } else if (attempt >= TEXT_MODEL_CANDIDATES.length - 1) {
-                break;
-              }
-            }
+        const { result: responseText } = await executeWithKeyAndModelFallback(
+          textKeyCandidates,
+          "chat:social",
+          async (ai, model) => {
+            const response = await withTimeout(
+              ai.models.generateContent({
+                model,
+                contents: sanitizedHistory,
+                config: {
+                  systemInstruction,
+                  responseMimeType: "application/json",
+                  responseSchema: SOCIAL_RESPONSE_SCHEMA,
+                  ...(model === "gemini-3.1-flash-lite"
+                    ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                    : {}),
+                },
+              }),
+              GEMINI_REQUEST_TIMEOUT_MS,
+              `chat:social(${model})`
+            );
+            return (response.text ?? "{}").trim();
           }
-        }
-        if (responseText === undefined) {
-          throw lastSocialErr ?? new Error("Social generation failed.");
-        }
+        );
 
         const rawJson = responseText;
         let parsed: { intro?: string; captions?: Array<{ vibe: string; text: string; hashtags: string[] }> };
@@ -3916,7 +3948,11 @@ export function createApiApp(): express.Express {
         });
       } catch (err) {
         const formatted = formatApiError(err, effectiveLang);
-        console.error("[chat:social] Gemini API error:", formatted.message);
+        if (formatted.status === 429) {
+          console.warn("[chat:social] Gemini quota exhausted across configured keys.");
+        } else {
+          console.error("[chat:social] Gemini API error:", formatted.message);
+        }
         res.status(formatted.status).json({
           error: formatted.message,
           retryable: formatted.retryable,
@@ -3994,18 +4030,11 @@ export function createApiApp(): express.Express {
         const attachImageTool =
           !effectiveDisableImageGen &&
           mightNeedImageTool(latestUserText, latestUserImages.length > 0);
-        let streamCompleted = false;
-        let lastStreamErr: unknown;
-        let usedModel: TextModelId | undefined;
-        let usedSource: string | undefined;
-        const attemptTrace: string[] = [];
-        outerStream: for (const candidate of textKeyCandidates) {
-          const ai = createGeminiClient(candidate.apiKey);
-          let retriesOn503 = 0;
-          for (let attempt = 0; attempt <= GEMINI_503_MAX_RETRIES; attempt++) {
-            const model = TEXT_MODEL_CANDIDATES[attempt % TEXT_MODEL_CANDIDATES.length];
-            const attemptStart = Date.now();
-            try {
+        const { model: usedModel, source: usedSource, trace: attemptTrace } =
+          await executeWithKeyAndModelFallback(
+            textKeyCandidates,
+            "chat:stream",
+            async (ai, model) => {
               const baseInstruction = effectiveDisableImageGen
                 ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
                 : systemInstruction;
@@ -4021,7 +4050,7 @@ export function createApiApp(): express.Express {
                     ...(attachImageTool
                       ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
                       : {}),
-                    ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
+                    ...(model === "gemini-3.1-flash-lite"
                       ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
                       : {}),
                   },
@@ -4049,39 +4078,9 @@ export function createApiApp(): express.Express {
                   res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
                 }
               }
-
-              usedModel = model;
-              usedSource = candidate.source;
-              attemptTrace.push(`${candidate.source}:${model}:ok:${Date.now() - attemptStart}ms`);
-              streamCompleted = true;
-              break outerStream;
-            } catch (err) {
-              lastStreamErr = err;
-              attemptTrace.push(`${candidate.source}:${model}:err:${Date.now() - attemptStart}ms`);
-              if (accumulatedReply.length > 0 || imageToolArgs !== null) {
-                throw err;
-              }
-              if (!isFallbackEligibleTextError(err)) {
-                break;
-              }
-              if (is503OrTransientUnavailable(err)) {
-                if (retriesOn503 >= GEMINI_503_MAX_RETRIES) {
-                  break;
-                }
-                retriesOn503 += 1;
-                console.warn(
-                  `[chat:stream] 503/unavailable on ${model}; waiting ${GEMINI_503_RETRY_DELAY_MS}ms before retry ${retriesOn503}/${GEMINI_503_MAX_RETRIES}`
-                );
-                await sleep(GEMINI_503_RETRY_DELAY_MS);
-              } else if (attempt >= TEXT_MODEL_CANDIDATES.length - 1) {
-                break;
-              }
-            }
-          }
-        }
-        if (!streamCompleted) {
-          throw lastStreamErr ?? new Error("Gemini stream failed.");
-        }
+            },
+            () => accumulatedReply.length > 0 || imageToolArgs !== null
+          );
         console.log("[chat:stream:timing]", usedSource, usedModel, attemptTrace.join(" -> "));
       }
 
@@ -4249,7 +4248,11 @@ export function createApiApp(): express.Express {
       res.end();
     } catch (err) {
       const formatted = formatApiError(err, effectiveLang);
-      console.error("[chat:stream] Gemini API error:", formatted.message);
+      if (formatted.status === 429) {
+        console.warn("[chat:stream] Gemini quota exhausted across configured keys.");
+      } else {
+        console.error("[chat:stream] Gemini API error:", formatted.message);
+      }
       if (accumulatedReply.trim()) {
         createChatLogEntry({
           text: latestUserText,

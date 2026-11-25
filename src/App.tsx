@@ -115,7 +115,8 @@ function isNonRetryableApiError(err: unknown): boolean {
     msg.includes("not_found") ||
     msg.includes("unauthenticated") ||
     msg.includes("quota") ||
-    msg.includes("resource_exhausted")
+    msg.includes("resource_exhausted") ||
+    msg.includes("خلصت محاولاتي النهاردة")
   );
 }
 
