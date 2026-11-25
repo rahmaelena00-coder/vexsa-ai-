@@ -51,7 +51,6 @@ import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
-import { formatOfflineProductsReply } from "./lib/offlineProducts";
 import {
   BrowserSpeechRecognition,
   getSpeechRecognitionConstructor,
@@ -179,19 +178,6 @@ function getCurrentMonthKey(): string {
 
 const MAX_CHAT_RETRIES = 0;
 const CHAT_RETRY_DELAY_MS = 1000;
-
-function isLeakedApiErrorText(text: string): boolean {
-  const lower = text.toLowerCase();
-  return (
-    lower.includes("quota exceeded") ||
-    lower.includes("resource_exhausted") ||
-    lower.includes("failed to fetch") ||
-    lower.includes("api error") ||
-    lower.includes("gemini returned an empty") ||
-    lower.includes("ai service is not configured") ||
-    /\b429\b/.test(lower)
-  );
-}
 
 function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -2110,7 +2096,7 @@ export default function App() {
               (m.images?.length ?? 0) > 0 ||
               Boolean(m.audio))
         )
-        .slice(-11);
+        .slice(-60);
 
       let keptImageCount = imagesToSend.length;
       const mappedPrev = [...validPrev]
@@ -2173,17 +2159,17 @@ export default function App() {
     try {
       let succeeded = false;
       let countedAsImageError = false;
+      let lastErrorMessage = "";
 
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        const offlineReply = formatOfflineProductsReply(trimmed, language);
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
             m.id === assistantMsgId
               ? {
                   ...m,
-                  text: offlineReply,
+                  text: t.connectionError,
                   socialData: undefined,
-                  error: false,
+                  error: true,
                   isImageError: false,
                   isBusyError: false,
                   isRetrying: false,
@@ -2192,14 +2178,7 @@ export default function App() {
               : m
           )
         );
-        saveVexsaChatTurn({
-          id: assistantMsgId,
-          visitorId: chatVisitorId,
-          userMessage: loggedUserMessage,
-          botReply: offlineReply,
-        });
-        callReplyToSpeak = offlineReply;
-        succeeded = true;
+        return;
       }
 
       for (let retryAttempt = 0; !succeeded && retryAttempt <= MAX_CHAT_RETRIES; retryAttempt++) {
@@ -2637,6 +2616,7 @@ export default function App() {
           if ((attemptErr as Error).name === "AbortError" || controller.signal.aborted) {
             throw attemptErr;
           }
+          lastErrorMessage = extractApiErrorMessage(attemptErr);
           const isMonthlyLimitErr =
             attemptErr instanceof Error &&
             Boolean((attemptErr as Error & { isMonthlyLimit?: boolean }).isMonthlyLimit);
@@ -2693,15 +2673,15 @@ export default function App() {
           incrementImageUsage(imagesToSend.length);
         }
       } else if (!countedAsImageError && !controller.signal.aborted) {
-        const offlineReply = formatOfflineProductsReply(trimmed, language);
+        const realErrorText = lastErrorMessage || t.connectionError;
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
             m.id === assistantMsgId
               ? {
                   ...m,
-                  text: offlineReply,
+                  text: realErrorText,
                   socialData: undefined,
-                  error: false,
+                  error: true,
                   isImageError: false,
                   isBusyError: false,
                   isRetrying: false,
@@ -2710,25 +2690,18 @@ export default function App() {
               : m
           )
         );
-        saveVexsaChatTurn({
-          id: assistantMsgId,
-          visitorId: chatVisitorId,
-          userMessage: loggedUserMessage,
-          botReply: offlineReply,
-        });
-        callReplyToSpeak = offlineReply;
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
-      const offlineReply = formatOfflineProductsReply(trimmed, language);
+      const realErrorText = extractApiErrorMessage(err) || t.connectionError;
       updateConversationMessages(convId, (msgs) =>
         msgs.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
-                text: offlineReply,
+                text: realErrorText,
                 socialData: undefined,
-                error: false,
+                error: true,
                 isImageError: false,
                 isBusyError: false,
                 isRetrying: false,
@@ -2737,13 +2710,6 @@ export default function App() {
             : m
         )
       );
-      saveVexsaChatTurn({
-        id: assistantMsgId,
-        visitorId: chatVisitorId,
-        userMessage: loggedUserMessage,
-        botReply: offlineReply,
-      });
-      callReplyToSpeak = offlineReply;
     } finally {
       setIsLoading(false);
       isLoadingRef.current = false;
@@ -3562,22 +3528,10 @@ export default function App() {
                   );
                 }
 
-                const prevUserMsg = [...messages.slice(0, idx)]
-                  .reverse()
-                  .find((prevMsg) => prevMsg.role === "user");
-                const isMaskedLegacyError =
-                  (msg.error &&
-                    !msg.isImageError &&
-                    msg.text !== t.monthlyImageLimitReached) ||
-                  isLeakedApiErrorText(msg.text || "");
-                const displayMarkdownText = isMaskedLegacyError
-                  ? formatOfflineProductsReply(prevUserMsg?.text || "", language)
-                  : msg.text;
+                const displayMarkdownText = msg.text;
                 const errorDisplayText = msg.isImageError
                   ? t.imageFailedRetry
-                  : msg.isBusyError
-                    ? t.busyTryAgain
-                    : msg.text;
+                  : msg.text;
 
                 return (
                   <React.Fragment key={msg.id}>
@@ -3590,7 +3544,7 @@ export default function App() {
                       </div>
 
                       <div className="min-w-0 flex-1 space-y-2.5">
-                        {msg.error && !isMaskedLegacyError ? (
+                        {msg.error ? (
                           <div
                             className={`rounded-3xl p-4 text-sm space-y-3 ${
                               msg.isImageError
@@ -3624,7 +3578,7 @@ export default function App() {
                           <div className="w-bubble-assistant rounded-3xl px-4 py-3.5 inline-flex items-center gap-2 text-sm font-medium">
                             <span>{t.typing}</span>
                           </div>
-                        ) : msg.socialData && !isMaskedLegacyError ? (
+                        ) : msg.socialData ? (
                           <SocialCaptionsView data={msg.socialData} language={language} />
                         ) : (
                           <>
