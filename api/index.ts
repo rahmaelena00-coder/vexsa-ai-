@@ -1279,6 +1279,8 @@ const PLACEHOLDER_API_KEYS = new Set([
   "MY_GEMINI_API_KEY",
   "MY_GEMINI_API_KEY_2",
   "YOUR_API_KEY",
+  "YOUR_NEW_GEMINI_API_KEY",
+  "REPLACE_WITH_GEMINI_API_KEY",
 ]);
 
 function readValidEnvKey(name: string): string | undefined {
@@ -1364,6 +1366,10 @@ function getTextKeyCandidates(): Array<{ apiKey: string; source: string }> {
   return getGeminiKeyCandidates();
 }
 
+const GEMINI_REQUEST_TIMEOUT_MS = 60_000;
+const GEMINI_503_RETRY_DELAY_MS = 3_000;
+const GEMINI_503_MAX_RETRIES = 3;
+
 type TextModelId = "gemini-4-hydrogen" | "gemini-3.1-flash-lite";
 const TEXT_MODEL_CANDIDATES: TextModelId[] = [
   "gemini-4-hydrogen",
@@ -1383,7 +1389,30 @@ function mightNeedImageTool(text: string, hasImages: boolean): boolean {
   );
 }
 
-function isFallbackEligibleTextError(_err: unknown): boolean {
+function is503OrTransientUnavailable(err: unknown): boolean {
+  const status = (err as { status?: unknown })?.status;
+  if (status === 503) return true;
+  const raw = extractRealGeminiError(err).toLowerCase();
+  return (
+    raw.includes("503") ||
+    raw.includes("unavailable") ||
+    raw.includes("overloaded") ||
+    raw.includes("high demand") ||
+    raw.includes("service unavailable")
+  );
+}
+
+function isFallbackEligibleTextError(err: unknown): boolean {
+  const raw = extractRealGeminiError(err).toLowerCase();
+  if (
+    raw.includes("api_key") ||
+    raw.includes("api key") ||
+    raw.includes("permission_denied") ||
+    raw.includes("401") ||
+    raw.includes("403")
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -1391,6 +1420,7 @@ function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
+      timeout: GEMINI_REQUEST_TIMEOUT_MS,
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -2146,18 +2176,27 @@ function formatApiError(
     };
   }
   if (
-    raw.includes("resource_exhausted") ||
-    raw.includes("rate limit") ||
-    raw.includes("too many requests") ||
+    raw.includes("503") ||
     raw.includes("overloaded") ||
     raw.includes("high demand") ||
     raw.includes("unavailable") ||
-    raw.includes("quota") ||
-    raw.includes("429") ||
-    raw.includes("503")
+    raw.includes("timed out")
   ) {
     return {
-      status: raw.includes("503") || raw.includes("overloaded") ? 503 : 429,
+      status: 503,
+      message: realMessage,
+      retryable: true,
+    };
+  }
+  if (
+    raw.includes("resource_exhausted") ||
+    raw.includes("rate limit") ||
+    raw.includes("too many requests") ||
+    raw.includes("quota") ||
+    raw.includes("429")
+  ) {
+    return {
+      status: 429,
       message: realMessage,
       retryable: false,
     };
@@ -2338,7 +2377,9 @@ async function prepareImagePrompt(
     let lastPrepErr: unknown;
     outerPrep: for (const candidate of keyCandidates) {
       const ai = createGeminiClient(candidate.apiKey);
-      for (const model of TEXT_MODEL_CANDIDATES) {
+      let retriesOn503 = 0;
+      for (let attempt = 0; attempt <= GEMINI_503_MAX_RETRIES; attempt++) {
+        const model = TEXT_MODEL_CANDIDATES[attempt % TEXT_MODEL_CANDIDATES.length];
         try {
           const prepResponse = await withTimeout(
             ai.models.generateContent({
@@ -2352,7 +2393,7 @@ async function prepareImagePrompt(
                   : {}),
               },
             }),
-            5000,
+            GEMINI_REQUEST_TIMEOUT_MS,
             `prepareImagePrompt(${model})`
           );
           prepResponseText = (prepResponse.text ?? "{}").trim();
@@ -2360,7 +2401,16 @@ async function prepareImagePrompt(
         } catch (err) {
           lastPrepErr = err;
           if (!isFallbackEligibleTextError(err)) {
-            break outerPrep;
+            break;
+          }
+          if (is503OrTransientUnavailable(err)) {
+            if (retriesOn503 >= GEMINI_503_MAX_RETRIES) {
+              break;
+            }
+            retriesOn503 += 1;
+            await sleep(GEMINI_503_RETRY_DELAY_MS);
+          } else if (attempt >= TEXT_MODEL_CANDIDATES.length - 1) {
+            break;
           }
         }
       }
@@ -2439,7 +2489,7 @@ async function callImageModel(
           }
         : {}),
     }),
-    25000,
+    GEMINI_REQUEST_TIMEOUT_MS,
     `callImageModel(${model})`
   );
 
@@ -2492,6 +2542,7 @@ async function generateImageWithGemini(
 
   let lastError: unknown;
   for (const apiKey of keysToTry) {
+    let retriesOn503 = 0;
     for (const model of models) {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -2508,6 +2559,11 @@ async function generateImageWithGemini(
           lastError = err;
           const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
           if (isNonRetryableQuotaOrKeyError(err)) {
+            break;
+          }
+          if (is503OrTransientUnavailable(err) && retriesOn503 < GEMINI_503_MAX_RETRIES) {
+            retriesOn503 += 1;
+            await sleep(GEMINI_503_RETRY_DELAY_MS);
             break;
           }
           if (
@@ -3750,26 +3806,44 @@ export function createApiApp(): express.Express {
         let lastSocialErr: unknown;
         outerSocial: for (const candidate of textKeyCandidates) {
           const ai = createGeminiClient(candidate.apiKey);
-          for (const model of TEXT_MODEL_CANDIDATES) {
+          let retriesOn503 = 0;
+          for (let attempt = 0; attempt <= GEMINI_503_MAX_RETRIES; attempt++) {
+            const model = TEXT_MODEL_CANDIDATES[attempt % TEXT_MODEL_CANDIDATES.length];
             try {
-              const response = await ai.models.generateContent({
-                model,
-                contents: sanitizedHistory,
-                config: {
-                  systemInstruction,
-                  responseMimeType: "application/json",
-                  responseSchema: SOCIAL_RESPONSE_SCHEMA,
-                  ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
-                    ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                    : {}),
-                },
-              });
+              const response = await withTimeout(
+                ai.models.generateContent({
+                  model,
+                  contents: sanitizedHistory,
+                  config: {
+                    systemInstruction,
+                    responseMimeType: "application/json",
+                    responseSchema: SOCIAL_RESPONSE_SCHEMA,
+                    ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
+                      ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                      : {}),
+                  },
+                }),
+                GEMINI_REQUEST_TIMEOUT_MS,
+                `chat:social(${model})`
+              );
               responseText = (response.text ?? "{}").trim();
               break outerSocial;
             } catch (err) {
               lastSocialErr = err;
               if (!isFallbackEligibleTextError(err)) {
-                throw err;
+                break;
+              }
+              if (is503OrTransientUnavailable(err)) {
+                if (retriesOn503 >= GEMINI_503_MAX_RETRIES) {
+                  break;
+                }
+                retriesOn503 += 1;
+                console.warn(
+                  `[chat:social] 503/unavailable on ${model}; waiting ${GEMINI_503_RETRY_DELAY_MS}ms before retry ${retriesOn503}/${GEMINI_503_MAX_RETRIES}`
+                );
+                await sleep(GEMINI_503_RETRY_DELAY_MS);
+              } else if (attempt >= TEXT_MODEL_CANDIDATES.length - 1) {
+                break;
               }
             }
           }
@@ -3927,7 +4001,9 @@ export function createApiApp(): express.Express {
         const attemptTrace: string[] = [];
         outerStream: for (const candidate of textKeyCandidates) {
           const ai = createGeminiClient(candidate.apiKey);
-          for (const model of TEXT_MODEL_CANDIDATES) {
+          let retriesOn503 = 0;
+          for (let attempt = 0; attempt <= GEMINI_503_MAX_RETRIES; attempt++) {
+            const model = TEXT_MODEL_CANDIDATES[attempt % TEXT_MODEL_CANDIDATES.length];
             const attemptStart = Date.now();
             try {
               const baseInstruction = effectiveDisableImageGen
@@ -3936,19 +4012,23 @@ export function createApiApp(): express.Express {
               const streamInstruction = latestUserText
                 ? `${baseInstruction}\n\nLATEST USER MESSAGE LOCK: Reply ONLY in the EXACT same language and dialect as the user's latest message: "${latestUserText.slice(0, 140).replace(/\s+/g, " ")}". Never switch language on your own, never repeat their question, and answer directly like a friendly human.`
                 : baseInstruction;
-              const stream = await ai.models.generateContentStream({
-                model,
-                contents: sanitizedHistory,
-                config: {
-                  systemInstruction: streamInstruction,
-                  ...(attachImageTool
-                    ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
-                    : {}),
-                  ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
-                    ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                    : {}),
-                },
-              });
+              const stream = await withTimeout(
+                ai.models.generateContentStream({
+                  model,
+                  contents: sanitizedHistory,
+                  config: {
+                    systemInstruction: streamInstruction,
+                    ...(attachImageTool
+                      ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
+                      : {}),
+                    ...(model === "gemini-4-hydrogen" || model === "gemini-3.1-flash-lite"
+                      ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                      : {}),
+                  },
+                }),
+                GEMINI_REQUEST_TIMEOUT_MS,
+                `chat:stream(${model})`
+              );
 
               for await (const chunk of stream) {
                 const fnCalls = chunk.functionCalls;
@@ -3978,12 +4058,23 @@ export function createApiApp(): express.Express {
             } catch (err) {
               lastStreamErr = err;
               attemptTrace.push(`${candidate.source}:${model}:err:${Date.now() - attemptStart}ms`);
-              if (
-                accumulatedReply.length > 0 ||
-                imageToolArgs !== null ||
-                !isFallbackEligibleTextError(err)
-              ) {
+              if (accumulatedReply.length > 0 || imageToolArgs !== null) {
                 throw err;
+              }
+              if (!isFallbackEligibleTextError(err)) {
+                break;
+              }
+              if (is503OrTransientUnavailable(err)) {
+                if (retriesOn503 >= GEMINI_503_MAX_RETRIES) {
+                  break;
+                }
+                retriesOn503 += 1;
+                console.warn(
+                  `[chat:stream] 503/unavailable on ${model}; waiting ${GEMINI_503_RETRY_DELAY_MS}ms before retry ${retriesOn503}/${GEMINI_503_MAX_RETRIES}`
+                );
+                await sleep(GEMINI_503_RETRY_DELAY_MS);
+              } else if (attempt >= TEXT_MODEL_CANDIDATES.length - 1) {
+                break;
               }
             }
           }
