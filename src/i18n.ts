@@ -238,7 +238,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     deleteChat: "مسح المحادثة",
     openMenu: "فتح القائمة",
     closeMenu: "إغلاق القائمة",
-    typing: "Vexsa AI بيكتبلك...",
+    typing: "فيكسا بيكتب...",
     generatingImage: "Vexsa AI بيرسملك الصورة دلوقتي...",
     generatingImageSub: "ثواني وتكون جاهزة بجودة عالية 🔮",
     generatingImageSimple: "جاري إنشاء الصورة...",

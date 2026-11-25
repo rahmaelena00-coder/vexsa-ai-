@@ -3576,7 +3576,8 @@ export default function App() {
                             <span>{t.generatingImageSimple}</span>
                           </div>
                         ) : isLastAssistantLoading && !msg.text && !msg.imageUrl ? (
-                          <div className="w-bubble-assistant rounded-3xl px-4 py-3.5 inline-flex items-center gap-2 text-sm font-medium">
+                          <div className="w-bubble-assistant rounded-3xl px-4 py-3 inline-flex items-center gap-2.5 text-sm font-medium">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#000000] dark:text-[#FFFFFF] shrink-0" />
                             <span>{t.typing}</span>
                           </div>
                         ) : msg.socialData ? (

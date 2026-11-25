@@ -117,8 +117,8 @@ const authStore: PersistedAuthStore = loadAuthStore();
 function persistAuthStore(): void {
   void fs
     .writeFile(AUTH_FILE_PATH, JSON.stringify(authStore), "utf8")
-    .catch((err) => {
-      if (!IS_SERVERLESS) console.error("Auth write error:", err);
+    .catch(() => {
+      // ignore disk write error
     });
 }
 
@@ -609,7 +609,7 @@ function scheduleStatsPersist(immediate = false): void {
     }
     void fs
       .writeFile(STATS_FILE_PATH, JSON.stringify(serverStats), "utf8")
-      .catch((err) => console.error("Stats write error:", err));
+      .catch(() => undefined);
     return;
   }
   if (saveStatsTimer) return;
@@ -617,7 +617,7 @@ function scheduleStatsPersist(immediate = false): void {
     saveStatsTimer = null;
     void fs
       .writeFile(STATS_FILE_PATH, JSON.stringify(serverStats), "utf8")
-      .catch((err) => console.error("Stats write error:", err));
+      .catch(() => undefined);
   }, 400);
 }
 
@@ -1349,12 +1349,7 @@ function getGeminiKeyCandidates(): Array<{ apiKey: string; source: string }> {
   const candidates: Array<{ apiKey: string; source: string }> = [];
   const seenKeys = new Set<string>();
 
-  const primaryEnvNames = [
-    "GEMINI_API_KEY",
-    "VITE_GEMINI_API_KEY",
-    "API_KEY",
-    "VITE_API_KEY",
-  ];
+  const primaryEnvNames = ["GEMINI_API_KEY", "VITE_GEMINI_API_KEY"];
   for (const envName of primaryEnvNames) {
     const keyVal = readValidEnvKey(envName);
     if (keyVal && !seenKeys.has(keyVal)) {
@@ -1381,9 +1376,9 @@ function getTextKeyCandidates(): Array<{ apiKey: string; source: string }> {
   return getGeminiKeyCandidates();
 }
 
-const GEMINI_REQUEST_TIMEOUT_MS = 60_000;
-const GEMINI_503_RETRY_DELAY_MS = 3_000;
-const GEMINI_503_MAX_RETRIES = 3;
+const GEMINI_TEXT_TIMEOUT_MS = 15_000;
+const GEMINI_IMAGE_TIMEOUT_MS = 45_000;
+const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 
 type TextModelId = "gemini-3.1-flash-lite" | "gemini-3.8-flash";
 const TEXT_MODEL_CANDIDATES: TextModelId[] = [
@@ -1413,7 +1408,10 @@ function is503OrTransientUnavailable(err: unknown): boolean {
     raw.includes("unavailable") ||
     raw.includes("overloaded") ||
     raw.includes("high demand") ||
-    raw.includes("service unavailable")
+    raw.includes("service unavailable") ||
+    raw.includes("timed out") ||
+    raw.includes("aborted") ||
+    raw.includes("aborterror")
   );
 }
 
@@ -1431,11 +1429,14 @@ function isFallbackEligibleTextError(err: unknown): boolean {
   return true;
 }
 
-function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
+function createGeminiClient(
+  apiKey: string | undefined,
+  timeoutMs = GEMINI_TEXT_TIMEOUT_MS
+): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
-      timeout: GEMINI_REQUEST_TIMEOUT_MS,
+      timeout: timeoutMs,
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -1446,20 +1447,23 @@ function createGeminiClient(apiKey: string | undefined): GoogleGenAI {
 async function executeWithKeyAndModelFallback<T>(
   candidates: Array<{ apiKey: string; source: string }>,
   label: string,
-  invoke: (ai: GoogleGenAI, model: TextModelId) => Promise<T>,
+  invoke: (
+    ai: GoogleGenAI,
+    model: TextModelId,
+    abortSignal: AbortSignal
+  ) => Promise<T>,
   shouldAbortImmediately?: () => boolean
-): Promise<{ result: T; model: TextModelId; source: string; trace: string[] }> {
+): Promise<{ result: T; model: TextModelId; source: string }> {
   let lastErr: unknown;
-  const trace: string[] = [];
 
   for (const candidate of candidates) {
-    const ai = createGeminiClient(candidate.apiKey);
+    const ai = createGeminiClient(candidate.apiKey, GEMINI_TEXT_TIMEOUT_MS);
     const unavailableForKey = new Set<TextModelId>();
-    let retriesOn503 = 0;
+    let transientRetries = 0;
 
     for (
       let step = 0;
-      step < TEXT_MODEL_CANDIDATES.length * (GEMINI_503_MAX_RETRIES + 1);
+      step < TEXT_MODEL_CANDIDATES.length * (GEMINI_RETRY_DELAYS_MS.length + 1);
       step++
     ) {
       const availableModels = TEXT_MODEL_CANDIDATES.filter(
@@ -1467,19 +1471,20 @@ async function executeWithKeyAndModelFallback<T>(
       );
       if (availableModels.length === 0) break;
       const model = availableModels[step % availableModels.length];
-      const attemptStart = Date.now();
+      const attemptController = new AbortController();
+      const timeoutHandle = setTimeout(() => {
+        attemptController.abort(new Error(`${label}(${model}) timed out after ${GEMINI_TEXT_TIMEOUT_MS}ms`));
+      }, GEMINI_TEXT_TIMEOUT_MS);
+
       try {
-        const result = await invoke(ai, model);
-        trace.push(
-          `${candidate.source}:${model}:ok:${Date.now() - attemptStart}ms`
+        const result = await withTimeout(
+          invoke(ai, model, attemptController.signal),
+          GEMINI_TEXT_TIMEOUT_MS,
+          `${label}(${model})`
         );
-        return { result, model, source: candidate.source, trace };
+        return { result, model, source: candidate.source };
       } catch (err) {
         lastErr = err;
-        const rawErr = extractRealGeminiError(err);
-        trace.push(
-          `${candidate.source}:${model}:err(${rawErr.slice(0, 80)}):${Date.now() - attemptStart}ms`
-        );
 
         if (shouldAbortImmediately?.()) {
           throw err;
@@ -1488,22 +1493,21 @@ async function executeWithKeyAndModelFallback<T>(
           break;
         }
         if (is503OrTransientUnavailable(err)) {
-          if (retriesOn503 >= GEMINI_503_MAX_RETRIES) {
+          if (transientRetries >= GEMINI_RETRY_DELAYS_MS.length) {
             break;
           }
-          retriesOn503 += 1;
-          console.warn(
-            `[${label}] 503/unavailable on ${model}; waiting ${GEMINI_503_RETRY_DELAY_MS}ms before retry ${retriesOn503}/${GEMINI_503_MAX_RETRIES}`
-          );
-          await sleep(GEMINI_503_RETRY_DELAY_MS);
+          const delayMs = GEMINI_RETRY_DELAYS_MS[transientRetries];
+          transientRetries += 1;
+          await sleep(delayMs);
         } else {
           unavailableForKey.add(model);
         }
+      } finally {
+        clearTimeout(timeoutHandle);
       }
     }
   }
 
-  console.warn(`[${label}] All keys/models failed:`, trace.join(" -> "));
   throw lastErr ?? new Error(`${label} failed.`);
 }
 
@@ -2221,9 +2225,20 @@ function extractRealGeminiError(err: unknown): string {
   return meta && !current.includes(meta) ? `${current} (${meta})` : current;
 }
 
+const BUSY_RETRY_USER_MESSAGE: Record<Language, string> = {
+  ar: "فيكسا مشغول لحظة واحدة، ابعت رسالتك تاني وهرد عليك علطول 🔮",
+  en: "Vexsa is momentarily busy — please send your message again and I'll reply right away 🔮",
+  fr: "Vexsa est occupé un instant — renvoyez votre message et je réponds tout de suite 🔮",
+  es: "Vexsa está ocupado un momento — envía tu mensaje de nuevo y te respondo enseguida 🔮",
+  de: "Vexsa ist kurz beschäftigt — sende deine Nachricht nochmal und ich antworte sofort 🔮",
+  pt: "Vexsa está ocupado por um instante — envie sua mensagem novamente que respondo já 🔮",
+  it: "Vexsa è occupato un attimo — invia di nuovo il messaggio e ti rispondo subito 🔮",
+  tr: "Vexsa şu an bir an meşgul — mesajını tekrar gönder, hemen yanıtlayayım 🔮",
+};
+
 function formatApiError(
   err: unknown,
-  _lang: Language,
+  lang: Language,
   _isImage = false
 ): { status: number; message: string; retryable: boolean } {
   const realMessage = extractRealGeminiError(err);
@@ -2271,11 +2286,12 @@ function formatApiError(
     raw.includes("overloaded") ||
     raw.includes("high demand") ||
     raw.includes("unavailable") ||
-    raw.includes("timed out")
+    raw.includes("timed out") ||
+    raw.includes("aborted")
   ) {
     return {
       status: 503,
-      message: realMessage,
+      message: BUSY_RETRY_USER_MESSAGE[lang] ?? BUSY_RETRY_USER_MESSAGE.en,
       retryable: true,
     };
   }
@@ -2454,22 +2470,21 @@ async function prepareImagePrompt(
     const { result: prepResponseText } = await executeWithKeyAndModelFallback(
       keyCandidates,
       "prepareImagePrompt",
-      async (ai, model) => {
-        const prepResponse = await withTimeout(
-          ai.models.generateContent({
-            model,
-            contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa AI in 100% the EXACT SAME language, dialect, and style as the user's request (whether Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, mixed, or any other language—NEVER translate to another language) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
-            config: {
-              responseMimeType: "application/json",
-              responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
-              ...(model === "gemini-3.1-flash-lite"
-                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                : {}),
-            },
-          }),
-          GEMINI_REQUEST_TIMEOUT_MS,
-          `prepareImagePrompt(${model})`
-        );
+      async (ai, model, abortSignal) => {
+        const prepResponse = await ai.models.generateContent({
+          model,
+          contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa AI in 100% the EXACT SAME language, dialect, and style as the user's request (whether Arabic, Egyptian, Saudi, Moroccan, Turkish, Hindi, Urdu, English, French, Spanish, German, Russian, Chinese, Korean, Japanese, mixed, or any other language—NEVER translate to another language) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
+          config: {
+            abortSignal,
+            temperature: 0.7,
+            maxOutputTokens: 400,
+            responseMimeType: "application/json",
+            responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
+            ...(model === "gemini-3.1-flash-lite"
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+              : {}),
+          },
+        });
         return (prepResponse.text ?? "{}").trim();
       }
     );
@@ -2517,7 +2532,7 @@ async function callImageModel(
   referenceImages?: IncomingImage[],
   useImageConfig = true
 ): Promise<{ imageUrl: string; text?: string }> {
-  const ai = createGeminiClient(apiKey);
+  const ai = createGeminiClient(apiKey, GEMINI_IMAGE_TIMEOUT_MS);
   const parts: Array<
     { text: string } | { inlineData: { data: string; mimeType: string } }
   > = [];
@@ -2547,7 +2562,7 @@ async function callImageModel(
           }
         : {}),
     }),
-    GEMINI_REQUEST_TIMEOUT_MS,
+    GEMINI_IMAGE_TIMEOUT_MS,
     `callImageModel(${model})`
   );
 
@@ -2619,9 +2634,13 @@ async function generateImageWithGemini(
           if (isNonRetryableQuotaOrKeyError(err)) {
             break;
           }
-          if (is503OrTransientUnavailable(err) && retriesOn503 < GEMINI_503_MAX_RETRIES) {
+          if (
+            is503OrTransientUnavailable(err) &&
+            retriesOn503 < GEMINI_RETRY_DELAYS_MS.length
+          ) {
+            const delayMs = GEMINI_RETRY_DELAYS_MS[retriesOn503];
             retriesOn503 += 1;
-            await sleep(GEMINI_503_RETRY_DELAY_MS);
+            await sleep(delayMs);
             break;
           }
           if (
@@ -3470,8 +3489,6 @@ export function createApiApp(): express.Express {
       serverStats.hayaMessages.length = 5000;
     }
     scheduleStatsPersist(true);
-
-    console.log(`[Contact Us] Message received from ${trimmedName} (${trimmedPhone || trimmedEmail})`);
     res.json({ ok: true, id: contactEntry.id });
   });
 
@@ -3863,23 +3880,21 @@ export function createApiApp(): express.Express {
         const { result: responseText } = await executeWithKeyAndModelFallback(
           textKeyCandidates,
           "chat:social",
-          async (ai, model) => {
-            const response = await withTimeout(
-              ai.models.generateContent({
-                model,
-                contents: sanitizedHistory,
-                config: {
-                  systemInstruction,
-                  responseMimeType: "application/json",
-                  responseSchema: SOCIAL_RESPONSE_SCHEMA,
-                  ...(model === "gemini-3.1-flash-lite"
-                    ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                    : {}),
-                },
-              }),
-              GEMINI_REQUEST_TIMEOUT_MS,
-              `chat:social(${model})`
-            );
+          async (ai, model, abortSignal) => {
+            const response = await ai.models.generateContent({
+              model,
+              contents: sanitizedHistory,
+              config: {
+                abortSignal,
+                temperature: 0.7,
+                systemInstruction,
+                responseMimeType: "application/json",
+                responseSchema: SOCIAL_RESPONSE_SCHEMA,
+                ...(model === "gemini-3.1-flash-lite"
+                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+                  : {}),
+              },
+            });
             return (response.text ?? "{}").trim();
           }
         );
@@ -3948,11 +3963,6 @@ export function createApiApp(): express.Express {
         });
       } catch (err) {
         const formatted = formatApiError(err, effectiveLang);
-        if (formatted.status === 429) {
-          console.warn("[chat:social] Gemini quota exhausted across configured keys.");
-        } else {
-          console.error("[chat:social] Gemini API error:", formatted.message);
-        }
         res.status(formatted.status).json({
           error: formatted.message,
           retryable: formatted.retryable,
@@ -4030,58 +4040,55 @@ export function createApiApp(): express.Express {
         const attachImageTool =
           !effectiveDisableImageGen &&
           mightNeedImageTool(latestUserText, latestUserImages.length > 0);
-        const { model: usedModel, source: usedSource, trace: attemptTrace } =
-          await executeWithKeyAndModelFallback(
-            textKeyCandidates,
-            "chat:stream",
-            async (ai, model) => {
-              const baseInstruction = effectiveDisableImageGen
-                ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
-                : systemInstruction;
-              const streamInstruction = latestUserText
-                ? `${baseInstruction}\n\nLATEST USER MESSAGE LOCK: Reply ONLY in the EXACT same language and dialect as the user's latest message: "${latestUserText.slice(0, 140).replace(/\s+/g, " ")}". Never switch language on your own, never repeat their question, and answer directly like a friendly human.`
-                : baseInstruction;
-              const stream = await withTimeout(
-                ai.models.generateContentStream({
-                  model,
-                  contents: sanitizedHistory,
-                  config: {
-                    systemInstruction: streamInstruction,
-                    ...(attachImageTool
-                      ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
-                      : {}),
-                    ...(model === "gemini-3.1-flash-lite"
-                      ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                      : {}),
-                  },
-                }),
-                GEMINI_REQUEST_TIMEOUT_MS,
-                `chat:stream(${model})`
-              );
+        await executeWithKeyAndModelFallback(
+          textKeyCandidates,
+          "chat:stream",
+          async (ai, model, abortSignal) => {
+            const baseInstruction = effectiveDisableImageGen
+              ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
+              : systemInstruction;
+            const streamInstruction = latestUserText
+              ? `${baseInstruction}\n\nLATEST USER MESSAGE LOCK: Reply ONLY in the EXACT same language and dialect as the user's latest message: "${latestUserText.slice(0, 140).replace(/\s+/g, " ")}". Never switch language on your own, never repeat their question, and answer directly like a friendly human.`
+              : baseInstruction;
+            const stream = await ai.models.generateContentStream({
+              model,
+              contents: sanitizedHistory,
+              config: {
+                abortSignal,
+                temperature: 0.7,
+                maxOutputTokens: 400,
+                systemInstruction: streamInstruction,
+                ...(attachImageTool
+                  ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
+                  : {}),
+                ...(model === "gemini-3.1-flash-lite"
+                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
+                  : {}),
+              },
+            });
 
-              for await (const chunk of stream) {
-                const fnCalls = chunk.functionCalls;
-                if (fnCalls && fnCalls.length > 0) {
-                  const imgCall = fnCalls.find((fc) => fc.name === "generate_image");
-                  if (imgCall && imgCall.args) {
-                    imageToolArgs = imgCall.args as {
-                      prompt?: string;
-                      aspect_ratio?: string;
-                      reply_message?: string;
-                    };
-                  }
-                }
-
-                const text = chunk.text;
-                if (text) {
-                  accumulatedReply += text;
-                  res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
+            for await (const chunk of stream) {
+              const fnCalls = chunk.functionCalls;
+              if (fnCalls && fnCalls.length > 0) {
+                const imgCall = fnCalls.find((fc) => fc.name === "generate_image");
+                if (imgCall && imgCall.args) {
+                  imageToolArgs = imgCall.args as {
+                    prompt?: string;
+                    aspect_ratio?: string;
+                    reply_message?: string;
+                  };
                 }
               }
-            },
-            () => accumulatedReply.length > 0 || imageToolArgs !== null
-          );
-        console.log("[chat:stream:timing]", usedSource, usedModel, attemptTrace.join(" -> "));
+
+              const text = chunk.text;
+              if (text) {
+                accumulatedReply += text;
+                res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
+              }
+            }
+          },
+          () => accumulatedReply.length > 0 || imageToolArgs !== null
+        );
       }
 
       if (imageToolArgs?.prompt) {
@@ -4248,11 +4255,6 @@ export function createApiApp(): express.Express {
       res.end();
     } catch (err) {
       const formatted = formatApiError(err, effectiveLang);
-      if (formatted.status === 429) {
-        console.warn("[chat:stream] Gemini quota exhausted across configured keys.");
-      } else {
-        console.error("[chat:stream] Gemini API error:", formatted.message);
-      }
       if (accumulatedReply.trim()) {
         createChatLogEntry({
           text: latestUserText,
@@ -4326,11 +4328,7 @@ export function createApiApp(): express.Express {
             res.send(audioBuffer);
             return;
           }
-        } catch (err) {
-          console.warn(
-            `[tts] Cloud TTS attempt ${attempt + 1} failed for ${voiceName}:`,
-            err instanceof Error ? err.message : err
-          );
+        } catch {
           if (attempt === 0) {
             await new Promise((resolve) => setTimeout(resolve, 350));
           }

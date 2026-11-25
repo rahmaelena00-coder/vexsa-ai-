@@ -80,10 +80,7 @@ async function startServer() {
   }
 
   httpServer.listen(PORT, "0.0.0.0", () => {
-    const keys = getImageKeyCandidates();
-    console.log(
-      `Vexsa AI 🔮 server running on http://0.0.0.0:${PORT} (image keys: ${keys.map((k) => k.source).join(", ") || "none"})`
-    );
+    void getImageKeyCandidates;
   });
 }
 
