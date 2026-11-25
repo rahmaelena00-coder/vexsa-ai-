@@ -1311,7 +1311,7 @@ function normalizeArabicText(input: string): string {
     .trim();
 }
 
-type OfflineIntent = "greeting" | "non_shopping" | "shopping" | "ambiguous";
+type OfflineIntent = "greeting" | "non_shopping" | "shopping";
 
 const NON_PRODUCT_ONLY_WORDS = new Set([
   "مرحبا",
@@ -1325,6 +1325,8 @@ const NON_PRODUCT_ONLY_WORDS = new Set([
   "ازيكم",
   "عامل ايه",
   "عامله ايه",
+  "عامل اي",
+  "عامله اي",
   "اخبارك",
   "شكرا",
   "تسلم",
@@ -1359,8 +1361,10 @@ const NON_PRODUCT_ONLY_WORDS = new Set([
   "هاتلي",
   "فين",
   "ايه",
+  "اي",
   "كام",
   "بكام",
+  "بكم",
   "سعر",
   "اسعار",
   "لينك",
@@ -1406,13 +1410,10 @@ const NON_PRODUCT_ONLY_WORDS = new Set([
 ]);
 
 const CLEAR_SHOPPING_PATTERN =
-  /(?:عايز\s+اشتري|عاوز\s+اشتري|عايزة\s+اشتري|عاوزة\s+اشتري|عايز\s+اجيب|عاوز\s+اجيب|محتاج\s+اشتري|محتاجه\s+اشتري|اشتري|أشتري|شراء|هاتلي|هات|جيبلي|وريني|شوفلي|فين\s+(?:الاقي|ألاقي|ابيع|يتباع|اجيب|أجيب|اشتري|أشتري)?|بكام|بكم|كام\s+سعر|سعر|أسعار|اسعار|لينك|رابط|ابحث\s+عن|دور\s+على|دورلي\s+على|بدور\s+على|بتدور\s+على|عروض|عرض\s+على|أرخص|ارخص|خصم|كوبون|نون|تيمو|علي\s+إكسبريس|علي\s+اكسبريس)|\b(?:buy|purchase|shop(?:\s+for)?|order|price|how\s+much(?:\s+is|\s+are|\s+does)?|cost|link(?:\s+for|\s+to)?|where\s+(?:to|can\s+i)\s+buy|find\s+me|search\s+for|deals?\s+on|cheapest|noon|temu|aliexpress|acheter|prix|combien|lien|comprar|precio|cuánto|enlace|kaufen|preis|wie\s+viel|preço|prezzo|comprare|satın\s+al|fiyat|ne\s+kadar)\b/i;
-
-const CLEAR_NON_SHOPPING_PATTERN =
-  /(?:ترجم(?:لي|ه|ها|هاش)?|الترجمة|ترجمة|يعني\s+ايه|معنى|معني|اشرح(?:لي)?|فهمني|وضحلي|احكي(?:لي)?|حكاية|قصة|ساعدني|مساعدة|ازيك|ازيكم|عامل\s+ايه|عاملة\s+ايه|اخبارك|أخبارك|صباح\s+الخير|مساء\s+الخير|اكتب(?:لي)?|لخص(?:لي)?|برمجة|كود|مذاكرة|امتحان|واجب|حل\s+السؤال|نكتة|اديني\s+نصيحة|نصيحة)|\b(?:translate|translation|what\s+does\b.*\bmean|meaning\s+of|define|explain|clarify|tell\s+me\s+(?:a\s+)?story|help\s+me|how\s+are\s+you|summarize|summary|write\s+(?:me\s+)?(?:a|an)|code|homework|joke|advice|traduis|traduire|traduction|explique|raconte|aide[- ]moi|traduce|traducir|explica|ayúdame|ayuda|cuéntame|übersetze|erkläre|hilf\s+mir|traduz|traduzir|explica|me\s+ajuda|traduci|spiega|aiutami|çevir|açıkla|anlat|yardım\s+et)\b/i;
+  /(?:عايز\s+اشتري|عاوز\s+اشتري|عايزة\s+اشتري|عاوزة\s+اشتري|عايز\s+اجيب|عاوز\s+اجيب|محتاج\s+اشتري|محتاجه\s+اشتري|اشتري|أشتري|شراء|هات\s+لينك|هاتلي\s+لينك|ابعت\s+لينك|ابعتلي\s+لينك|عايز\s+لينك|عاوز\s+لينك|لينك\s+(?:شراء|المنتج)?|رابط\s+(?:شراء|المنتج)?|فين\s+(?:اشتري|أشتري|الاقي|ألاقي|يتباع)|بكام|بكم|كام\s+سعر|سعره\s+كام|سعرها\s+كام|اسعار|أسعار|سعر\s+\S+|عروض\s+(?:شراء|على)|ابحث\s+عن\s+سعر|دورلي\s+على\s+سعر)|\b(?:buy|purchase|shop\s+for|where\s+(?:to|can\s+i)\s+buy|how\s+much\s+(?:is|are|does)|price\s+of|check\s+price|shopping\s+link|buy\s+link|link\s+to\s+buy|order\s+online|acheter|combien\s+coûte|prix\s+d|comprar|precio\s+d|cuánto\s+cuesta|kaufen|preis\s+für|wie\s+viel\s+kostet|preço\s+d|prezzo\s+d|comprare|satın\s+al|fiyatı?|ne\s+kadar)\b/i;
 
 const GREETING_ONLY_PATTERN =
-  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام|أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|عامل\s+ايه|عاملة\s+ايه|اخبارك|أخبارك|شكرا+|شكراً|تسلم|تمام|ماشي|اوكي|فيكسا|يا\s+فيكسا|hi+|hello+|hey+|good\s+morning|good\s+evening|how\s+are\s+you|thanks|thank\s+you|ok|okay|vexsa|bonjour|salut|bonsoir|merci|hola|gracias|buenos\s+días|hallo|guten\s+tag|danke|olá|ola|obrigado|ciao|salve|grazie|merhaba|selam|teşekkür(?:ler)?)(?:\s+(?:بيك|يا\s+فيكسا|vexsa|my\s+friend|bro|there))?[؟?!.,،\s]*$/i;
+  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام|أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|عامل(?:ة|ه)?\s+ايه?|عامله\s+ايه?|اخبارك|أخبارك|إيه\s+الأخبار|ايه\s+الاخبار|شكرا+|شكراً|تسلم|تمام|ماشي|اوكي|فيكسا|يا\s+فيكسا|hi+|hello+|hey+|good\s+morning|good\s+evening|how\s+are\s+you|how\s+r\s+u|whats?\s+up|thanks|thank\s+you|ok|okay|vexsa|bonjour|salut|bonsoir|ça\s+va|merci|hola|gracias|qué\s+tal|como\s+estás|buenos\s+días|hallo|wie\s+geht(?:'s|\s+es)|guten\s+tag|danke|olá|ola|tudo\s+bem|obrigado|ciao|come\s+stai|salve|grazie|merhaba|nasılsın|selam|teşekkür(?:ler)?)(?:\s+(?:بيك|يا\s+فيكسا|النهارده|النهاردة|vexsa|my\s+friend|bro|there))?[؟?!.,،\s]*$/i;
 
 function classifyOfflineIntent(query: string): OfflineIntent {
   const clean = query.replace(/\s+/g, " ").trim();
@@ -1422,37 +1423,21 @@ function classifyOfflineIntent(query: string): OfflineIntent {
     return "greeting";
   }
 
-  const hasShopping = CLEAR_SHOPPING_PATTERN.test(clean);
-  const hasNonShopping = CLEAR_NON_SHOPPING_PATTERN.test(clean);
-
-  if (hasNonShopping && !hasShopping) {
-    return "non_shopping";
-  }
-
-  if (hasShopping) {
+  if (CLEAR_SHOPPING_PATTERN.test(clean)) {
     return "shopping";
   }
 
-  if (
-    /^(?:ليه|إزاي|ازاي|متى|امتى|مين|ايه\s+هو|ايه\s+هي|ما\s+هو|ما\s+هي|كيف|لماذا)\b/i.test(clean) ||
-    /^(?:why|how\s+do|how\s+to|what\s+is|who\s+is|when\s+did|can\s+you\s+(?:explain|help|tell|write|translate))\b/i.test(
-      clean
-    )
-  ) {
-    return "non_shopping";
-  }
-
-  return "ambiguous";
+  return "non_shopping";
 }
 
 const LEADING_PHRASE_PATTERNS: RegExp[] = [
   /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام)\s*[،,!؟.?]*\s*/i,
-  /^(?:أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|عامل\s+ايه|عاملة\s+ايه)(?:\s+(?:بيك|يا\s+\S+))?\s*[،,!؟.?]*\s*/i,
+  /^(?:أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|عامل(?:ة|ه)?\s+ايه?)(?:\s+(?:بيك|يا\s+\S+))?\s*[،,!؟.?]*\s*/i,
   /^(?:bonjour|salut|bonsoir|hola|buenos\s+días|buenas\s+tardes|hallo|guten\s+tag|olá|ola|ciao|salve|merhaba|selam)\s*[،,!؟.?]*\s*/i,
   /^(?:يا\s+)?(?:فيكسا|vexsa)\s*[،,!؟.?]*\s*/i,
   /^(?:لو\s+سمحت|من\s+فضلك|بعد\s+إذنك|بعد\s+اذنك|ممكن|please|s'il\s+vous\s+plaît|por\s+favor|bitte|per\s+favore|lütfen)\s*[،,!؟.?]*\s*/i,
-  /^(?:انا\s+)?(?:عايز|عاوز|عايزة|عاوزه|محتاج|محتاجة|محتاجه|نفسي\s+في|بدور\s+على|بتدور\s+على|ابحث\s+عن|ببحث\s+عن|دورلي\s+على|دور\s+على|هاتلي|هات|جيبلي|رشحلي|اقترحلي|وريني|شوفلي|فين\s+(?:الاقي|ألاقي|اجيب|أجيب|اشتري|أشتري)?|ابغى|أبغى|أريد|اريد)(?:\s+(?:اشتري|أشتري|اجيب|أجيب|اشوف|أشوف|سعر|أسعار|اسعار|أفضل|افضل|أحسن|احسن|أرخص|ارخص|لينك|رابط))?\s+/i,
-  /^(?:i\s+(?:want|need|would\s+like)(?:\s+to\s+(?:buy|order|find|shop\s+for))?|looking\s+(?:for|to\s+buy)|search\s+for|find\s+me|show\s+me|recommend(?:\s+me)?|buy|order|purchase|get\s+me|where\s+(?:to|can\s+i)\s+buy|link\s+(?:for|to)|price\s+of|how\s+much\s+(?:is|are))\s+(?:a|an|the|some)?\s*/i,
+  /^(?:انا\s+)?(?:عايز|عاوز|عايزة|عاوزه|محتاج|محتاجة|محتاجه|نفسي\s+في|بدور\s+على|بتدور\s+على|ابحث\s+عن|ببحث\s+عن|دورلي\s+على|دور\s+على|هاتلي|هات|ابعتلي|ابعت|جيبلي|وريني|شوفلي|فين\s+(?:الاقي|ألاقي|اجيب|أجيب|اشتري|أشتري)?|ابغى|أبغى|أريد|اريد)(?:\s+(?:اشتري|أشتري|اجيب|أجيب|اشوف|أشوف|سعر|أسعار|اسعار|لينك|رابط))?\s+/i,
+  /^(?:i\s+(?:want|need|would\s+like)(?:\s+to\s+(?:buy|order|find|shop\s+for))?|looking\s+(?:for|to\s+buy)|search\s+for|find\s+me|show\s+me|buy|order|purchase|get\s+me|where\s+(?:to|can\s+i)\s+buy|link\s+(?:for|to)|price\s+of|how\s+much\s+(?:is|are))\s+(?:a|an|the|some)?\s*/i,
   /^(?:je\s+(?:veux|cherche|voudrais)(?:\s+acheter)?|j'ai\s+besoin\s+d[e']|prix\s+d[e']|acheter)\s*(?:un|une|des|du|de\s+la|l'|le|la)?\s*/i,
   /^(?:quiero|necesito|estoy\s+buscando|busco|me\s+gustaría|comprar|precio\s+de)\s*(?:un|una|unos|unas|el|la|los|las)?\s*/i,
   /^(?:ich\s+(?:möchte|will|brauche|suche)|kaufen|preis\s+für)\s*(?:ein|eine|einen|der|die|das)?\s*/i,
@@ -1572,44 +1557,30 @@ function formatOfflineProductsReply(query: string, fallbackLang: Language = "en"
 
   if (intent === "greeting") {
     const greetingPrompt: Record<Language, string> = {
-      ar: "أهلاً بيك يا فندم في فيكسا! 😊 الحمد لله بخير، منورنا!\n\nتقدر تسألني أي سؤال، تترجم أو تفهم أي حاجة، أو تقولي عايز تشتري منتج إيه وهجبلك أحسن عروضه فوراً.",
-      en: "Hey there, welcome to Vexsa! 😊 I'm doing great—how can I help you today?\n\nYou can ask me to translate or explain anything, chat normally, or tell me what product you want to buy!",
-      fr: "Bonjour et bienvenue sur Vexsa ! 😊 Comment puis-je vous aider aujourd'hui ?\n\nVous pouvez me demander de traduire, d'expliquer, de discuter ou de chercher un produit à acheter !",
-      es: "¡Hola y bienvenido a Vexsa! 😊 ¿Cómo puedo ayudarte hoy?\n\nPuedes pedirme que traduzca, explique algo, charlemos o buscar un producto para comprar.",
-      de: "Hallo und willkommen bei Vexsa! 😊 Wie kann ich dir heute helfen?\n\nIch kann für dich übersetzen, Dinge erklären, chatten oder Produkte zum Kaufen heraussuchen!",
-      pt: "Olá e bem-vindo à Vexsa! 😊 Como posso ajudar hoje?\n\nPosso traduzir, explicar algo, conversar ou procurar um produto para você comprar!",
-      it: "Ciao e benvenuto su Vexsa! 😊 Come posso aiutarti oggi?\n\nPosso tradurre, spiegare qualcosa, fare due chiacchiere o cercare un prodotto da acquistare!",
-      tr: "Merhaba, Vexsa'ya hoş geldin! 😊 Bugün sana nasıl yardımcı olabilirim?\n\nÇeviri yapabilir, bir konuyu açıklayabilir, sohbet edebilir veya satın almak istediğin ürünleri arayabilirim!",
+      ar: "أهلاً بيك يا فندم! 😊 أنا الحمد لله بخير تمام، إنت عامل إيه؟ قولي تحب نتكلم في إيه أو أساعدك إزاي النهاردة!",
+      en: "Hey there! 😊 I'm doing great—how are you doing today? Ask me anything or let me know how I can help!",
+      fr: "Bonjour ! 😊 Je vais très bien, et vous ? Dites-moi comment je peux vous aider aujourd'hui !",
+      es: "¡Hola! 😊 Estoy muy bien, ¿y tú? Dime en qué te puedo ayudar hoy.",
+      de: "Hallo! 😊 Mir geht's super — wie geht es dir heute? Wie kann ich dir helfen?",
+      pt: "Olá! 😊 Tudo ótimo por aqui, e com você? Como posso te ajudar hoje?",
+      it: "Ciao! 😊 Tutto bene, e tu? Dimmi pure come posso aiutarti oggi!",
+      tr: "Merhaba! 😊 Çok iyiyim, sen nasılsın? Bugün sana nasıl yardımcı olabilirim?",
     };
     return greetingPrompt[lang];
   }
 
   if (intent === "non_shopping") {
     const nonShoppingPrompt: Record<Language, string> = {
-      ar: "أكيد يا فندم تحت أمرك! 😊 اكتبلي النص أو الجملة أو الموضوع اللي حابب أترجمهولك أو أشرحهولك بالتفصيل وأنا معاك حالاً.",
-      en: "Of course! 😊 Go ahead and share the exact text, word, or topic you want me to translate, explain, or help you with.",
-      fr: "Bien sûr ! 😊 Envoyez-moi le texte ou le sujet que vous voulez que je traduise ou explique.",
-      es: "¡Por supuesto! 😊 Escríbeme el texto o tema que quieres que traduzca o te explique.",
-      de: "Natürlich! 😊 Schick mir einfach den Text oder das Thema, das ich übersetzen oder erklären soll.",
-      pt: "Claro! 😊 Pode mandar o texto ou assunto que você quer que eu traduza ou explique.",
-      it: "Certamente! 😊 Scrivimi il testo o l'argomento che vuoi che traduca o ti spieghi.",
-      tr: "Tabii ki! 😊 Çevirmemi veya açıklamamı istediğin metni ya da konuyu yazman yeterli.",
+      ar: "أكيد يا فندم تحت أمرك! 😊 الاتصال بالمساعد الذكي مشغول لحظة دلوقتي — جرب تبعت رسالتك تاني بعد ثواني وهجاوبك فوراً بالتفصيل!",
+      en: "I'm right here to help! 😊 The AI connection is momentarily busy—please send your message again in a few seconds and I'll give you a full answer right away.",
+      fr: "Je suis là pour vous aider ! 😊 La connexion est momentanément occupée — renvoyez votre message dans quelques secondes.",
+      es: "¡Aquí estoy para ayudarte! 😊 La conexión está ocupada un momento; vuelve a enviar tu mensaje en unos segundos.",
+      de: "Ich helfe dir gerne! 😊 Die Verbindung ist kurz ausgelastet — sende deine Nachricht bitte gleich noch einmal.",
+      pt: "Estou aqui para ajudar! 😊 A conexão está ocupada por um instante — envie sua mensagem novamente em alguns segundos.",
+      it: "Sono qui per aiutarti! 😊 La connessione è occupata per un attimo — riprova tra pochi secondi.",
+      tr: "Yardım etmek için buradayım! 😊 Bağlantı şu an kısa süreliğine yoğun — birkaç saniye içinde mesajını tekrar gönderebilirsin.",
     };
     return nonShoppingPrompt[lang];
-  }
-
-  if (intent === "ambiguous") {
-    const ambiguousPrompt: Record<Language, string> = {
-      ar: "تقصد تشتري ده ولا أترجمهولك؟",
-      en: "Did you mean to buy this, or do you want me to translate or explain it?",
-      fr: "Voulez-vous acheter cet article ou souhaitez-vous que je le traduise ou l'explique ?",
-      es: "¿Quieres comprar esto o quieres que lo traduzca o te lo explique?",
-      de: "Möchtest du das kaufen oder soll ich es für dich übersetzen oder erklären?",
-      pt: "Você quer comprar isso ou quer que eu traduza ou explique?",
-      it: "Vuoi comprare questo articolo oppure vuoi che lo traduca o te lo spieghi?",
-      tr: "Bunu satın almak mı istiyorsun, yoksa çevirmemi veya açıklamamı mı istersin?",
-    };
-    return ambiguousPrompt[lang];
   }
 
   const productName = extractRequestedProduct(query);
@@ -1617,14 +1588,14 @@ function formatOfflineProductsReply(query: string, fallbackLang: Language = "en"
 
   if (!productName) {
     const askShoppingProduct: Record<Language, string> = {
-      ar: "أهلاً بيك يا فندم! 😊 تحب تشتري منتج إيه النهاردة؟ اكتبلي اسمه (مثلاً: كوتشي، ساعة، شنطة، سماعة) وهجبلك أحسن 3 اختيارات ليه فوراً!",
-      en: "Sure! 😊 What product are you looking to buy today? Tell me the item name and I'll find the top 3 shopping options for you right away!",
-      fr: "Avec plaisir ! 😊 Quel produit souhaitez-vous acheter aujourd'hui ? Écrivez son nom et je vous montrerai les 3 meilleures options !",
-      es: "¡Claro! 😊 ¿Qué producto quieres comprar hoy? Escribe el nombre y te mostraré las 3 mejores opciones al instante.",
-      de: "Gerne! 😊 Welches Produkt möchtest du heute kaufen? Schreib mir den Namen und ich zeige dir sofort die 3 besten Optionen!",
-      pt: "Claro! 😊 Qual produto você quer comprar hoje? Escreva o nome e eu mostro as 3 melhores opções na hora!",
-      it: "Certo! 😊 Che prodotto vuoi acquistare oggi? Scrivimi il nome e ti mostro subito le 3 migliori opzioni!",
-      tr: "Memnuniyetle! 😊 Bugün hangi ürünü satın almak istiyorsun? Adını yaz, sana hemen en iyi 3 seçeneği getireyim!",
+      ar: "أكيد يا فندم! 😊 تحب تشتري منتج إيه بالظبط؟ اكتبلي اسمه وهجبلك أحسن عروضه فوراً.",
+      en: "Sure! 😊 What product are you looking to buy? Tell me the item name and I'll find the best deals for you.",
+      fr: "Bien sûr ! 😊 Quel produit souhaitez-vous acheter ? Écrivez son nom et je vous montrerai les meilleures options.",
+      es: "¡Claro! 😊 ¿Qué producto quieres comprar? Dime el nombre y te muestro las mejores opciones.",
+      de: "Gerne! 😊 Welches Produkt möchtest du kaufen? Schreib mir den Namen!",
+      pt: "Claro! 😊 Qual produto você quer comprar? Escreva o nome!",
+      it: "Certo! 😊 Che prodotto vuoi acquistare? Scrivimi il nome!",
+      tr: "Tabii! 😊 Hangi ürünü satın almak istiyorsun? Adını yazman yeterli!",
     };
     return askShoppingProduct[lang];
   }
@@ -2111,45 +2082,39 @@ function buildSystemInstruction(
     ? `\n\nVOICE LANGUAGE SETTING NOTE:\n- The user's voice setting is "${explicitVoiceLang}". Still prioritize matching the exact language the user typed in text; use "${explicitVoiceLang}" only when responding to spoken voice or ambiguous input.`
     : "";
 
-  const coreIdentityAndLanguage = `You are Vexsa, a smart, helpful AI assistant and shopping companion.
+  const coreIdentityAndLanguage = `You are Vexsa, a warm, smart, natural AI assistant like ChatGPT.
 
 CRITICAL AUTO-LANGUAGE RULE (HIGHEST PRIORITY):
-1. ALWAYS detect and reply in the EXACT SAME language the user is writing or speaking in!
-   - If the user writes in Arabic -> reply in friendly, warm Egyptian Arabic dialect.
-   - If the user writes in English -> reply in friendly, natural English.
-   - If the user writes in French, Spanish, German, Portuguese, Italian, Turkish, or ANY other language -> reply 100% in that exact language!
-2. If the user's message has no clear language cues (e.g., a single foreign word or image/voice without clear language words), reply in the user's phone/UI language: ${fallbackName} (default UI language: ${uiName}).
-3. NEVER force Arabic when the user wrote in English or another language, and NEVER force English when the user wrote in Arabic or another language.
+1. ALWAYS detect the language of the user's LATEST message directly from what they typed or said—whether Egyptian Arabic, English, French, Spanish, German, Portuguese, Italian, Turkish, Russian, Japanese, Korean, Hindi, Chinese, or ANY other language—and reply 100% in that exact same language!
+2. MID-CHAT LANGUAGE SWITCHING: Ignore the language of older messages in the chat history whenever the user writes in a different language or switches their UI language (${uiName}). Switch IMMEDIATELY to match the user's latest message!
+3. If the user writes in Arabic -> reply in warm, natural Egyptian Arabic.
+4. ONLY fall back to ${fallbackName} if the latest message has no clear language words (e.g., an audio clip without transcript or an image without text).
 
-CRITICAL INTENT & SHOPPING RULES (DO NOT TREAT EVERY MESSAGE AS SHOPPING):
-1. GENERAL CHAT, TRANSLATION, EXPLANATION & HELP (NOT SHOPPING):
-   - If the user wants to translate, define, explain, chat, hear a story, ask a general question, or ask for help (for example: "ترجم دا اي", "translate this", "يعني ايه", "اشرح", "احكي", "ساعدني", "ازيك", "hello", "explain...", "what does ... mean", "tell me a story", "help me"), this is NOT shopping!
-   - Answer normally, translate clearly, explain helpfully, or chat warmly in the user's language.
-   - NEVER output [NOON_CARD], [TEMU_CARD], or [ALI_CARD] for non-shopping messages!
+CRITICAL BEHAVIOR — ANSWER DIRECTLY (STOP SPAMMING SHOPPING LINKS):
+1. DO NOT treat every message as a product to buy! Shopping is only a small part, NOT everything.
+2. NEVER ask "تقصد تشتري ده ولا أترجمهولك؟" (or any variation asking whether they want to buy or translate). Just answer their message directly!
+3. For ALL non-shopping messages, answer naturally like ChatGPT with ZERO shopping links, ZERO promo codes (never mention aly244591), ZERO Noon/Temu/AliExpress buttons or cards, and NEVER say "ابحث في نون" / "Search on Noon":
+   - Greetings / small talk (e.g., "عامله اي", "ازيك", "hello", "how are you") -> Reply warmly and casually as a friend.
+   - Recipes / ingredients / cooking (e.g., "مكونات هريسه", "وصفة") -> Give the exact recipe/ingredients directly.
+   - Translations / meanings / explanations (e.g., "ترجم", "يعني ايه", "اشرح", "translate", "explain") -> Translate or explain directly and clearly.
+   - Any general question, study help, story, advice, or chat -> Answer the question directly and ask a relevant friendly follow-up.
 
-2. SHOPPING CARDS ONLY WHEN SHOPPING INTENT IS CLEAR:
-   - ONLY show shopping cards ([NOON_CARD], [TEMU_CARD], [ALI_CARD]) when the user CLEARLY asks to buy, shop, search for a product to buy, check a product's price, or asks for a buying link (for example: "عاوز اشتري", "عايز اشتري", "هات", "هاتلي", "فين", "بكام", "سعر", "لينك", "رابط", "ابحث عن", "buy", "shop", "price", "how much", "where to buy", "link", "search for", "deals").
-   - NEVER recommend fixed, generic, or hardcoded products. Extract the EXACT product the customer asked to buy/price.
-   - If they ask to buy/shop without naming a product, ask what product they want to buy (no cards).
+4. SHOPPING LINKS ONLY WHEN EXPLICITLY ASKED:
+   - ONLY show shopping cards ([NOON_CARD], [TEMU_CARD], [ALI_CARD]) when the user's LATEST message clearly uses buying/price/link words such as:
+     "عاوز اشتري", "عايز اشتري", "اشتري", "هات لينك", "لينك", "بكام", "سعر", "فين اشتري", "buy", "purchase", "how much", "price", "where to buy", "link to buy", etc.
+   - If the user did NOT use clear shopping/buy/price/link words in their latest message, DO NOT show any shopping links, cards, or codes!
+   - DO NOT repeat shopping links/codes in follow-up replies unless the user explicitly asks to buy/price something again.
 
-3. AMBIGUOUS MESSAGES (UNCLEAR IF SHOPPING OR TRANSLATION/EXPLANATION):
-   - If the user sends a message where it is NOT clear whether they want to buy it or want it translated/explained (for example, just typing a standalone word/noun/phrase like "smartwatch", "umbrella", "espresso", or a random phrase without buy/price/link OR translate/explain words), ask them briefly in their language BEFORE showing any cards:
-     - In Arabic: "تقصد تشتري ده ولا أترجمهولك؟"
-     - In English: "Did you mean to buy this, or do you want me to translate or explain it?"
-     - Or the exact natural equivalent in their language.
-   - Do NOT show shopping cards until they confirm they want to buy it!
-
-4. FORMAT WHEN SHOPPING INTENT + PRODUCT ARE CLEAR:
-   First, write a short warm friendly line in the user's exact language naming their requested product.
-   Then output these exact three card tags on separate lines (with approximate price or live store price note in the user's exact language):
+5. FORMAT WHEN (AND ONLY WHEN) USER CLEARLY ASKS TO BUY / PRICE / LINK A PRODUCT:
+   First, write a short friendly line in the user's exact language naming the exact product they asked for (NEVER recommend fixed/hardcoded items).
+   Then output these exact three card tags on separate lines:
    [NOON_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/NOON_CARD]
    [TEMU_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/TEMU_CARD]
    [ALI_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/ALI_CARD]
-   Then at the end, ask a short friendly follow-up in the user's exact language (e.g., "تحب لون معين أو سعر أرخص؟" / "Would you like a specific color or a cheaper option?").
-
-STRICT LINK & PRICE RULES:
-1. NEVER use or write any URL/link other than: https://s.noon.com/6hqcwsuWAmk (Noon Egypt), https://temu.to/k/efbdtum2x (Temu), and https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/ (AliExpress). Do NOT put URLs inside [NOON_CARD], [TEMU_CARD], or [ALI_CARD] because the UI builds the localized buttons automatically.
-2. When showing shopping cards, NEVER say "I don't know the price"—give a realistic approximate price or note live store price inside the card.${explicitLangRule}`;
+   Then ask a short friendly follow-up in their language.
+   STRICT LINK & PRICE RULES (only inside shopping replies):
+   - NEVER write any URL/link other than: https://s.noon.com/6hqcwsuWAmk (Noon Egypt), https://temu.to/k/efbdtum2x (Temu), and https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/ (AliExpress). Do NOT put URLs inside [NOON_CARD], [TEMU_CARD], or [ALI_CARD].
+   - Inside shopping cards, give an approximate price or live store price note instead of saying "I don't know the price".${explicitLangRule}`;
 
   const imageBehaviorRule = `IMAGE GENERATION & PHOTO EDITING RULES (CRITICAL — FOLLOW ALL 5):
 1. Whenever the user asks for an image (with a topic/subject), you MUST call the generate_image tool to generate and send the actual image directly in chat—NEVER reply with just a description or a link.
@@ -2164,9 +2129,9 @@ STRICT LINK & PRICE RULES:
 ${imageBehaviorRule}
 
 Style & Capabilities:
-- Talk like a smart, warm, helpful friend in the user's exact language.
-- Keep your reply short, clear, and well-divided so it is super easy to read.
-- If the user attaches images without asking to edit them, look closely at ALL attached images and answer their actual question (translate text, explain what's in the image, or recommend shopping options with the 3-card format ONLY if they ask to buy/price what's in the image).`;
+- Talk like a smart, warm, helpful friend (like ChatGPT) in the user's exact language.
+- Keep your reply clear, natural, and easy to read.
+- If the user attaches images without asking to edit them, look closely at ALL attached images and answer their actual question (translate text, explain what's in the image, or answer normally—show shopping cards ONLY if they clearly ask to buy/price what's in the image).`;
   }
 
   if (mode === "study") {

@@ -36,6 +36,7 @@ interface ChatComposerProps {
   onAskImageSubject?: () => void;
   inCall?: boolean;
   isRecording?: boolean;
+  showHomepageBanners?: boolean;
   onToggleCall?: () => void;
   onToggleRecording?: () => void;
 }
@@ -62,6 +63,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
     onEnhancePhoto,
     inCall = false,
     isRecording = false,
+    showHomepageBanners = true,
     onToggleCall,
     onToggleRecording,
   }) => {
@@ -510,43 +512,45 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
           </div>
         </form>
 
-        <div
-          dir="ltr"
-          className="relative z-0 mx-auto mt-3 w-full max-w-3xl flex flex-col gap-2.5"
-        >
-          <a
-            href="https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] px-4 py-2.5 flex flex-col items-center justify-center gap-2 text-center shadow-sm transition-colors no-underline"
+        {showHomepageBanners && (
+          <div
+            dir="ltr"
+            className="relative z-0 mx-auto mt-3 w-full max-w-3xl flex flex-col gap-2.5"
           >
-            <span dir="auto" className="text-xs sm:text-sm font-bold tracking-tight leading-snug">
-              {t.aliOffersBannerText}
-            </span>
-            <span className="inline-flex items-center justify-center rounded-lg bg-[#FFFFFF] text-[#5B21B6] font-bold text-xs px-4 py-1.5 shadow-xs">
-              {t.checkOffersNow}
-            </span>
-          </a>
+            <a
+              href="https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] px-4 py-2.5 flex flex-col items-center justify-center gap-2 text-center shadow-sm transition-colors no-underline"
+            >
+              <span dir="auto" className="text-xs sm:text-sm font-bold tracking-tight leading-snug">
+                {t.aliOffersBannerText}
+              </span>
+              <span className="inline-flex items-center justify-center rounded-lg bg-[#FFFFFF] text-[#5B21B6] font-bold text-xs px-4 py-1.5 shadow-xs">
+                {t.checkOffersNow}
+              </span>
+            </a>
 
-          <div className="w-full grid grid-cols-2 gap-2.5">
-            <a
-              href="https://temu.to/k/efbdtum2x"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-w-0 min-h-[44px] rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] px-2.5 sm:px-3 py-2.5 flex items-center justify-center text-center text-xs sm:text-sm font-bold tracking-tight leading-snug shadow-sm transition-colors no-underline"
-            >
-              <span dir="auto" className="break-words">{t.temuOffersBtn}</span>
-            </a>
-            <a
-              href="https://s.noon.com/6hqcwsuWAmk"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-w-0 min-h-[44px] rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] px-2.5 sm:px-3 py-2.5 flex items-center justify-center text-center text-xs sm:text-sm font-bold tracking-tight leading-snug shadow-sm transition-colors no-underline"
-            >
-              <span dir="auto" className="break-words">{t.noonOffersBtn}</span>
-            </a>
+            <div className="w-full grid grid-cols-2 gap-2.5">
+              <a
+                href="https://temu.to/k/efbdtum2x"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-w-0 min-h-[44px] rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] px-2.5 sm:px-3 py-2.5 flex items-center justify-center text-center text-xs sm:text-sm font-bold tracking-tight leading-snug shadow-sm transition-colors no-underline"
+              >
+                <span dir="auto" className="break-words">{t.temuOffersBtn}</span>
+              </a>
+              <a
+                href="https://s.noon.com/6hqcwsuWAmk"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full min-w-0 min-h-[44px] rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] px-2.5 sm:px-3 py-2.5 flex items-center justify-center text-center text-xs sm:text-sm font-bold tracking-tight leading-snug shadow-sm transition-colors no-underline"
+              >
+                <span dir="auto" className="break-words">{t.noonOffersBtn}</span>
+              </a>
+            </div>
           </div>
-        </div>
+        )}
 
         {galleryModalOpen && (
           <div

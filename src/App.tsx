@@ -1297,6 +1297,77 @@ export default function App() {
     };
   }, [sidebarOpen]);
 
+  // Always strip any rogue floating video / Picture-in-Picture overlays so buttons are never covered
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+
+    const stripFloatingVideoAndPip = () => {
+      try {
+        if (document.pictureInPictureElement && document.exitPictureInPicture) {
+          void document.exitPictureInPicture().catch(() => {});
+        }
+      } catch {
+        // Ignore PiP exit errors
+      }
+
+      const rogueNodes = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'video:not([data-vexsa-camera="true"]), [class*="pip" i], [id*="pip" i]'
+        )
+      );
+      for (const node of rogueNodes) {
+        if (
+          node.closest('[data-vexsa-camera-modal="true"]') ||
+          node.closest('[role="dialog"]') ||
+          node.dataset.vexsaCamera === "true"
+        ) {
+          continue;
+        }
+        if (node instanceof HTMLVideoElement) {
+          try {
+            node.pause();
+            node.removeAttribute("src");
+            node.srcObject = null;
+          } catch {
+            // Ignore
+          }
+          node.remove();
+          continue;
+        }
+        const style = window.getComputedStyle(node);
+        if (style.position === "fixed" || style.position === "sticky") {
+          node.remove();
+        }
+      }
+    };
+
+    const handleEnterPiP = () => {
+      try {
+        if (document.pictureInPictureElement && document.exitPictureInPicture) {
+          void document.exitPictureInPicture().catch(() => {});
+        }
+      } catch {
+        // Ignore
+      }
+      stripFloatingVideoAndPip();
+    };
+
+    stripFloatingVideoAndPip();
+    document.addEventListener("enterpictureinpicture", handleEnterPiP, true);
+
+    const observer = new MutationObserver(() => {
+      stripFloatingVideoAndPip();
+    });
+    if (document.body) {
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    return () => {
+      document.removeEventListener("enterpictureinpicture", handleEnterPiP, true);
+      observer.disconnect();
+    };
+  }, []);
+
   // Pause & hide any floating video/audio players behind the menu when it opens
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -3606,6 +3677,7 @@ export default function App() {
               onAskImageSubject={handleAskImageSubject}
               inCall={inCall}
               isRecording={isRecording}
+              showHomepageBanners={messages.length === 0}
               onToggleCall={handleToggleCall}
               onToggleRecording={() => void handleToggleRecording()}
             />
