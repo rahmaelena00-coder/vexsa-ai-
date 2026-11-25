@@ -50,14 +50,14 @@ export function detectMessageLanguage(
 
   if (
     /[ğışçöüĞİŞÖÜ]/i.test(clean) &&
-    /\b(merhaba|selam|istiyorum|lazım|fiyat|teşekkür|nasılsın|lütfen|ürün|satın|al|nerede|en\s+iyi|çevir|açıkla|anlat|yardım|tarif)\b/i.test(
+    /\b(merhaba|selam|istiyorum|lazım|fiyat|teşekkür|nasılsın|ne\s+yapıyorsun|napıyorsun|naber|lütfen|ürün|satın|al|nerede|en\s+iyi|çevir|açıkla|anlat|yardım|tarif)\b/i.test(
       clean
     )
   ) {
     return "tr";
   }
   if (
-    /\b(merhaba|selam|istiyorum|fiyatı|fiyat|teşekkürler|teşekkür|nasılsın|lütfen|arıyorum|ürün|çevir|açıkla|yardım|nasıl|nedir|tarif)\b/i.test(
+    /\b(merhaba|selam|istiyorum|fiyatı|fiyat|teşekkürler|teşekkür|nasılsın|ne\s+yap[ıi]yorsun|nap[ıi]yorsun|naber|lütfen|arıyorum|ürün|çevir|açıkla|yardım|nasıl|nedir|tarif)\b/i.test(
       clean
     )
   ) {
@@ -245,7 +245,7 @@ const CLEAR_SHOPPING_PATTERN =
   /(?:عايز\s+اشتري|عاوز\s+اشتري|عايزة\s+اشتري|عاوزة\s+اشتري|عايز\s+اجيب|عاوز\s+اجيب|محتاج\s+اشتري|محتاجه\s+اشتري|اشتري|أشتري|شراء|هات\s+لينك|هاتلي\s+لينك|ابعت\s+لينك|ابعتلي\s+لينك|عايز\s+لينك|عاوز\s+لينك|لينك\s+(?:شراء|المنتج)|رابط\s+(?:شراء|المنتج)|فين\s+(?:اشتري|أشتري|الاقي|ألاقي|يتباع)|بكام|بكم|كام\s+سعر|سعره\s+كام|سعرها\s+كام|اسعار|أسعار|سعر\s+\S+|عروض\s+(?:شراء|على)|ابحث\s+عن\s+سعر|دورلي\s+على\s+سعر)|\b(?:buy|purchase|shop\s+for|where\s+(?:to|can\s+i)\s+buy|how\s+much\s+(?:is|are|does)|price\s+of|check\s+price|shopping\s+link|buy\s+link|link\s+to\s+buy|order\s+online|acheter|combien\s+coûte|prix\s+d|comprar|precio\s+d|cuánto\s+cuesta|kaufen|preis\s+für|wie\s+viel\s+kostet|preço\s+d|prezzo\s+d|comprare|satın\s+al|fiyatı?|ne\s+kadar|купить|цена|сколько\s+стоит)\b/i;
 
 const GREETING_ONLY_PATTERN =
-  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام|أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|ازي(?:ك)?|عامل(?:ة|ه)?\s+ايه?|عامله\s+اي|عامل\s+اي|اخبارك|أخبارك|إيه\s+الأخبار|ايه\s+الاخبار|شكرا+|شكراً|تسلم|تمام|ماشي|اوكي|فيكسا|يا\s+فيكسا|hi+|hello+|hey+|good\s+morning|good\s+evening|how\s+are\s+you|how\s+r\s+u|whats?\s+up|thanks|thank\s+you|ok|okay|vexsa|bonjour|salut|bonsoir|ça\s+va|merci|hola|gracias|qué\s+tal|como\s+estás|cómo\s+estás|buenos\s+días|hallo|wie\s+geht(?:'s|\s+es)|guten\s+tag|danke|olá|ola|tudo\s+bem|obrigado|ciao|come\s+stai|salve|grazie|merhaba|nasılsın|selam|teşekkür(?:ler)?|привет|здравствуйте|как\s+дела|спасибо|你好|こんにちは|안녕하세요|नमस्ते)(?:\s+(?:بيك|يا\s+فيكسا|النهارده|النهاردة|vexsa|my\s+friend|bro|there))?[؟?!.,،\s]*$/i;
+  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام|أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|ازي(?:ك)?|عامل(?:ة|ه)?\s+ايه?|عامله\s+اي|عامل\s+اي|اخبارك(?:\s+ايه|\s+اي)?|أخبارك(?:\s+ايه|\s+إيه)?|إيه\s+الأخبار|ايه\s+الاخبار|اي\s+الاخبار|انت\s+كويس|انتي\s+كويس[ةه]?|انت\s+تمام|انتي\s+تمام|كويس|شكرا+|شكراً|تسلم|متشكر|تمام|ماشي|اوكي|فيكسا|يا\s+فيكسا|hi+|hello+|hey+|good\s+morning|good\s+evening|how\s+are\s+you|how\s+r\s+u|whats?\s+up|thanks|thank\s+you|ok|okay|vexsa|bonjour|salut|bonsoir|ça\s+va|merci|hola|gracias|qué\s+tal|como\s+estás|cómo\s+estás|buenos\s+días|hallo|wie\s+geht(?:'s|\s+es)|guten\s+tag|danke|olá|ola|tudo\s+bem|obrigado|ciao|come\s+stai|salve|grazie|merhaba|nasılsın|ne\s+yap[ıi]yorsun|nap[ıi]yorsun|naber|selam|teşekkür(?:ler)?|привет|здравствуйте|как\s+дела|спасибо|你好|こんにちは|안녕하세요|नमस्ते)(?:\s+(?:بيك|يا\s+فيكسا|النهارده|النهاردة|vexsa|my\s+friend|bro|there))?[؟?!.,،\s]*$/i;
 
 export function classifyOfflineIntent(query: string): OfflineIntent {
   const clean = query.replace(/\s+/g, " ").trim();
@@ -423,88 +423,83 @@ function answerDirectLocalKnowledge(
   const lower = clean.toLowerCase();
 
   // 1. Specific greeting nuances
+  if (/(انت\s+كويس|انتي\s+كويس[ةه]?|انت\s+تمام|انتي\s+تمام)/.test(normAr)) {
+    return "اه الحمدلله كويس، وانت عامل ايه؟";
+  }
+  if (/(اي\s+الاخبار|ايه\s+الاخبار|اخبارك\s+ايه|اخبارك\s+اي|^اخبارك$)/.test(normAr)) {
+    return "تمام الحمدلله، انتي اخبارك ايه؟";
+  }
+  if (/(ازيك|ازيكم|عامل\s+ايه|عامله\s+ايه|عامل\s+اي|عامله\s+اي)/.test(normAr)) {
+    return "اه الحمدلله كويس، وانت عامل ايه؟";
+  }
   if (/صباح الخير/.test(normAr)) {
-    return "صباح النور والسرور يا فندم! ☀️ نورت الدنيا، قولي تحب أساعدك في إيه النهاردة؟";
+    return "صباح الفل! ☀️ عامل إيه النهاردة؟";
   }
   if (/مساء الخير/.test(normAr)) {
-    return "مساء الفل يا فندم! 🌙 عامل إيه النهاردة؟ قولي تحب نتكلم في إيه؟";
+    return "مساء النور! 🌙 أخبارك إيه النهاردة؟";
   }
   if (/السلام عليكم/.test(normAr)) {
-    return "وعليكم السلام ورحمة الله وبركاته! 😊 أهلاً بيك يا فندم، أساعدك إزاي النهاردة؟";
+    return "وعليكم السلام ورحمة الله وبركاته! 😊 عامل إيه النهاردة؟";
   }
   if (/^(شكرا+|شكراً|تسلم|متشكر|الف شكر)/.test(normAr)) {
-    return "العفو يا فندم تحت أمرك في أي وقت! 😊 لو احتجت أي حاجة تانية قولي فوراً.";
+    return "العفو على إيه! 😊 لو احتجت حاجة تانية قولي على طول.";
   }
   if (/^(thanks|thank you|thx|ty)\b/i.test(lower)) {
-    return "You're very welcome! 😊 Let me know anytime if there's anything else I can help you with.";
+    return "Anytime! 😊 Need help with anything else?";
   }
   if (/^(merci)\b/i.test(lower)) {
-    return "Avec plaisir ! 😊 Dites-moi si je peux vous aider pour autre chose.";
+    return "Avec plaisir ! 😊 Besoin d'autre chose ?";
   }
   if (/^(gracias)\b/i.test(lower)) {
-    return "¡Con mucho gusto! 😊 Dime si necesitas ayuda con algo más.";
+    return "¡De nada! 😊 ¿Te ayudo con algo más?";
   }
 
   // 2. Identity & Capabilities
   if (
     /(انت مين|اسمك ايه|اسمك اي|مين انت|بتعمل ايه|تعرف تعمل ايه)/.test(normAr) ||
-    /\b(who are you|what is your name|your name|what can you do|help me)\b/i.test(lower)
+    /\b(who are you|what is your name|your name|what can you do)\b/i.test(lower)
   ) {
     if (scriptLang === "ar") {
-      return "أنا Vexsa، مساعدك الذكي! 😊 تقدر تسألني في أي حاجة: دردشة طبيعية، ترجمة لأي لغة، شرح دروس ومفاهيم، وصفات أكل، كتابة بوستات، وكمان لو حابب تقارن أسعار منتجات وتشتري أونلاين. تحب نبدأ بإيه؟";
+      return "أنا Vexsa AI 😊 أقدر أساعدك في أي حاجة: دردشة، أسئلة، برمجة، مذاكرة، بيزنس، أفكار، كتابة أو ترجمة. بتفكر في إيه دلوقتي؟";
     }
-    return "I'm Vexsa, your smart AI assistant! 😊 I can chat naturally, translate languages, explain topics, share recipes, write captions, help with study or work, and compare deals whenever you ask. What would you like to do?";
+    if (scriptLang === "tr") {
+      return "Ben Vexsa AI 😊 Sohbet, kodlama, ders, iş, fikirler, yazı veya çeviri — her konuda yardımcı olurum. Aklında ne var?";
+    }
+    return "I'm Vexsa AI 😊 I can help with chatting, questions, coding, studying, business, ideas, writing, or translating. What's on your mind?";
   }
 
   // 3. Direct arithmetic
   const mathResult = tryEvaluateMath(clean);
   if (mathResult !== null) {
-    if (scriptLang === "ar") {
-      return `الناتج هو: **${mathResult}** ✨`;
-    }
-    return `The result is **${mathResult}** ✨`;
+    return `**${mathResult}** ✨`;
   }
 
   // 4. Direct Recipes (no shopping links!)
   if (/(هريسه|بسبوسه)/.test(normAr)) {
-    return `أكيد يا فندم! دي مكونات وطريقة عمل **الهريسة / البسبوسة** في البيت بسهولة 🍮:
+    return `دي طريقة **الهريسة / البسبوسة** في البيت 🍮:
 
 **المكونات:**
-• 2 كوب سميد (دقيق بسبوسة) ناعم أو وسط
-• ½ كوب سكر
-• ½ كوب سمن أو زبدة سايحة
-• ½ كوب زبادي (أو لبن رايب)
-• ½ كوب جوز هند مبشور (اختياري)
-• 1 ملعقة صغيرة بيكنج باودر
-• رشة فانيليا
-• مكسرات للوش (لوز أو بندق أو سوداني)
+• 2 كوب سميد ناعم أو وسط
+• ½ كوب سكر + ½ كوب سمن سايح + ½ كوب زبادي
+• ½ كوب جوز هند (اختياري) + 1 م.ص بيكنج باودر + رشة فانيليا
+• شربات دافي: 1.5 كوب سكر + 1.5 كوب مياه + عصير نص ليمونة يغلي 7 دقايق
 
-**للشربات (القطر):**
-• 1.5 كوب سكر + 1.5 كوب مياه + عصير نصف ليمونة + فانيليا (يغلي 7 دقايق ويكون دافي).
+**الطريقة:** قلبي المكونات الجافة مع السمن والزبادي تقليب خفيف من غير عجن، افرديها في صينية مدهونة سمن وعلى فرن 180° حوالي 25–30 دقيقة لحد ما تحمر، واسقيها بالشربات الدافي أول ما تطلع!
 
-**الطريقة:**
-1. اخلطي السميد والسكر وجوز الهند والبيكنج باودر، وبعدين قلبي معاهم السمن والزبادي تقليب خفيف بدون عجن.
-2. افردي الخليط في صينية مدهونة سمن وقطعيها وحطي المكسرات.
-3. ادخليها فرن سخن على 180 درجة حوالي 25–30 دقيقة لحد ما تاخد لون دهبي، واسقيها بالشربات الدافي أول ما تطلع!
-
-تحب أقولك أسرار نجاحها عشان تطلع طرية زي المحلات؟ 😊`;
+تحب أقولك تكة تخليها مرملة وطعمها زي بتاعة المحلات؟ 😊`;
   }
 
   if (/(كيك|كيكه|cake)/i.test(normAr) && /(مكونات|طريقه|وصفه|عمل|recipe|ingredients)/i.test(`${normAr} ${lower}`)) {
     if (scriptLang === "ar") {
-      return `أكيد يا فندم! دي مكونات **الكيكة اليومية الهشة** 🍰:
+      return `دي مكونات **الكيكة اليومية الهشة** 🍰:
 
-**المكونات:**
-• 2 كوب دقيق منخول
-• 1 كوب سكر
-• ½ كوب زيت أو زبدة
-• 1 كوب حليب دافي
-• 3 بيضات بدرجة حرارة الغرفة
-• 1 كيس بيكنج باودر + رشة فانيليا + رشة ملح
+• 2 كوب دقيق منخول + 1 كوب سكر
+• ½ كوب زيت أو زبدة + 1 كوب حليب دافي
+• 3 بيضات + 1 كيس بيكنج باودر + رشة فانيليا ورشة ملح
 
-**الطريقة:** اضربي البيض والسكر والفانيليا كويس، ضيفي الزيت والحليب، وبعدين الدقيق والبيكنج باودر. صبيها في صينية مدهونة واخبزيها على 180 درجة لمدة 35 دقيقة. تحب نعملها بالشوكولاتة ولا فانيليا؟`;
+اضربي البيض والسكر والفانيليا كويس، ضيفي الزيت والحليب وبعدين الدقيق والبيكنج باودر، وعلى فرن 180° لمدة 35 دقيقة. ناوية تعمليها فانيليا ولا شوكولاتة؟ 😊`;
     }
-    return `Here is an easy **Classic Fluffy Cake** recipe 🍰:\n\n**Ingredients:**\n• 2 cups all-purpose flour\n• 1 cup sugar\n• ½ cup oil or melted butter\n• 1 cup milk\n• 3 eggs + 1 tbsp baking powder + 1 tsp vanilla extract\n\nMix wet ingredients, fold in dry ingredients, and bake at 180°C (350°F) for 30–35 minutes. Want a chocolate version?`;
+    return `Here's a simple **Fluffy Cake** recipe 🍰:\n\n• 2 cups flour + 1 cup sugar + ½ cup oil or melted butter\n• 1 cup milk + 3 eggs + 1 tbsp baking powder + 1 tsp vanilla\n\nMix the wet ingredients, fold in the dry ones, and bake at 180°C (350°F) for 30–35 mins. Want to make it chocolate instead?`;
   }
 
   if (/(كشري)/.test(normAr)) {
@@ -603,14 +598,14 @@ export function formatOfflineProductsReply(
     }
 
     const greetingPrompt: Record<Language, string> = {
-      ar: "أهلاً بيك يا فندم! 😊 أنا الحمد لله بخير تمام، إنت عامل إيه؟ قولي تحب نتكلم في إيه أو أساعدك إزاي النهاردة!",
-      en: "Hey there! 😊 I'm doing great—how are you doing today? Ask me anything or let me know how I can help!",
-      fr: "Bonjour ! 😊 Je vais très bien, et vous ? Dites-moi comment je peux vous aider aujourd'hui !",
-      es: "¡Hola! 😊 Estoy muy bien, ¿y tú? Dime en qué te puedo ayudar hoy.",
-      de: "Hallo! 😊 Mir geht's super — wie geht es dir heute? Wie kann ich dir helfen?",
-      pt: "Olá! 😊 Tudo ótimo por aqui, e com você? Como posso te ajudar hoje?",
-      it: "Ciao! 😊 Tutto bene, e tu? Dimmi pure come posso aiutarti oggi!",
-      tr: "Merhaba! 😊 Çok iyiyim, sen nasılsın? Bugün sana nasıl yardımcı olabilirim?",
+      ar: "أهلاً! 😊 كله تمام الحمد لله، إنت عامل إيه؟ إيه الأخبار؟",
+      en: "Hey! 😊 Doing great, what's up with you?",
+      fr: "Salut ! 😊 Ça va super bien et toi ? Quoi de neuf ?",
+      es: "¡Hola! 😊 Todo genial por aquí, ¿y tú qué tal?",
+      de: "Hey! 😊 Mir geht's super — und bei dir so?",
+      pt: "Oi! 😊 Tudo ótimo por aqui, e com você?",
+      it: "Ciao! 😊 Tutto bene, tu come stai?",
+      tr: "Selam! 😊 İyiyim, sen ne yapıyorsun?",
     };
     return greetingPrompt[lang];
   }
@@ -620,31 +615,30 @@ export function formatOfflineProductsReply(
     if (directAnswer) return directAnswer;
 
     if (scriptLang === "ru") {
-      return "Конечно, я здесь и готов помочь! 😊 Напиши подробнее, что именно нужно — перевести, объяснить или ответить на вопрос — и я сразу помогу.";
+      return "Всё просто: начни с самого главного шага, не усложняй, и результат сразу пойдёт вверх! 💪😊";
     }
     if (scriptLang === "zh") {
-      return "当然可以，我随时为你解答！😊 请告诉我你想翻译、解释或了解的具体内容。";
+      return "很简单！先抓住最核心的一步直接开始，剩下的慢慢顺着做就好啦！💪😊";
     }
     if (scriptLang === "ja") {
-      return "もちろんお手伝いします！😊 翻訳したい文や知りたいことをもう少し詳しく教えてください。";
+      return "シンプルにいこう！一番大事なポイントから始めれば、あとはスムーズに進むよ！💪😊";
     }
     if (scriptLang === "ko") {
-      return "물론이죠, 바로 도와드릴게요! 😊 번역이나 설명이 필요한 내용을 편하게 말씀해 주세요.";
+      return "간단해! 가장 핵심적인 부분부터 바로 시작하면 나머지는 자연스럽게 풀릴 거야! 💪😊";
     }
     if (scriptLang === "hi") {
-      return "बिल्कुल, मैं मदद के लिए तैयार हूँ! 😊 आप जो अनुवाद, जानकारी या सवाल पूछना चाहते हैं, थोड़ा और विस्तार से लिखें।";
+      return "आसान है! सबसे ज़रूरी कदम से शुरुआत करो, बाकी चीज़ें अपने आप सही रास्ते पर आ जाएँगी! 💪😊";
     }
 
-    const cleanTopic = query.replace(/\s+/g, " ").trim().slice(0, 60);
     const nonShoppingPrompt: Record<Language, string> = {
-      ar: `أكيد يا فندم! 😊 فهمت إنك بتسأل عن "${cleanTopic}" — قولي تحب أجاوبك عليها باختصار ولا بالتفصيل والخطوات؟`,
-      en: `Sure thing! 😊 About "${cleanTopic}"—would you like a quick summary or a detailed step-by-step answer?`,
-      fr: `Bien sûr ! 😊 À propos de « ${cleanTopic} », voulez-vous un résumé rapide ou une explication détaillée ?`,
-      es: `¡Claro! 😊 Sobre "${cleanTopic}", ¿prefieres un resumen rápido o una explicación paso a paso?`,
-      de: `Klar! 😊 Zu „${cleanTopic}“ — möchtest du eine kurze Zusammenfassung oder eine ausführliche Erklärung?`,
-      pt: `Claro! 😊 Sobre "${cleanTopic}", prefere um resumo rápido ou uma explicação detalhada?`,
-      it: `Certamente! 😊 Riguardo a "${cleanTopic}", preferisci un riassunto veloce o una spiegazione dettagliata?`,
-      tr: `Tabii! 😊 "${cleanTopic}" hakkında kısa bir özet mi istersin yoksa adım adım detaylı bir anlatım mı?`,
+      ar: "أكيد! ابدأ بالخطوة الأهم الأول وخليها بسيطة، وهتلاقي الدنيا مشيت معاك زي الفل 💪😊",
+      en: "Easy! Start with the most important piece first, keep it simple, and the rest will fall right into place. 💪😊",
+      fr: "Simple ! Commence par l'étape la plus importante, garde ça clair, et le reste suivra tout seul. 💪😊",
+      es: "¡Fácil! Empieza por lo más importante, mantenlo simple y lo demás saldrá genial. 💪😊",
+      de: "Ganz einfach: Fang mit dem wichtigsten Punkt an, bleib locker, und der Rest läuft von selbst! 💪😊",
+      pt: "Fácil! Começa pelo mais importante, sem complicar, que o resto flui rapidinho. 💪😊",
+      it: "Semplice! Parti dal punto più importante, senza complicarti la vita, e il resto verrà da sé. 💪😊",
+      tr: "Çok basit! Önce en önemli adımdan başla, gerisi zaten kendiliğinden gelir. 💪😊",
     };
     return nonShoppingPrompt[lang];
   }
@@ -654,38 +648,38 @@ export function formatOfflineProductsReply(
 
   if (!productName) {
     const askShoppingProduct: Record<Language, string> = {
-      ar: "أكيد يا فندم! 😊 تحب تشتري منتج إيه بالظبط؟ اكتبلي اسمه وهجبلك أحسن عروضه فوراً.",
-      en: "Sure! 😊 What product are you looking to buy? Tell me the item name and I'll find the best deals for you.",
-      fr: "Bien sûr ! 😊 Quel produit souhaitez-vous acheter ? Écrivez son nom et je vous montrerai les meilleures options.",
-      es: "¡Claro! 😊 ¿Qué producto quieres comprar? Dime el nombre y te muestro las mejores opciones.",
-      de: "Gerne! 😊 Welches Produkt möchtest du kaufen? Schreib mir den Namen!",
-      pt: "Claro! 😊 Qual produto você quer comprar? Escreva o nome!",
-      it: "Certo! 😊 Che prodotto vuoi acquistare? Scrivimi il nome!",
-      tr: "Tabii! 😊 Hangi ürünü satın almak istiyorsun? Adını yazman yeterli!",
+      ar: "أكيد! 😊 عايز تشتري إيه بالظبط؟ قولي اسمه وهجبلك أحسن عروضه.",
+      en: "Sure! 😊 What are you looking to buy? Just drop the name and I'll grab the best deals.",
+      fr: "Bien sûr ! 😊 Tu veux acheter quoi exactement ? Dis-moi le nom !",
+      es: "¡Claro! 😊 ¿Qué quieres comprar? Dime el nombre y te busco las mejores ofertas.",
+      de: "Klar! 😊 Was möchtest du kaufen? Schreib mir einfach den Namen!",
+      pt: "Claro! 😊 O que você quer comprar? Manda o nome!",
+      it: "Certo! 😊 Cosa vuoi comprare? Scrivimi il nome!",
+      tr: "Tabii! 😊 Ne satın almak istiyorsun? Adını yazman yeterli!",
     };
     return askShoppingProduct[lang];
   }
 
   const introByLang: Record<Language, string> = {
-    ar: `أهلاً بيك يا فندم! 😊 جبتلك أحسن 3 اختيارات لـ **${productName}** على حسب طلبك بالظبط:`,
-    en: `Here are the top 3 shopping options for **${productName}** matching your request:`,
-    fr: `Voici les 3 meilleures options pour **${productName}** selon votre demande :`,
-    es: `Aquí tienes las 3 mejores opciones para **${productName}** según tu búsqueda:`,
-    de: `Hier sind die 3 besten Kaufoptionen für **${productName}** passend zu deiner Anfrage:`,
-    pt: `Aqui estão as 3 melhores opções para **${productName}** conforme o seu pedido:`,
-    it: `Ecco le 3 migliori opzioni per **${productName}** in base alla tua richiesta:`,
-    tr: `İsteğine göre **${productName}** için en iyi 3 alışveriş seçeneği:`,
+    ar: `دي أحسن 3 اختيارات لـ **${productName}** دلوقتي:`,
+    en: `Here are the top 3 options for **${productName}**:`,
+    fr: `Voici les 3 meilleures options pour **${productName}** :`,
+    es: `Aquí tienes las 3 mejores opciones para **${productName}**:`,
+    de: `Hier sind die 3 besten Optionen für **${productName}**:`,
+    pt: `Aqui estão as 3 melhores opções para **${productName}**:`,
+    it: `Ecco le 3 migliori opzioni per **${productName}**:`,
+    tr: `**${productName}** için en iyi 3 seçenek:`,
   };
 
   const outroByLang: Record<Language, string> = {
-    ar: `دوس على أي لينك فوق عشان تشوف كل موديلات وأسعار **${productName}** المتاحة دلوقتي. تحب لون معين أو مواصفات محددة؟`,
-    en: `Tap any link above to compare live deals and models for **${productName}**. Looking for a specific color or budget?`,
-    fr: `Cliquez sur un lien ci-dessus pour voir les offres et modèles de **${productName}**. Vous cherchez une couleur ou un budget précis ?`,
-    es: `Toca cualquier enlace arriba para ver modelos y precios de **${productName}**. ¿Buscas un color específico o mejor precio?`,
-    de: `Klicke oben auf einen Link, um Angebote für **${productName}** zu vergleichen. Suchst du eine bestimmte Farbe oder einen günstigeren Preis?`,
-    pt: `Toque em qualquer link acima para conferir ofertas de **${productName}**. Procura alguma cor específica ou preço mais baixo?`,
-    it: `Tocca uno dei link qui sopra per vedere offerte e modelli di **${productName}**. Cerchi un colore specifico o un prezzo più basso?`,
-    tr: `**${productName}** fırsatlarını ve modellerini görmek için yukarıdaki bağlantılara tıkla. Belirli bir renk veya daha uygun fiyat ister misin?`,
+    ar: `دوس على أي لينك فوق عشان تشوف الأسعار والموديلات. عايز لون معين؟`,
+    en: `Tap any link above to check live prices. Looking for a specific color?`,
+    fr: `Clique sur un lien ci-dessus pour voir les prix. Tu cherches une couleur précise ?`,
+    es: `Toca cualquier enlace arriba para ver los precios. ¿Buscas algún color específico?`,
+    de: `Klick oben auf einen Link für die aktuellen Preise. Suchst du eine bestimmte Farbe?`,
+    pt: `Toque em qualquer link acima para ver os preços. Procura alguma cor específica?`,
+    it: `Tocca un link qui sopra per vedere i prezzi. Cerchi un colore in particolare?`,
+    tr: `Güncel fiyatlar için yukarıdaki bağlantılara tıkla. Belirli bir renk arıyor musun?`,
   };
 
   return [

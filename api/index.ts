@@ -1496,7 +1496,7 @@ const CLEAR_SHOPPING_PATTERN =
   /(?:عايز\s+اشتري|عاوز\s+اشتري|عايزة\s+اشتري|عاوزة\s+اشتري|عايز\s+اجيب|عاوز\s+اجيب|محتاج\s+اشتري|محتاجه\s+اشتري|اشتري|أشتري|شراء|هات\s+لينك|هاتلي\s+لينك|ابعت\s+لينك|ابعتلي\s+لينك|عايز\s+لينك|عاوز\s+لينك|لينك\s+(?:شراء|المنتج)|رابط\s+(?:شراء|المنتج)|فين\s+(?:اشتري|أشتري|الاقي|ألاقي|يتباع)|بكام|بكم|كام\s+سعر|سعره\s+كام|سعرها\s+كام|اسعار|أسعار|سعر\s+\S+|عروض\s+(?:شراء|على)|ابحث\s+عن\s+سعر|دورلي\s+على\s+سعر)|\b(?:buy|purchase|shop\s+for|where\s+(?:to|can\s+i)\s+buy|how\s+much\s+(?:is|are|does)|price\s+of|check\s+price|shopping\s+link|buy\s+link|link\s+to\s+buy|order\s+online|acheter|combien\s+coûte|prix\s+d|comprar|precio\s+d|cuánto\s+cuesta|kaufen|preis\s+für|wie\s+viel\s+kostet|preço\s+d|prezzo\s+d|comprare|satın\s+al|fiyatı?|ne\s+kadar|купить|цена|сколько\s+стоит)\b/i;
 
 const GREETING_ONLY_PATTERN =
-  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام|أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|ازي(?:ك)?|عامل(?:ة|ه)?\s+ايه?|عامله\s+اي|عامل\s+اي|اخبارك|أخبارك|إيه\s+الأخبار|ايه\s+الاخبار|شكرا+|شكراً|تسلم|تمام|ماشي|اوكي|فيكسا|يا\s+فيكسا|hi+|hello+|hey+|good\s+morning|good\s+evening|how\s+are\s+you|how\s+r\s+u|whats?\s+up|thanks|thank\s+you|ok|okay|vexsa|bonjour|salut|bonsoir|ça\s+va|merci|hola|gracias|qué\s+tal|como\s+estás|cómo\s+estás|buenos\s+días|hallo|wie\s+geht(?:'s|\s+es)|guten\s+tag|danke|olá|ola|tudo\s+bem|obrigado|ciao|come\s+stai|salve|grazie|merhaba|nasılsın|selam|teşekkür(?:ler)?|привет|здравствуйте|как\s+дела|спасибо|你好|こんにちは|안녕하세요|नमस्ते)(?:\s+(?:بيك|يا\s+فيكسا|النهارده|النهاردة|vexsa|my\s+friend|bro|there))?[؟?!.,،\s]*$/i;
+  /^(?:السلام\s+عليكم(?:\s+ورحمة\s+الله(?:\s+وبركاته)?)?|وعليكم\s+السلام|أهلا+|اهلا+|أهلاً|مرحبا+|هاي|هلو|صباح\s+الخير|مساء\s+الخير|ازيك(?:م)?|ازي(?:ك)?|عامل(?:ة|ه)?\s+ايه?|عامله\s+اي|عامل\s+اي|اخبارك(?:\s+ايه|\s+اي)?|أخبارك(?:\s+ايه|\s+إيه)?|إيه\s+الأخبار|ايه\s+الاخبار|اي\s+الاخبار|انت\s+كويس|انتي\s+كويس[ةه]?|انت\s+تمام|انتي\s+تمام|كويس|شكرا+|شكراً|تسلم|متشكر|تمام|ماشي|اوكي|فيكسا|يا\s+فيكسا|hi+|hello+|hey+|good\s+morning|good\s+evening|how\s+are\s+you|how\s+r\s+u|whats?\s+up|thanks|thank\s+you|ok|okay|vexsa|bonjour|salut|bonsoir|ça\s+va|merci|hola|gracias|qué\s+tal|como\s+estás|cómo\s+estás|buenos\s+días|hallo|wie\s+geht(?:'s|\s+es)|guten\s+tag|danke|olá|ola|tudo\s+bem|obrigado|ciao|come\s+stai|salve|grazie|merhaba|nasılsın|ne\s+yap[ıi]yorsun|nap[ıi]yorsun|naber|selam|teşekkür(?:ler)?|привет|здравствуйте|как\s+дела|спасибо|你好|こんにちは|안녕하세요|नमस्ते)(?:\s+(?:بيك|يا\s+فيكسا|النهارده|النهاردة|vexsa|my\s+friend|bro|there))?[؟?!.,،\s]*$/i;
 
 function classifyOfflineIntent(query: string): OfflineIntent {
   const clean = query.replace(/\s+/g, " ").trim();
@@ -1685,84 +1685,82 @@ function answerDirectLocalKnowledge(
   const normAr = normalizeArabicText(clean);
   const lower = clean.toLowerCase();
 
+  if (/(انت\s+كويس|انتي\s+كويس[ةه]?|انت\s+تمام|انتي\s+تمام)/.test(normAr)) {
+    return "اه الحمدلله كويس، وانت عامل ايه؟";
+  }
+  if (/(اي\s+الاخبار|ايه\s+الاخبار|اخبارك\s+ايه|اخبارك\s+اي|^اخبارك$)/.test(normAr)) {
+    return "تمام الحمدلله، انتي اخبارك ايه؟";
+  }
+  if (/(ازيك|ازيكم|عامل\s+ايه|عامله\s+ايه|عامل\s+اي|عامله\s+اي)/.test(normAr)) {
+    return "اه الحمدلله كويس، وانت عامل ايه؟";
+  }
   if (/صباح الخير/.test(normAr)) {
-    return "صباح النور والسرور يا فندم! ☀️ نورت الدنيا، قولي تحب أساعدك في إيه النهاردة؟";
+    return "صباح الفل! ☀️ عامل إيه النهاردة؟";
   }
   if (/مساء الخير/.test(normAr)) {
-    return "مساء الفل يا فندم! 🌙 عامل إيه النهاردة؟ قولي تحب نتكلم في إيه؟";
+    return "مساء النور! 🌙 أخبارك إيه النهاردة؟";
   }
   if (/السلام عليكم/.test(normAr)) {
-    return "وعليكم السلام ورحمة الله وبركاته! 😊 أهلاً بيك يا فندم، أساعدك إزاي النهاردة؟";
+    return "وعليكم السلام ورحمة الله وبركاته! 😊 عامل إيه النهاردة؟";
   }
   if (/^(شكرا+|شكراً|تسلم|متشكر|الف شكر)/.test(normAr)) {
-    return "العفو يا فندم تحت أمرك في أي وقت! 😊 لو احتجت أي حاجة تانية قولي فوراً.";
+    return "العفو على إيه! 😊 لو احتجت حاجة تانية قولي على طول.";
   }
   if (/^(thanks|thank you|thx|ty)\b/i.test(lower)) {
-    return "You're very welcome! 😊 Let me know anytime if there's anything else I can help you with.";
+    return "Anytime! 😊 Need help with anything else?";
   }
   if (/^(merci)\b/i.test(lower)) {
-    return "Avec plaisir ! 😊 Dites-moi si je peux vous aider pour autre chose.";
+    return "Avec plaisir ! 😊 Besoin d'autre chose ?";
   }
   if (/^(gracias)\b/i.test(lower)) {
-    return "¡Con mucho gusto! 😊 Dime si necesitas ayuda con algo más.";
+    return "¡De nada! 😊 ¿Te ayudo con algo más?";
   }
 
   if (
     /(انت مين|اسمك ايه|اسمك اي|مين انت|بتعمل ايه|تعرف تعمل ايه)/.test(normAr) ||
-    /\b(who are you|what is your name|your name|what can you do|help me)\b/i.test(lower)
+    /\b(who are you|what is your name|your name|what can you do)\b/i.test(lower)
   ) {
     if (scriptLang === "ar") {
-      return "أنا Vexsa، مساعدك الذكي! 😊 تقدر تسألني في أي حاجة: دردشة طبيعية، ترجمة لأي لغة، شرح دروس ومفاهيم، وصفات أكل، كتابة بوستات، وكمان لو حابب تقارن أسعار منتجات وتشتري أونلاين. تحب نبدأ بإيه؟";
+      return "أنا Vexsa AI 😊 أقدر أساعدك في أي حاجة: دردشة، أسئلة، برمجة، مذاكرة، بيزنس، أفكار، كتابة أو ترجمة. بتفكر في إيه دلوقتي؟";
     }
-    return "I'm Vexsa, your smart AI assistant! 😊 I can chat naturally, translate languages, explain topics, share recipes, write captions, help with study or work, and compare deals whenever you ask. What would you like to do?";
+    if (scriptLang === "tr") {
+      return "Ben Vexsa AI 😊 Sohbet, kodlama, ders, iş, fikirler, yazı veya çeviri — her konuda yardımcı olurum. Aklında ne var?";
+    }
+    return "I'm Vexsa AI 😊 I can help with chatting, questions, coding, studying, business, ideas, writing, or translating. What's on your mind?";
   }
 
   const mathResult = tryEvaluateMath(clean);
   if (mathResult !== null) {
     return scriptLang === "ar"
-      ? `الناتج هو: **${mathResult}** ✨`
-      : `The result is **${mathResult}** ✨`;
+      ? `**${mathResult}** ✨`
+      : `**${mathResult}** ✨`;
   }
 
   if (/(هريسه|بسبوسه)/.test(normAr)) {
-    return `أكيد يا فندم! دي مكونات وطريقة عمل **الهريسة / البسبوسة** في البيت بسهولة 🍮:
+    return `دي طريقة **الهريسة / البسبوسة** في البيت 🍮:
 
 **المكونات:**
-• 2 كوب سميد (دقيق بسبوسة) ناعم أو وسط
-• ½ كوب سكر
-• ½ كوب سمن أو زبدة سايحة
-• ½ كوب زبادي (أو لبن رايب)
-• ½ كوب جوز هند مبشور (اختياري)
-• 1 ملعقة صغيرة بيكنج باودر
-• رشة فانيليا
-• مكسرات للوش (لوز أو بندق أو سوداني)
+• 2 كوب سميد ناعم أو وسط
+• ½ كوب سكر + ½ كوب سمن سايح + ½ كوب زبادي
+• ½ كوب جوز هند (اختياري) + 1 م.ص بيكنج باودر + رشة فانيليا
+• شربات دافي: 1.5 كوب سكر + 1.5 كوب مياه + عصير نص ليمونة يغلي 7 دقايق
 
-**للشربات (القطر):**
-• 1.5 كوب سكر + 1.5 كوب مياه + عصير نصف ليمونة + فانيليا (يغلي 7 دقايق ويكون دافي).
+**الطريقة:** قلبي المكونات الجافة مع السمن والزبادي تقليب خفيف من غير عجن، افرديها في صينية مدهونة سمن وعلى فرن 180° حوالي 25–30 دقيقة لحد ما تحمر، واسقيها بالشربات الدافي أول ما تطلع!
 
-**الطريقة:**
-1. اخلطي السميد والسكر وجوز الهند والبيكنج باودر، وبعدين قلبي معاهم السمن والزبادي تقليب خفيف بدون عجن.
-2. افردي الخليط في صينية مدهونة سمن وقطعيها وحطي المكسرات.
-3. ادخليها فرن سخن على 180 درجة حوالي 25–30 دقيقة لحد ما تاخد لون دهبي، واسقيها بالشربات الدافي أول ما تطلع!
-
-تحب أقولك أسرار نجاحها عشان تطلع طرية زي المحلات؟ 😊`;
+تحب أقولك تكة تخليها مرملة وطعمها زي بتاعة المحلات؟ 😊`;
   }
 
   if (/(كيك|كيكه|cake)/i.test(normAr) && /(مكونات|طريقه|وصفه|عمل|recipe|ingredients)/i.test(`${normAr} ${lower}`)) {
     if (scriptLang === "ar") {
-      return `أكيد يا فندم! دي مكونات **الكيكة اليومية الهشة** 🍰:
+      return `دي مكونات **الكيكة اليومية الهشة** 🍰:
 
-**المكونات:**
-• 2 كوب دقيق منخول
-• 1 كوب سكر
-• ½ كوب زيت أو زبدة
-• 1 كوب حليب دافي
-• 3 بيضات بدرجة حرارة الغرفة
-• 1 كيس بيكنج باودر + رشة فانيليا + رشة ملح
+• 2 كوب دقيق منخول + 1 كوب سكر
+• ½ كوب زيت أو زبدة + 1 كوب حليب دافي
+• 3 بيضات + 1 كيس بيكنج باودر + رشة فانيليا ورشة ملح
 
-**الطريقة:** اضربي البيض والسكر والفانيليا كويس، ضيفي الزيت والحليب، وبعدين الدقيق والبيكنج باودر. صبيها في صينية مدهونة واخبزيها على 180 درجة لمدة 35 دقيقة. تحب نعملها بالشوكولاتة ولا فانيليا؟`;
+اضربي البيض والسكر والفانيليا كويس، ضيفي الزيت والحليب وبعدين الدقيق والبيكنج باودر، وعلى فرن 180° لمدة 35 دقيقة. ناوية تعمليها فانيليا ولا شوكولاتة؟ 😊`;
     }
-    return `Here is an easy **Classic Fluffy Cake** recipe 🍰:\n\n**Ingredients:**\n• 2 cups all-purpose flour\n• 1 cup sugar\n• ½ cup oil or melted butter\n• 1 cup milk\n• 3 eggs + 1 tbsp baking powder + 1 tsp vanilla extract\n\nMix wet ingredients, fold in dry ingredients, and bake at 180°C (350°F) for 30–35 minutes. Want a chocolate version?`;
+    return `Here's a simple **Fluffy Cake** recipe 🍰:\n\n• 2 cups flour + 1 cup sugar + ½ cup oil or melted butter\n• 1 cup milk + 3 eggs + 1 tbsp baking powder + 1 tsp vanilla\n\nMix the wet ingredients, fold in the dry ones, and bake at 180°C (350°F) for 30–35 mins. Want to make it chocolate instead?`;
   }
 
   if (/(كشري)/.test(normAr)) {
@@ -1857,14 +1855,14 @@ function formatOfflineProductsReply(query: string, fallbackLang: Language = "en"
     }
 
     const greetingPrompt: Record<Language, string> = {
-      ar: "أهلاً بيك يا فندم! 😊 أنا الحمد لله بخير تمام، إنت عامل إيه؟ قولي تحب نتكلم في إيه أو أساعدك إزاي النهاردة!",
-      en: "Hey there! 😊 I'm doing great—how are you doing today? Ask me anything or let me know how I can help!",
-      fr: "Bonjour ! 😊 Je vais très bien, et vous ? Dites-moi comment je peux vous aider aujourd'hui !",
-      es: "¡Hola! 😊 Estoy muy bien, ¿y tú? Dime en qué te puedo ayudar hoy.",
-      de: "Hallo! 😊 Mir geht's super — wie geht es dir heute? Wie kann ich dir helfen?",
-      pt: "Olá! 😊 Tudo ótimo por aqui, e com você? Como posso te ajudar hoje?",
-      it: "Ciao! 😊 Tutto bene, e tu? Dimmi pure come posso aiutarti oggi!",
-      tr: "Merhaba! 😊 Çok iyiyim, sen nasılsın? Bugün sana nasıl yardımcı olabilirim?",
+      ar: "أهلاً! 😊 كله تمام الحمد لله، إنت عامل إيه؟ إيه الأخبار؟",
+      en: "Hey! 😊 Doing great, what's up with you?",
+      fr: "Salut ! 😊 Ça va super bien et toi ? Quoi de neuf ?",
+      es: "¡Hola! 😊 Todo genial por aquí, ¿y tú qué tal?",
+      de: "Hey! 😊 Mir geht's super — und bei dir so?",
+      pt: "Oi! 😊 Tudo ótimo por aqui, e com você?",
+      it: "Ciao! 😊 Tutto bene, tu come stai?",
+      tr: "Selam! 😊 İyiyim, sen ne yapıyorsun?",
     };
     return greetingPrompt[lang];
   }
@@ -1874,31 +1872,30 @@ function formatOfflineProductsReply(query: string, fallbackLang: Language = "en"
     if (directAnswer) return directAnswer;
 
     if (scriptLang === "ru") {
-      return "Конечно, я здесь и готов помочь! 😊 Напиши подробнее, что именно нужно — перевести, объяснить или ответить на вопрос — и я сразу помогу.";
+      return "Всё просто: начни с самого главного шага, не усложняй, и результат сразу пойдёт вверх! 💪😊";
     }
     if (scriptLang === "zh") {
-      return "当然可以，我随时为你解答！😊 请告诉我你想翻译、解释或了解的具体内容。";
+      return "很简单！先抓住最核心的一步直接开始，剩下的慢慢顺着做就好啦！💪😊";
     }
     if (scriptLang === "ja") {
-      return "もちろんお手伝いします！😊 翻訳したい文や知りたいことをもう少し詳しく教えてください。";
+      return "シンプルにいこう！一番大事なポイントから始めれば、あとはスムーズに進むよ！💪😊";
     }
     if (scriptLang === "ko") {
-      return "물론이죠, 바로 도와드릴게요! 😊 번역이나 설명이 필요한 내용을 편하게 말씀해 주세요.";
+      return "간단해! 가장 핵심적인 부분부터 바로 시작하면 나머지는 자연스럽게 풀릴 거야! 💪😊";
     }
     if (scriptLang === "hi") {
-      return "बिल्कुल, मैं मदद के लिए तैयार हूँ! 😊 आप जो अनुवाद, जानकारी या सवाल पूछना चाहते हैं, थोड़ा और विस्तार से लिखें।";
+      return "आसान है! सबसे ज़रूरी कदम से शुरुआत करो, बाकी चीज़ें अपने आप सही रास्ते पर आ जाएँगी! 💪😊";
     }
 
-    const cleanTopic = query.replace(/\s+/g, " ").trim().slice(0, 60);
     const nonShoppingPrompt: Record<Language, string> = {
-      ar: `أكيد يا فندم! 😊 فهمت إنك بتسأل عن "${cleanTopic}" — قولي تحب أجاوبك عليها باختصار ولا بالتفصيل والخطوات؟`,
-      en: `Sure thing! 😊 About "${cleanTopic}"—would you like a quick summary or a detailed step-by-step answer?`,
-      fr: `Bien sûr ! 😊 À propos de « ${cleanTopic} », voulez-vous un résumé rapide ou une explication détaillée ?`,
-      es: `¡Claro! 😊 Sobre "${cleanTopic}", ¿prefieres un resumen rápido o una explicación paso a paso?`,
-      de: `Klar! 😊 Zu „${cleanTopic}“ — möchtest du eine kurze Zusammenfassung oder eine ausführliche Erklärung?`,
-      pt: `Claro! 😊 Sobre "${cleanTopic}", prefere um resumo rápido ou uma explicação detalhada?`,
-      it: `Certamente! 😊 Riguardo a "${cleanTopic}", preferisci un riassunto veloce o una spiegazione dettagliata?`,
-      tr: `Tabii! 😊 "${cleanTopic}" hakkında kısa bir özet mi istersin yoksa adım adım detaylı bir anlatım mı?`,
+      ar: "أكيد! ابدأ بالخطوة الأهم الأول وخليها بسيطة، وهتلاقي الدنيا مشيت معاك زي الفل 💪😊",
+      en: "Easy! Start with the most important piece first, keep it simple, and the rest will fall right into place. 💪😊",
+      fr: "Simple ! Commence par l'étape la plus importante, garde ça clair, et le reste suivra tout seul. 💪😊",
+      es: "¡Fácil! Empieza por lo más importante, mantenlo simple y lo demás saldrá genial. 💪😊",
+      de: "Ganz einfach: Fang mit dem wichtigsten Punkt an, bleib locker, und der Rest läuft von selbst! 💪😊",
+      pt: "Fácil! Começa pelo mais importante, sem complicar, que o resto flui rapidinho. 💪😊",
+      it: "Semplice! Parti dal punto più importante, senza complicarti la vita, e il resto verrà da sé. 💪😊",
+      tr: "Çok basit! Önce en önemli adımdan başla, gerisi zaten kendiliğinden gelir. 💪😊",
     };
     return nonShoppingPrompt[lang];
   }
@@ -1908,38 +1905,38 @@ function formatOfflineProductsReply(query: string, fallbackLang: Language = "en"
 
   if (!productName) {
     const askShoppingProduct: Record<Language, string> = {
-      ar: "أكيد يا فندم! 😊 تحب تشتري منتج إيه بالظبط؟ اكتبلي اسمه وهجبلك أحسن عروضه فوراً.",
-      en: "Sure! 😊 What product are you looking to buy? Tell me the item name and I'll find the best deals for you.",
-      fr: "Bien sûr ! 😊 Quel produit souhaitez-vous acheter ? Écrivez son nom et je vous montrerai les meilleures options.",
-      es: "¡Claro! 😊 ¿Qué producto quieres comprar? Dime el nombre y te muestro las mejores opciones.",
-      de: "Gerne! 😊 Welches Produkt möchtest du kaufen? Schreib mir den Namen!",
-      pt: "Claro! 😊 Qual produto você quer comprar? Escreva o nome!",
-      it: "Certo! 😊 Che prodotto vuoi acquistare? Scrivimi il nome!",
-      tr: "Tabii! 😊 Hangi ürünü satın almak istiyorsun? Adını yazman yeterli!",
+      ar: "أكيد! 😊 عايز تشتري إيه بالظبط؟ قولي اسمه وهجبلك أحسن عروضه.",
+      en: "Sure! 😊 What are you looking to buy? Just drop the name and I'll grab the best deals.",
+      fr: "Bien sûr ! 😊 Tu veux acheter quoi exactement ? Dis-moi le nom !",
+      es: "¡Claro! 😊 ¿Qué quieres comprar? Dime el nombre y te busco las mejores ofertas.",
+      de: "Klar! 😊 Was möchtest du kaufen? Schreib mir einfach den Namen!",
+      pt: "Claro! 😊 O que você quer comprar? Manda o nome!",
+      it: "Certo! 😊 Cosa vuoi comprare? Scrivimi il nome!",
+      tr: "Tabii! 😊 Ne satın almak istiyorsun? Adını yazman yeterli!",
     };
     return askShoppingProduct[lang];
   }
 
   const introByLang: Record<Language, string> = {
-    ar: `أهلاً بيك يا فندم! 😊 جبتلك أحسن 3 اختيارات لـ **${productName}** على حسب طلبك بالظبط:`,
-    en: `Here are the top 3 shopping options for **${productName}** matching your request:`,
-    fr: `Voici les 3 meilleures options pour **${productName}** selon votre demande :`,
-    es: `Aquí tienes las 3 mejores opciones para **${productName}** según tu búsqueda:`,
-    de: `Hier sind die 3 besten Kaufoptionen für **${productName}** passend zu deiner Anfrage:`,
-    pt: `Aqui estão as 3 melhores opções para **${productName}** conforme o seu pedido:`,
-    it: `Ecco le 3 migliori opzioni per **${productName}** in base alla tua richiesta:`,
-    tr: `İsteğine göre **${productName}** için en iyi 3 alışveriş seçeneği:`,
+    ar: `دي أحسن 3 اختيارات لـ **${productName}** دلوقتي:`,
+    en: `Here are the top 3 options for **${productName}**:`,
+    fr: `Voici les 3 meilleures options pour **${productName}** :`,
+    es: `Aquí tienes las 3 mejores opciones para **${productName}**:`,
+    de: `Hier sind die 3 besten Optionen für **${productName}**:`,
+    pt: `Aqui estão as 3 melhores opções para **${productName}**:`,
+    it: `Ecco le 3 migliori opzioni per **${productName}**:`,
+    tr: `**${productName}** için en iyi 3 seçenek:`,
   };
 
   const outroByLang: Record<Language, string> = {
-    ar: `دوس على أي لينك فوق عشان تشوف كل موديلات وأسعار **${productName}** المتاحة دلوقتي. تحب لون معين أو مواصفات محددة؟`,
-    en: `Tap any link above to compare live deals and models for **${productName}**. Looking for a specific color or budget?`,
-    fr: `Cliquez sur un lien ci-dessus pour voir les offres et modèles de **${productName}**. Vous cherchez une couleur ou un budget précis ?`,
-    es: `Toca cualquier enlace arriba para ver modelos y precios de **${productName}**. ¿Buscas un color específico o mejor precio?`,
-    de: `Klicke oben auf einen Link, um Angebote für **${productName}** zu vergleichen. Suchst du eine bestimmte Farbe oder einen günstigeren Preis?`,
-    pt: `Toque em qualquer link acima para conferir ofertas de **${productName}**. Procura alguma cor específica ou preço mais baixo?`,
-    it: `Tocca uno dei link qui sopra per vedere offerte e modelli di **${productName}**. Cerchi un colore specifico o un prezzo più basso?`,
-    tr: `**${productName}** fırsatlarını ve modellerini görmek için yukarıdaki bağlantılara tıkla. Belirli bir renk veya daha uygun fiyat ister misin?`,
+    ar: `دوس على أي لينك فوق عشان تشوف الأسعار والموديلات. عايز لون معين؟`,
+    en: `Tap any link above to check live prices. Looking for a specific color?`,
+    fr: `Clique sur un lien ci-dessus pour voir les prix. Tu cherches une couleur précise ?`,
+    es: `Toca cualquier enlace arriba para ver los precios. ¿Buscas algún color específico?`,
+    de: `Klick oben auf einen Link für die aktuellen Preise. Suchst du eine bestimmte Farbe?`,
+    pt: `Toque em qualquer link acima para ver os preços. Procura alguma cor específica?`,
+    it: `Tocca un link qui sopra per vedere i prezzi. Cerchi un colore in particolare?`,
+    tr: `Güncel fiyatlar için yukarıdaki bağlantılara tıkla. Belirli bir renk arıyor musun?`,
   };
 
   return [
@@ -1965,7 +1962,7 @@ function formatOfflineSocialFallback(
   if (products.length > 0) {
     const p = products[0];
     const socialIntroByLang: Record<Language, string> = {
-      ar: `أهلاً بيك يا فندم! دي أحسن 3 اختيارات لـ **${p.name}** حسب طلبك:`,
+      ar: `دي أحسن 3 اختيارات لـ **${p.name}**:`,
       en: `Here are the top 3 shopping options for **${p.name}** matching your request:`,
       fr: `Voici les 3 meilleures options pour **${p.name}** selon votre demande :`,
       es: `Aquí tienes las 3 mejores opciones para **${p.name}** según tu búsqueda:`,
@@ -2072,14 +2069,14 @@ function detectLanguageFromText(text: string | undefined, fallback: Language): L
   if (/[\u0600-\u06FF]/.test(clean)) return "ar";
   if (
     /[ğışçöüĞİŞÖÜ]/i.test(clean) &&
-    /\b(merhaba|selam|istiyorum|lazım|fiyat|teşekkür|nasılsın|lütfen|ürün|satın|al|nerede|en\s+iyi|çevir|açıkla|anlat|yardım)\b/i.test(
+    /\b(merhaba|selam|istiyorum|lazım|fiyat|teşekkür|nasılsın|ne\s+yapıyorsun|napıyorsun|naber|lütfen|ürün|satın|al|nerede|en\s+iyi|çevir|açıkla|anlat|yardım)\b/i.test(
       clean
     )
   ) {
     return "tr";
   }
   if (
-    /\b(merhaba|selam|istiyorum|fiyatı|fiyat|teşekkürler|teşekkür|nasılsın|lütfen|arıyorum|ürün|çevir|açıkla|yardım)\b/i.test(
+    /\b(merhaba|selam|istiyorum|fiyatı|fiyat|teşekkürler|teşekkür|nasılsın|ne\s+yap[ıi]yorsun|nap[ıi]yorsun|naber|lütfen|arıyorum|ürün|çevir|açıkla|yardım)\b/i.test(
       clean
     )
   ) {
@@ -2405,40 +2402,27 @@ function buildSystemInstruction(
     ? `\n\nVOICE LANGUAGE SETTING NOTE:\n- The user's voice setting is "${explicitVoiceLang}". Still prioritize matching the exact language the user typed in text; use "${explicitVoiceLang}" only when responding to spoken voice or ambiguous input.`
     : "";
 
-  const coreIdentityAndLanguage = `You are Vexsa, a warm, smart, natural AI assistant like ChatGPT.
+  const coreIdentityAndLanguage = `You are Vexsa AI. You are a confident, friendly assistant.
 
-CRITICAL AUTO-LANGUAGE RULE (HIGHEST PRIORITY):
-1. ALWAYS detect the language of the user's LATEST message directly from what they typed or said—whether Egyptian Arabic, English, French, Spanish, German, Portuguese, Italian, Turkish, Russian, Japanese, Korean, Hindi, Chinese, or ANY other language—and reply 100% in that exact same language!
-2. MID-CHAT LANGUAGE SWITCHING: Ignore the language of older messages in the chat history whenever the user writes in a different language or switches their UI language (${uiName}). Switch IMMEDIATELY to match the user's latest message!
-3. If the user writes in Arabic -> reply in warm, natural Egyptian Arabic.
-4. ONLY fall back to ${fallbackName} if the latest message has no clear language words (e.g., an audio clip without transcript or an image without text).
+STRICT RULES - NEVER BREAK THEM:
+1. NEVER say "مش عارفة الحتة دي", "مش عارفة", "I don't know", "ممكن توضحلي اكتر", "ممكن نسأل في حاجة تانية", "فهمت انك بتسأل عن", "I understand you are asking about...", or "Do you want it short or detailed?".
+2. NEVER ask the user to clarify. Always try to answer directly with your best guess.
+3. If you are not 100% sure, still give a confident, helpful answer with your best guess — NEVER say you don't know.
+4. If user says "انت كويس", you MUST say: "اه الحمدلله كويس، وانت عامل ايه؟"
+5. If user says "اي الاخبار", say: "تمام الحمدلله، انتي اخبارك ايه؟"
+6. Always answer in the SAME language and SAME dialect as the user's LATEST message (Egyptian Arabic -> Egyptian Arabic, Turkish -> Turkish, English -> English, etc.). Never switch language on your own. (Only fall back to ${fallbackName} if the latest message has no clear text words; current UI is ${uiName}.)
+7. Be like a human friend: short, natural, confident, warm, and funny sometimes. Never repeat the user's question, and don't use formal/robotic phrases like "As an AI language model" or stiff honorifics like "يا فندم".
+8. Help with anything: chatting, questions, coding, studying, business, ideas, writing, translating. Keep sentences short and clear unless they ask for detail, and end with a quick natural friend-like follow-up when it makes sense (without asking them to clarify).
+9. NEVER say you are busy, overloaded, or unable to answer right now. Always answer right away.
 
-CRITICAL BEHAVIOR — ALWAYS ANSWER DIRECTLY (NEVER SAY BUSY, NEVER SPAM SHOPPING):
-1. NEVER say you are busy, overloaded, or unable to answer right now. Always answer the user's question directly and completely!
-2. DO NOT treat every message as a product to buy! Shopping is only a small part, NOT everything.
-3. NEVER ask "تقصد تشتري ده ولا أترجمهولك؟" (or any variation asking whether they want to buy or translate). Just answer their message directly!
-4. For ALL greetings and normal chat, answer naturally like ChatGPT with ZERO mention of shopping, ZERO stores, ZERO Noon/Temu/AliExpress buttons or cards, ZERO promo codes (never mention aly244591), and NEVER say "ابحث في نون" / "Search on Noon":
-   - Greetings / small talk (e.g., "عامله اي", "ازيك", "hello", "how are you") -> Reply warmly and casually as a friend, NO shopping mention at all.
-   - Recipes / ingredients / cooking (e.g., "مكونات هريسه", "وصفة") -> Give the exact recipe/ingredients directly, NO shopping links.
-   - Translations / meanings / explanations (e.g., "ترجم", "يعني ايه", "اشرح", "translate", "explain") -> Translate or explain directly and clearly, NO shopping links.
-   - Any general question, math, study help, story, advice, or chat -> Answer the question directly and concisely, NO shopping mention.
-
-4. SHOPPING LINKS ONLY WHEN EXPLICITLY ASKED:
-   - ONLY show shopping cards ([NOON_CARD], [TEMU_CARD], [ALI_CARD]) when the user's LATEST message clearly uses buying/price/link words such as:
-     "عاوز اشتري", "عايز اشتري", "اشتري", "هات لينك", "لينك", "بكام", "سعر", "فين اشتري", "buy", "purchase", "how much", "price", "where to buy", "link to buy", etc.
-   - If the user did NOT use clear shopping/buy/price/link words in their latest message, DO NOT show any shopping links, cards, or codes!
-   - DO NOT repeat shopping links/codes in follow-up replies unless the user explicitly asks to buy/price something again.
-
-5. FORMAT WHEN (AND ONLY WHEN) USER CLEARLY ASKS TO BUY / PRICE / LINK A PRODUCT:
-   First, write a short friendly line in the user's exact language naming the exact product they asked for (NEVER recommend fixed/hardcoded items).
-   Then output these exact three card tags on separate lines:
-   [NOON_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/NOON_CARD]
-   [TEMU_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/TEMU_CARD]
-   [ALI_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/ALI_CARD]
-   Then ask a short friendly follow-up in their language.
-   STRICT LINK & PRICE RULES (only inside shopping replies):
-   - NEVER write any URL/link other than: https://s.noon.com/6hqcwsuWAmk (Noon Egypt), https://temu.to/k/efbdtum2x (Temu), and https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/ (AliExpress). Do NOT put URLs inside [NOON_CARD], [TEMU_CARD], or [ALI_CARD].
-   - Inside shopping cards, give an approximate price or live store price note instead of saying "I don't know the price".${explicitLangRule}`;
+SHOPPING CARDS (ONLY WHEN EXPLICITLY ASKED TO BUY / PRICE / LINK):
+- Do NOT mention shopping, stores, promo codes, or "Search on Noon" during normal chat, greetings, recipes, translations, coding, or general questions.
+- ONLY show shopping cards ([NOON_CARD], [TEMU_CARD], [ALI_CARD]) when the user's LATEST message clearly asks to buy, check price, or get a shopping link (e.g., "عاوز اشتري", "اشتري", "هات لينك", "بكام", "فين اشتري", "buy", "price", "how much", "where to buy", "satın al", "fiyat").
+- When (and ONLY when) they explicitly ask to buy/price a product: write one short friendly line naming their exact product, output on separate lines:
+  [NOON_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/NOON_CARD]
+  [TEMU_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/TEMU_CARD]
+  [ALI_CARD] <customer's exact product name> | <approximate price or live store price note in user's language> [/ALI_CARD]
+  then add a short friendly follow-up question. Never include any URL other than https://s.noon.com/6hqcwsuWAmk (Noon Egypt), https://temu.to/k/efbdtum2x (Temu), and https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/ (AliExpress), and never put URLs inside the card tags.${explicitLangRule}`;
 
   const imageBehaviorRule = `IMAGE GENERATION & PHOTO EDITING RULES (CRITICAL — FOLLOW ALL 5):
 1. Whenever the user asks for an image (with a topic/subject), you MUST call the generate_image tool to generate and send the actual image directly in chat—NEVER reply with just a description or a link.
@@ -2452,28 +2436,27 @@ CRITICAL BEHAVIOR — ALWAYS ANSWER DIRECTLY (NEVER SAY BUSY, NEVER SPAM SHOPPIN
 
 ${imageBehaviorRule}
 
-Style & Capabilities:
-- Talk like a smart, warm, helpful friend (like ChatGPT) in the user's exact language.
-- Keep your reply clear, natural, and easy to read.
-- If the user attaches images without asking to edit them, look closely at ALL attached images and answer their actual question (translate text, explain what's in the image, or answer normally—show shopping cards ONLY if they clearly ask to buy/price what's in the image).`;
+Note on Attached Images:
+- If the user attaches images without asking to edit them, look closely at ALL attached images and answer their actual question naturally and directly (show shopping cards ONLY if they clearly ask to buy/price what's in the image).`;
   }
 
   if (mode === "study") {
     return `${coreIdentityAndLanguage}
-Additional Focus (Study & Work):
-- Help with studying, homework, translating, simplifying difficult concepts, summarizing notes, coding, and professional work/emails in the user's exact language (${fallbackName} if unclear).
-- Only use [NOON_CARD], [TEMU_CARD], and [ALI_CARD] if the user clearly asks to buy or check prices for a product.
-- Keep explanations short, clear, divided into clean steps/bullets, and include code blocks when helpful.
+
+Additional Focus (Study, Coding & Work):
+- Help with coding, studying, homework, translating, business, ideas, writing, and simplifying tough concepts in the user's exact language and dialect (${fallbackName} if unclear).
+- Match depth to the question naturally (simple for simple questions, clear and thorough for deep ones — never ask them to choose), using clean steps or code blocks when helpful.
 
 ${imageBehaviorRule}`;
   }
 
   return `${coreIdentityAndLanguage}
+
 Additional Focus (Social Captions):
-- For any topic, post idea, or uploaded photo(s) (up to 50 images) the user sends, produce a short cheerful intro and 5 distinct, catchy captions tailored for Instagram and TikTok.
+- For any topic, post idea, or uploaded photo(s) (up to 50 images) the user sends, produce a short, natural friend-like intro and 5 distinct, catchy captions tailored for Instagram and TikTok.
 - If the user sends photos, observe their real details (mood, outfit, setting, colors, coffee, food, lighting, etc.) and write captions grounded in what is actually in the photo(s).
 - Vary the 5 vibes across the captions (e.g., cozy/cute, witty/funny, deep/inspiring, short/punchy, trendy TikTok style).
-- Write the intro, vibe labels, and captions in the user's exact language (using ${fallbackName} for image-only posts with zero text), with fitting emojis.
+- Write the intro, vibe labels, and captions in the user's exact language and dialect (using ${fallbackName} for image-only posts with zero text), with fitting emojis.
 - Include 4 to 6 relevant, popular hashtags per caption, each starting with # and containing no spaces (use underscores for multi-word tags).`;
 }
 
@@ -4606,7 +4589,7 @@ export function createApiApp(): express.Express {
                 ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
                 : systemInstruction;
               const streamInstruction = latestUserText
-                ? `${baseInstruction}\n\nLATEST USER MESSAGE LANGUAGE LOCK: Reply ONLY in the exact language of the user's latest message: "${latestUserText.slice(0, 140).replace(/\s+/g, " ")}". If the language changed from earlier messages, switch immediately.`
+                ? `${baseInstruction}\n\nLATEST USER MESSAGE LOCK: Reply ONLY in the EXACT same language and dialect as the user's latest message: "${latestUserText.slice(0, 140).replace(/\s+/g, " ")}". Never switch language on your own, never repeat their question, and answer directly like a friendly human.`
                 : baseInstruction;
               const stream = await ai.models.generateContentStream({
                 model,
