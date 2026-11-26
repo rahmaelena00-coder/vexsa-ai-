@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 import { MessageImage } from "../types";
 import { UiStrings } from "../i18n";
-import { ArticleAdsterraNativeBanner } from "./AdsterraNativeBanner";
 
 const MAX_INLINE_COMPOSER_THUMBS = 6;
 
@@ -514,15 +513,10 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
         </form>
 
         {showHomepageBanners && (
-          <>
-            <ArticleAdsterraNativeBanner
-              postSlug="homepage"
-              className="mx-auto mt-3 mb-1 w-full max-w-3xl overflow-x-hidden relative z-0 clear-both"
-            />
-            <div
-              dir="ltr"
-              className="relative z-0 mx-auto mt-2 w-full max-w-3xl flex flex-col gap-2.5"
-            >
+          <div
+            dir="ltr"
+            className="relative z-0 mx-auto mt-3 w-full max-w-3xl flex flex-col gap-2.5"
+          >
             <a
               href="https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/"
               target="_blank"
@@ -555,8 +549,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 <span dir="auto" className="break-words">{t.noonOffersBtn}</span>
               </a>
             </div>
-            </div>
-          </>
+          </div>
         )}
 
         {galleryModalOpen && (

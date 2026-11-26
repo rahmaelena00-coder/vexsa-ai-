@@ -3,7 +3,6 @@ import { Check, ChevronDown, Globe, LogIn } from "lucide-react";
 import { Language } from "../types";
 import { LANGUAGE_OPTIONS, UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
-import { AdsterraNativeBanner } from "./AdsterraNativeBanner";
 
 export const VEXSA_COVER_IMAGE_URL =
   "/assets/aistudio/Meta_AI_916844397_2178807099666085_3191645054972267352_n_20261118_160320_48117c90.webp";
@@ -124,8 +123,6 @@ export const SplashCoverView: React.FC<SplashCoverViewProps> = ({
           />
         </div>
       </main>
-
-      <AdsterraNativeBanner />
 
       {/* Bottom Actions: Login & Install App */}
       <footer className="w-full max-w-sm mx-auto px-5 pb-6 sm:pb-8 flex flex-col gap-2.5 shrink-0">

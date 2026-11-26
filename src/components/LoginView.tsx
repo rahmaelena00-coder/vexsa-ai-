@@ -17,7 +17,8 @@ import {
 import { Language, UserProfile } from "../types";
 import { LANGUAGE_OPTIONS, UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
-import { AdsterraNativeBanner } from "./AdsterraNativeBanner";
+import { ThemeToggleButton } from "./ThemeToggleButton";
+import { Theme, ThemePreference } from "../hooks/useTheme";
 import { mapSupabaseUser, supabase } from "../lib/supabase";
 import {
   ALL_COUNTRIES,
@@ -31,6 +32,9 @@ interface LoginViewProps {
   onChangeLanguage: (lang: Language) => void;
   onAuthSuccess: (user: UserProfile, token: string) => void;
   onOpenDisclaimer?: () => void;
+  theme?: Theme;
+  themePreference?: ThemePreference;
+  onToggleTheme?: () => void;
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
@@ -38,6 +42,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onChangeLanguage,
   onAuthSuccess,
   onOpenDisclaimer,
+  theme = "dark",
+  themePreference = "auto",
+  onToggleTheme,
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
@@ -407,8 +414,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </span>
           </div>
 
-          {/* Top-Right: Download Vexsa App + Login Button */}
+          {/* Top-Right: Theme Toggle + Download Vexsa App + Login Button */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            {onToggleTheme && (
+              <ThemeToggleButton
+                theme={theme}
+                preference={themePreference}
+                onToggle={onToggleTheme}
+                language={language}
+              />
+            )}
             <PWAInstallButton language={language} variant="header" />
             <button
               type="button"
@@ -785,10 +800,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </div>
         </div>
       </main>
-
-      <div className="relative z-10 w-full">
-        <AdsterraNativeBanner />
-      </div>
 
       {onOpenDisclaimer && (
         <footer

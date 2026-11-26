@@ -68,6 +68,29 @@
   --w-overlay: #000000;
 }
 
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) {
+    color-scheme: light;
+    --w-bg: #FFFFFF;
+    --w-text: #000000;
+    --w-text-muted: #525252;
+    --w-card: #F5F5F5;
+    --w-card-alt: #EBEBEB;
+    --w-border: #E5E5E5;
+    --w-btn: #000000;
+    --w-btn-hover: #262626;
+    --w-btn-text: #FFFFFF;
+    --w-user-bg: #000000;
+    --w-user-text: #FFFFFF;
+    --w-assistant-bg: #F5F5F5;
+    --w-assistant-text: #000000;
+    --w-danger-bg: #F5F5F5;
+    --w-danger-border: #E5E5E5;
+    --w-danger-text: #000000;
+    --w-overlay: #000000;
+  }
+}
+
 @layer base {
   html {
     font-size: 16px;

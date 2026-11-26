@@ -9,11 +9,8 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { BLOG_POSTS, BlogPost } from "../data/blogPosts";
-import { Theme } from "../hooks/useTheme";
-import {
-  ArticleAdsterraBanner300x250,
-  ArticleAdsterraNativeBanner,
-} from "./AdsterraNativeBanner";
+import { Theme, ThemePreference } from "../hooks/useTheme";
+import { ThemeToggleButton } from "./ThemeToggleButton";
 
 const POSTS_PER_PAGE = 6;
 const TOTAL_PAGES = Math.ceil(BLOG_POSTS.length / POSTS_PER_PAGE);
@@ -117,6 +114,7 @@ const LazyBlogCard: React.FC<LazyBlogCardProps> = React.memo(
 
 interface BlogViewProps {
   theme?: Theme;
+  themePreference?: ThemePreference;
   onToggleTheme?: () => void;
   selectedSlug: string | null;
   onSelectPost: (slug: string | null) => void;
@@ -124,6 +122,9 @@ interface BlogViewProps {
 }
 
 export const BlogView: React.FC<BlogViewProps> = ({
+  theme = "dark",
+  themePreference = "auto",
+  onToggleTheme,
   selectedSlug,
   onSelectPost,
   onBackHome,
@@ -194,13 +195,23 @@ export const BlogView: React.FC<BlogViewProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={onBackHome}
-            className="w-btn-secondary rounded-full text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 min-h-[40px] px-4"
-          >
-            Back to Home
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onToggleTheme && (
+              <ThemeToggleButton
+                theme={theme}
+                preference={themePreference}
+                onToggle={onToggleTheme}
+                language="en"
+              />
+            )}
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="w-btn-secondary rounded-full text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 min-h-[40px] px-4"
+            >
+              Back to Home
+            </button>
+          </div>
         </div>
       </header>
 
@@ -288,38 +299,9 @@ export const BlogView: React.FC<BlogViewProps> = ({
 
                 <hr className="w-divider my-8" />
 
-                <div className="max-w-[65ch] space-y-6 text-base sm:text-lg text-[#000000] dark:text-[#FFFFFF] leading-[1.9]">
-                  {(() => {
-                    const paragraphs = selectedPost.content
-                      .split(/\n\n+/)
-                      .filter((p) => p.trim().length > 0);
-                    const firstTwo = paragraphs.slice(0, 2);
-                    const rest = paragraphs.slice(2);
-                    return (
-                      <>
-                        {firstTwo.map((paragraph, idx) => (
-                          <p key={`p-top-${idx}`} className="whitespace-pre-line">
-                            {paragraph}
-                          </p>
-                        ))}
-                        <ArticleAdsterraNativeBanner
-                          key={`native-${selectedPost.slug}`}
-                          postSlug={selectedPost.slug}
-                        />
-                        {rest.map((paragraph, idx) => (
-                          <p key={`p-rest-${idx}`} className="whitespace-pre-line">
-                            {paragraph}
-                          </p>
-                        ))}
-                      </>
-                    );
-                  })()}
+                <div className="max-w-[65ch] text-base sm:text-lg text-[#000000] dark:text-[#FFFFFF] leading-[1.9] whitespace-pre-line">
+                  {selectedPost.content}
                 </div>
-
-                <ArticleAdsterraBanner300x250
-                  key={`banner-${selectedPost.slug}`}
-                  postSlug={selectedPost.slug}
-                />
 
                 <hr className="w-divider my-10" />
 

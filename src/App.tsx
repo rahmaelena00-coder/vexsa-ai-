@@ -45,7 +45,7 @@ import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
-import { AdsterraNativeBanner } from "./components/AdsterraNativeBanner";
+import { ThemeToggleButton } from "./components/ThemeToggleButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
@@ -459,7 +459,7 @@ async function processImageFile(
 }
 
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, preference: themePreference, setThemePreference, toggleTheme } = useTheme();
   const [visitorId] = useState<string>(() => getOrCreateVisitorId());
   const [user, setUser] = useState<UserProfile | null>(() => loadUserProfile());
   const [showSplashCover, setShowSplashCover] = useState<boolean>(() => !loadUserProfile());
@@ -3141,6 +3141,7 @@ export default function App() {
           onSelectPost={(slug) => openBlogPage(slug)}
           onBackHome={goHomePage}
           theme={theme}
+          themePreference={themePreference}
           onToggleTheme={toggleTheme}
         />
       </Suspense>
@@ -3163,6 +3164,9 @@ export default function App() {
         language={language}
         onChangeLanguage={handleManualLanguageChange}
         onOpenDisclaimer={openDisclaimerPage}
+        theme={theme}
+        themePreference={themePreference}
+        onToggleTheme={toggleTheme}
         onAuthSuccess={(profile, token) => {
           setShowSplashCover(false);
           handleAuthSuccess(profile, token);
@@ -3197,6 +3201,8 @@ export default function App() {
         onOpenBlogPost={(slug) => openBlogPage(slug)}
         isAdmin={isAdmin}
         onOpenAdmin={openAdminPage}
+        themePreference={themePreference}
+        onSelectThemePreference={setThemePreference}
       />
 
       {/* Main Chat Column */}
@@ -3341,6 +3347,12 @@ export default function App() {
                   <span className="hidden md:inline">{t.adminDashboard}</span>
                 </button>
               )}
+              <ThemeToggleButton
+                theme={theme}
+                preference={themePreference}
+                onToggle={toggleTheme}
+                language={language}
+              />
               <PWAInstallButton language={language} variant="header" />
               <button
                 type="button"
@@ -3383,11 +3395,7 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="mt-5 w-full">
-                <AdsterraNativeBanner />
-              </div>
-
-              <footer className="mt-4 w-full max-w-2xl mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs w-muted">
+              <footer className="mt-6 w-full max-w-2xl mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs w-muted">
                 <button
                   type="button"
                   onClick={openAboutPage}

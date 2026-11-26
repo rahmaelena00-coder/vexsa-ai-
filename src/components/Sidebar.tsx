@@ -9,17 +9,21 @@ import {
   LogOut,
   Mail,
   MessageCircleHeart,
+  Monitor,
+  Moon,
   Plus,
   ScrollText,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Sun,
   Trash2,
   X,
 } from "lucide-react";
 import { ChatMode, Conversation, Language } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { BLOG_POSTS } from "../data/blogPosts";
+import { ThemePreference } from "../hooks/useTheme";
 import {
   loadSpeechLanguagePreference,
   saveSpeechLanguagePreference,
@@ -48,6 +52,8 @@ interface SidebarProps {
   onOpenBlogPost?: (slug: string) => void;
   isAdmin?: boolean;
   onOpenAdmin?: () => void;
+  themePreference?: ThemePreference;
+  onSelectThemePreference?: (pref: ThemePreference) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
@@ -71,6 +77,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onOpenBlogPost,
   isAdmin = false,
   onOpenAdmin,
+  themePreference = "auto",
+  onSelectThemePreference,
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
@@ -295,6 +303,41 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     ))}
                   </select>
                 </div>
+
+                {onSelectThemePreference && (
+                  <div className="w-card rounded-2xl border px-3 py-2.5 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#000000] dark:text-[#FFFFFF]">
+                      <Monitor className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.themeLabel}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: "auto" as const, label: t.themeAuto, Icon: Monitor },
+                          { id: "light" as const, label: t.themeLight, Icon: Sun },
+                          { id: "dark" as const, label: t.themeDark, Icon: Moon },
+                        ] as const
+                      ).map(({ id, label, Icon }) => {
+                        const active = themePreference === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            tabIndex={isOpen ? 0 : -1}
+                            aria-pressed={active}
+                            onClick={() => onSelectThemePreference(id)}
+                            className={`inline-flex items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-bold min-h-[36px] cursor-pointer transition-colors ${
+                              active ? "w-btn-primary" : "w-btn-secondary"
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="w-divider pt-3 border-t space-y-1.5">

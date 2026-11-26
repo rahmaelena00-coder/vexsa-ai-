@@ -122,6 +122,10 @@ export interface UiStrings {
   autoPhoneLangOption: string;
   switchToLight: string;
   switchToDark: string;
+  themeLabel: string;
+  themeAuto: string;
+  themeLight: string;
+  themeDark: string;
   downloadApp: string;
   installActionBtn: string;
   installPromptTitle: string;
@@ -286,6 +290,10 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     autoPhoneLangOption: "تلقائي (لغة الهاتف)",
     switchToLight: "التبديل للوضع الفاتح",
     switchToDark: "التبديل للوضع الداكن",
+    themeLabel: "المظهر",
+    themeAuto: "تلقائي",
+    themeLight: "فاتح",
+    themeDark: "داكن",
     downloadApp: "تحميل تطبيق فيكسا",
     installActionBtn: "تثبيت الآن",
     installPromptTitle: "تثبيت تطبيق Vexsa",
@@ -472,6 +480,10 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     autoPhoneLangOption: "Auto (Phone Language)",
     switchToLight: "Switch to Light Mode",
     switchToDark: "Switch to Dark Mode",
+    themeLabel: "Appearance",
+    themeAuto: "Auto",
+    themeLight: "Light",
+    themeDark: "Dark",
     downloadApp: "Download Vexsa App",
     installActionBtn: "Install Now",
     installPromptTitle: "Install Vexsa App",
@@ -659,6 +671,10 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     autoPhoneLangOption: "Auto (Langue du téléphone)",
     switchToLight: "Passer en mode clair",
     switchToDark: "Passer en mode sombre",
+    themeLabel: "Thème",
+    themeAuto: "Auto",
+    themeLight: "Clair",
+    themeDark: "Sombre",
     downloadApp: "Télécharger Vexsa",
     installActionBtn: "Installer",
     installPromptTitle: "Installer Vexsa AI",
@@ -846,6 +862,10 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     autoPhoneLangOption: "Auto (Idioma del teléfono)",
     switchToLight: "Cambiar a modo claro",
     switchToDark: "Cambiar a modo oscuro",
+    themeLabel: "Apariencia",
+    themeAuto: "Auto",
+    themeLight: "Claro",
+    themeDark: "Oscuro",
     downloadApp: "Descargar App Vexsa",
     installActionBtn: "Instalar ahora",
     installPromptTitle: "Instalar App Vexsa",
@@ -1033,6 +1053,10 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     autoPhoneLangOption: "Auto (Gerätesprache)",
     switchToLight: "Zum hellen Modus wechseln",
     switchToDark: "Zum dunklen Modus wechseln",
+    themeLabel: "Design",
+    themeAuto: "Auto",
+    themeLight: "Hell",
+    themeDark: "Dunkel",
     downloadApp: "Vexsa-App laden",
     installActionBtn: "Jetzt installieren",
     installPromptTitle: "Vexsa App installieren",
@@ -1219,6 +1243,10 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     autoPhoneLangOption: "Auto (Idioma do telefone)",
     switchToLight: "Modo claro",
     switchToDark: "Modo escuro",
+    themeLabel: "Aparência",
+    themeAuto: "Auto",
+    themeLight: "Claro",
+    themeDark: "Escuro",
     downloadApp: "Baixar App Vexsa",
     installActionBtn: "Instalar agora",
     installPromptTitle: "Instalar App Vexsa",
@@ -1405,6 +1433,10 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     autoPhoneLangOption: "Auto (Lingua del telefono)",
     switchToLight: "Passa al tema chiaro",
     switchToDark: "Passa al tema scuro",
+    themeLabel: "Aspetto",
+    themeAuto: "Auto",
+    themeLight: "Chiaro",
+    themeDark: "Scuro",
     downloadApp: "Scarica App Vexsa",
     installActionBtn: "Installa ora",
     installPromptTitle: "Installa App Vexsa",
@@ -1591,6 +1623,10 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     autoPhoneLangOption: "Otomatik (Telefon Dili)",
     switchToLight: "Açık tema",
     switchToDark: "Koyu tema",
+    themeLabel: "Tema",
+    themeAuto: "Otomatik",
+    themeLight: "Açık",
+    themeDark: "Koyu",
     downloadApp: "Vexsa İndir",
     installActionBtn: "Şimdi Kur",
     installPromptTitle: "Vexsa Uygulamasını Kur",
