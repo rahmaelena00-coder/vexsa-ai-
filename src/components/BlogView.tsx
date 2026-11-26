@@ -14,6 +14,83 @@ import { Theme } from "../hooks/useTheme";
 const POSTS_PER_PAGE = 6;
 const TOTAL_PAGES = Math.ceil(BLOG_POSTS.length / POSTS_PER_PAGE);
 
+const ArticleAdsterraNativeBanner: React.FC<{ postSlug: string }> = ({
+  postSlug,
+}) => {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    const container = wrapper?.querySelector<HTMLDivElement>(
+      "#container-f3faec6e8986a37a596907651da3df16"
+    );
+    if (!wrapper || !container || typeof document === "undefined") return;
+
+    container.innerHTML = "";
+    const existingScript = wrapper.querySelector(
+      'script[src="https://bicea.org/21/f3faec6e8986a37a596907651da3df16"]'
+    );
+    existingScript?.remove();
+
+    const script = document.createElement("script");
+    script.async = true;
+    script.setAttribute("fetchpriority", "high");
+    script.setAttribute("data-cfasync", "false");
+    script.src = "https://bicea.org/21/f3faec6e8986a37a596907651da3df16";
+    wrapper.insertBefore(script, container);
+
+    return () => {
+      script.remove();
+      container.innerHTML = "";
+    };
+  }, [postSlug]);
+
+  return (
+    <div
+      ref={wrapperRef}
+      className="my-6 w-full max-w-full overflow-x-hidden relative z-0 clear-both"
+    >
+      <div id="container-f3faec6e8986a37a596907651da3df16" />
+    </div>
+  );
+};
+
+const ArticleAdsterraBanner300x250: React.FC<{ postSlug: string }> = ({
+  postSlug,
+}) => {
+  const slotRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const slot = slotRef.current;
+    if (!slot || typeof document === "undefined") return;
+
+    slot.innerHTML = "";
+
+    const configScript = document.createElement("script");
+    configScript.text = `atOptions = {\n    'key' : '6c950a61c618cb0f3dcd4afa0f1957b9',\n    'format' : 'iframe',\n    'height' : 250,\n    'width' : 300,\n    'params' : {}\n  };`;
+
+    const invokeScript = document.createElement("script");
+    invokeScript.setAttribute("data-cfasync", "false");
+    invokeScript.src = "https://bicea.org/22/6c950a61c618cb0f3dcd4afa0f1957b9";
+
+    slot.appendChild(configScript);
+    slot.appendChild(invokeScript);
+
+    return () => {
+      slot.innerHTML = "";
+    };
+  }, [postSlug]);
+
+  return (
+    <div className="mt-8 w-full max-w-full flex justify-center overflow-x-hidden relative z-0 clear-both">
+      <div
+        ref={slotRef}
+        className="w-full max-w-[300px] min-h-[250px] flex justify-center items-center overflow-hidden"
+      />
+    </div>
+  );
+};
+
 interface LazyBlogCardProps {
   post: BlogPost;
   onSelect: (slug: string) => void;
@@ -284,9 +361,32 @@ export const BlogView: React.FC<BlogViewProps> = ({
 
                 <hr className="w-divider my-8" />
 
-                <div className="max-w-[65ch] text-base sm:text-lg text-[#000000] dark:text-[#FFFFFF] leading-[1.9] whitespace-pre-line">
-                  {selectedPost.content}
+                <div className="max-w-[65ch] space-y-6 text-base sm:text-lg text-[#000000] dark:text-[#FFFFFF] leading-[1.9]">
+                  {(() => {
+                    const paragraphs = selectedPost.content
+                      .split(/\n\n+/)
+                      .filter((p) => p.trim().length > 0);
+                    const firstTwo = paragraphs.slice(0, 2);
+                    const rest = paragraphs.slice(2);
+                    return (
+                      <>
+                        {firstTwo.map((paragraph, idx) => (
+                          <p key={`p-top-${idx}`} className="whitespace-pre-line">
+                            {paragraph}
+                          </p>
+                        ))}
+                        <ArticleAdsterraNativeBanner postSlug={selectedPost.slug} />
+                        {rest.map((paragraph, idx) => (
+                          <p key={`p-rest-${idx}`} className="whitespace-pre-line">
+                            {paragraph}
+                          </p>
+                        ))}
+                      </>
+                    );
+                  })()}
                 </div>
+
+                <ArticleAdsterraBanner300x250 postSlug={selectedPost.slug} />
 
                 <hr className="w-divider my-10" />
 

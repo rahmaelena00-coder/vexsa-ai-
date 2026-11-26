@@ -10,7 +10,11 @@ const ADSTERRA_BANNER_DOMAIN = (
 const BLOCKED_AD_PATTERN =
   /(ukrain|ukrainian|russian\s*girls?|hot\s*girls?|meet\s*(?:girls?|women|singles)|dating|hookup|flirt|lonely|singles?|bride|marry\s*me|mature\s*women|milf|camgirl|onlyfans|porn|xxx|nsfw|erotic|escort|nude|adult|18\+|casino|betting|1xbet|melbet|bet365|mostbet|slots|jackpot|roulette|poker|gambl|sportsbook|spin\s*to\s*win|virus\s*detected|phone\s*is\s*infected|download\s*apk|\.apk\b|cleaner\s*pro|زواج|بنات|فتيات|أوكرانيا|اوكرانيا|روسيات|تعارف|مواعدة|دردشة\s*بنات|للكبار|كازينو|مراهنات|قمار|رهان)/i;
 
-const BLOCKED_SCRIPT_HOSTS = /(bicea\.org|effectivegatecpm|profitablegate|social[-_]?bar|popunder)/i;
+const ARTICLE_NATIVE_BANNER_SRC = "https://bicea.org/21/f3faec6e8986a37a596907651da3df16";
+const ARTICLE_BANNER_300X250_SRC = "https://bicea.org/22/6c950a61c618cb0f3dcd4afa0f1957b9";
+const ARTICLE_NATIVE_BANNER_CONTAINER_ID = "container-f3faec6e8986a37a596907651da3df16";
+
+const BLOCKED_SCRIPT_HOSTS = /(effectivegatecpm|profitablegate|social[-_]?bar|popunder)/i;
 
 let globalBodyGuardInstalled = false;
 
@@ -23,10 +27,18 @@ function installAntiSocialBarGuard(): void {
       void document.exitPictureInPicture().catch(() => {});
     }
 
-    // Strip any Social Bar / Popunder / bicea scripts if injected dynamically or cached
+    // Strip any Social Bar / Popunder scripts if injected dynamically or cached (keep whitelisted article banners)
     document.querySelectorAll("script").forEach((s) => {
       const src = s.getAttribute("src") || "";
-      if (BLOCKED_SCRIPT_HOSTS.test(src) || /\/21\/f3faec6e8986a37a596907651da3df16|1d14dcf1eeb8d4f9a8e8a3c6d4cae6cf/i.test(src)) {
+      if (
+        src === ARTICLE_NATIVE_BANNER_SRC ||
+        src.startsWith(`${ARTICLE_NATIVE_BANNER_SRC}?`) ||
+        src === ARTICLE_BANNER_300X250_SRC ||
+        src.startsWith(`${ARTICLE_BANNER_300X250_SRC}?`)
+      ) {
+        return;
+      }
+      if (BLOCKED_SCRIPT_HOSTS.test(src) || /1d14dcf1eeb8d4f9a8e8a3c6d4cae6cf/i.test(src)) {
         s.remove();
       }
     });
@@ -54,6 +66,7 @@ function installAntiSocialBarGuard(): void {
       if (!(child instanceof HTMLElement)) continue;
       if (
         child.id === "root" ||
+        child.id === ARTICLE_NATIVE_BANNER_CONTAINER_ID ||
         child.tagName === "A" ||
         child.tagName === "STYLE" ||
         child.tagName === "LINK" ||
@@ -64,7 +77,11 @@ function installAntiSocialBarGuard(): void {
       ) {
         continue;
       }
-      if (child.querySelector('[role="dialog"], [role="alertdialog"], [data-wameed-sidebar]')) {
+      if (
+        child.querySelector(
+          `[role="dialog"], [role="alertdialog"], [data-wameed-sidebar], #${ARTICLE_NATIVE_BANNER_CONTAINER_ID}`
+        )
+      ) {
         continue;
       }
 

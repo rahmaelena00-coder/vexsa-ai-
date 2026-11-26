@@ -1285,7 +1285,7 @@ const PLACEHOLDER_API_KEYS = new Set([
   "REPLACE_WITH_GEMINI_API_KEY",
 ]);
 
-const QUOTA_EXHAUSTED_USER_MESSAGE = "خلصت محاولاتي النهاردة، جربي بعد ساعة";
+const CONNECTION_RETRY_USER_MESSAGE = "حصل مشكلة في الاتصال، دوس جرب تاني";
 
 function readValidEnvKey(name: string): string | undefined {
   const raw = process.env[name];
@@ -1401,17 +1401,28 @@ function mightNeedImageTool(text: string, hasImages: boolean): boolean {
 
 function is503OrTransientUnavailable(err: unknown): boolean {
   const status = (err as { status?: unknown })?.status;
-  if (status === 503) return true;
+  if (status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
   const raw = extractRealGeminiError(err).toLowerCase();
   return (
+    raw.includes("500") ||
+    raw.includes("502") ||
     raw.includes("503") ||
+    raw.includes("504") ||
+    raw.includes("internal") ||
     raw.includes("unavailable") ||
     raw.includes("overloaded") ||
     raw.includes("high demand") ||
     raw.includes("service unavailable") ||
     raw.includes("timed out") ||
     raw.includes("aborted") ||
-    raw.includes("aborterror")
+    raw.includes("aborterror") ||
+    raw.includes("etimedout") ||
+    raw.includes("econnreset") ||
+    raw.includes("econnrefused") ||
+    raw.includes("fetch failed") ||
+    raw.includes("network")
   );
 }
 
@@ -2069,11 +2080,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: string;
     emptyPayload: string;
     paidImageKey: string;
-    apiKeyError: string;
     rateLimitImage: string;
-    rateLimitChat: string;
     imageFailed: string;
-    chatFailed: string;
     socialVibeFallback: string;
   }
 > = {
@@ -2083,11 +2091,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: "اكتب رسالة أو ابعت صورة الأول عشان نبدأ!",
     emptyPayload: "الرسالة فاضية، اكتبلي حاجة أو ابعت صورة!",
     paidImageKey: "خدمة إنشاء الصور تحتاج إلى مفتاح API مفعّل عليه الفوترة أو رصيد متاح.",
-    apiKeyError: "ابعت رسالتك مرة تانية وهجاوبك فوراً 🔮",
     rateLimitImage: "حاول إنشاء الصورة مرة أخرى بعد لحظة.",
-    rateLimitChat: "ابعت رسالتك مرة تانية وهجاوبك فوراً 🔮",
     imageFailed: "فشل إنشاء الصورة، حاول مرة أخرى.",
-    chatFailed: "حصلت مشكلة بسيطة وأنا بفكر، جرب تبعت رسالتك تاني!",
     socialVibeFallback: "مميز",
   },
   en: {
@@ -2096,11 +2101,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Write a message or attach an image first to get started!",
     emptyPayload: "Your message is empty—type something or attach an image!",
     paidImageKey: "Image generation requires a billing-enabled Gemini API key.",
-    apiKeyError: "Please send your message again and I will reply right away 🔮",
     rateLimitImage: "Please try generating the image again in a moment.",
-    rateLimitChat: "Please send your message again and I will reply right away 🔮",
     imageFailed: "Image failed, please try again.",
-    chatFailed: "Something went wrong while thinking—please try sending your message again!",
     socialVibeFallback: "Featured",
   },
   fr: {
@@ -2109,11 +2111,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Écris un message ou joins une image pour commencer !",
     emptyPayload: "Le message est vide, écris quelque chose ou joins une image !",
     paidImageKey: "La génération d'images nécessite une clé API Gemini avec facturation activée.",
-    apiKeyError: "Renvoyez votre message et je vous répondrai tout de suite 🔮",
     rateLimitImage: "Veuillez réessayer de créer l'image dans un instant.",
-    rateLimitChat: "Renvoyez votre message et je vous répondrai tout de suite 🔮",
     imageFailed: "Échec de l'image, veuillez réessayer.",
-    chatFailed: "Un petit problème est survenu, veuillez renvoyer votre message !",
     socialVibeFallback: "Original",
   },
   es: {
@@ -2122,11 +2121,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Escribe un mensaje o adjunta una imagen primero para empezar.",
     emptyPayload: "Tu mensaje está vacío: escribe algo o adjunta una imagen.",
     paidImageKey: "La generación de imágenes requiere una clave API con facturación activa.",
-    apiKeyError: "Vuelve a enviar tu mensaje y te responderé al instante 🔮",
     rateLimitImage: "Intenta generar la imagen de nuevo en un momento.",
-    rateLimitChat: "Vuelve a enviar tu mensaje y te responderé al instante 🔮",
     imageFailed: "No se pudo crear la imagen, inténtalo de nuevo.",
-    chatFailed: "Ocurrió un problema; por favor vuelve a enviar tu mensaje.",
     socialVibeFallback: "Destacado",
   },
   de: {
@@ -2135,11 +2131,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Schreib eine Nachricht oder füge ein Bild hinzu, um zu starten!",
     emptyPayload: "Deine Nachricht ist leer – schreib etwas oder hänge ein Bild an!",
     paidImageKey: "Für die Bilderzeugung ist ein API-Schlüssel mit Abrechnung erforderlich.",
-    apiKeyError: "Sende deine Nachricht bitte noch einmal, dann antworte ich sofort 🔮",
     rateLimitImage: "Bitte versuche die Bilderzeugung gleich noch einmal.",
-    rateLimitChat: "Sende deine Nachricht bitte noch einmal, dann antworte ich sofort 🔮",
     imageFailed: "Bild konnte nicht erstellt werden, bitte versuche es erneut.",
-    chatFailed: "Etwas ist schiefgelaufen – sende deine Nachricht bitte noch einmal!",
     socialVibeFallback: "Highlight",
   },
   pt: {
@@ -2148,11 +2141,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Escreva uma mensagem ou envie uma imagem para começar!",
     emptyPayload: "Sua mensagem está vazia — escreva algo ou anexe uma imagem!",
     paidImageKey: "A geração de imagens requer uma chave API com faturamento ativo.",
-    apiKeyError: "Envie sua mensagem novamente e responderei imediatamente 🔮",
     rateLimitImage: "Tente gerar a imagem novamente em instantes.",
-    rateLimitChat: "Envie sua mensagem novamente e responderei imediatamente 🔮",
     imageFailed: "Falha ao criar imagem, tente novamente.",
-    chatFailed: "Algo deu errado — tente enviar sua mensagem novamente!",
     socialVibeFallback: "Destaque",
   },
   it: {
@@ -2161,11 +2151,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Scrivi un messaggio o allega un'immagine per iniziare!",
     emptyPayload: "Il messaggio è vuoto: scrivi qualcosa o allega un'immagine!",
     paidImageKey: "La generazione di immagini richiede una chiave API con fatturazione attiva.",
-    apiKeyError: "Invia di nuovo il messaggio e ti risponderò subito 🔮",
     rateLimitImage: "Riprova a creare l'immagine tra un attimo.",
-    rateLimitChat: "Invia di nuovo il messaggio e ti risponderò subito 🔮",
     imageFailed: "Creazione immagine non riuscita, riprova.",
-    chatFailed: "Qualcosa è andato storto — prova a inviare di nuovo il messaggio!",
     socialVibeFallback: "In evidenza",
   },
   tr: {
@@ -2174,11 +2161,8 @@ const SERVER_MESSAGES: Record<
     emptyChat: "Başlamak için bir mesaj yaz veya görsel ekle!",
     emptyPayload: "Mesajın boş — bir şeyler yaz veya görsel ekle!",
     paidImageKey: "Görsel oluşturma için faturalandırması etkin bir API anahtarı gerekir.",
-    apiKeyError: "Mesajını tekrar gönder, hemen yanıtlayayım 🔮",
     rateLimitImage: "Lütfen birazdan görseli tekrar oluşturmayı dene.",
-    rateLimitChat: "Mesajını tekrar gönder, hemen yanıtlayayım 🔮",
     imageFailed: "Görsel oluşturulamadı, lütfen tekrar dene.",
-    chatFailed: "Bir sorun oluştu — lütfen mesajını tekrar gönder!",
     socialVibeFallback: "Öne Çıkan",
   },
 };
@@ -2225,24 +2209,32 @@ function extractRealGeminiError(err: unknown): string {
   return meta && !current.includes(meta) ? `${current} (${meta})` : current;
 }
 
-const BUSY_RETRY_USER_MESSAGE: Record<Language, string> = {
-  ar: "فيكسا مشغول لحظة واحدة، ابعت رسالتك تاني وهرد عليك علطول 🔮",
-  en: "Vexsa is momentarily busy — please send your message again and I'll reply right away 🔮",
-  fr: "Vexsa est occupé un instant — renvoyez votre message et je réponds tout de suite 🔮",
-  es: "Vexsa está ocupado un momento — envía tu mensaje de nuevo y te respondo enseguida 🔮",
-  de: "Vexsa ist kurz beschäftigt — sende deine Nachricht nochmal und ich antworte sofort 🔮",
-  pt: "Vexsa está ocupado por um instante — envie sua mensagem novamente que respondo já 🔮",
-  it: "Vexsa è occupato un attimo — invia di nuovo il messaggio e ti rispondo subito 🔮",
-  tr: "Vexsa şu an bir an meşgul — mesajını tekrar gönder, hemen yanıtlayayım 🔮",
-};
+function extractErrorCode(err: unknown, realMessage: string): string | number {
+  const status = (err as { status?: unknown })?.status;
+  if (typeof status === "number" && Number.isFinite(status)) return status;
+  const code = (err as { code?: unknown })?.code;
+  if (typeof code === "string" || typeof code === "number") return code;
+  const httpMatch = realMessage.match(/\b(400|401|403|404|408|429|500|502|503|504)\b/);
+  if (httpMatch) return Number(httpMatch[1]);
+  if (realMessage.toLowerCase().includes("timed out")) return "TIMEOUT";
+  return "UNKNOWN";
+}
 
 function formatApiError(
   err: unknown,
   lang: Language,
-  _isImage = false
+  isImage = false
 ): { status: number; message: string; retryable: boolean } {
   const realMessage = extractRealGeminiError(err);
+  const errorCode = extractErrorCode(err, realMessage);
   const raw = realMessage.toLowerCase();
+
+  console.error(
+    isImage ? "[image] Gemini API error:" : "[chat] Gemini API error:",
+    { code: errorCode, error: realMessage }
+  );
+
+  let status = 500;
   if (
     raw.includes("limit: 0") ||
     raw.includes("resource_exhausted") ||
@@ -2251,37 +2243,22 @@ function formatApiError(
     raw.includes("quota") ||
     raw.includes("429")
   ) {
-    return {
-      status: 429,
-      message: QUOTA_EXHAUSTED_USER_MESSAGE,
-      retryable: false,
-    };
-  }
-  if (
+    status = 429;
+  } else if (raw.includes("404") || raw.includes("not_found")) {
+    status = 404;
+  } else if (raw.includes("400") || raw.includes("invalid_argument")) {
+    status = 400;
+  } else if (raw.includes("401")) {
+    status = 401;
+  } else if (
     raw.includes("api_key") ||
     raw.includes("api key") ||
     raw.includes("permission_denied") ||
-    raw.includes("invalid_argument") ||
-    raw.includes("not_found") ||
     raw.includes("billing") ||
-    raw.includes("400") ||
-    raw.includes("401") ||
-    raw.includes("403") ||
-    raw.includes("404")
+    raw.includes("403")
   ) {
-    const status =
-      raw.includes("404") || raw.includes("not_found")
-        ? 404
-        : raw.includes("400") || raw.includes("invalid")
-          ? 400
-          : 403;
-    return {
-      status,
-      message: realMessage,
-      retryable: false,
-    };
-  }
-  if (
+    status = 403;
+  } else if (
     raw.includes("503") ||
     raw.includes("overloaded") ||
     raw.includes("high demand") ||
@@ -2289,15 +2266,20 @@ function formatApiError(
     raw.includes("timed out") ||
     raw.includes("aborted")
   ) {
+    status = 503;
+  }
+
+  if (isImage) {
     return {
-      status: 503,
-      message: BUSY_RETRY_USER_MESSAGE[lang] ?? BUSY_RETRY_USER_MESSAGE.en,
-      retryable: true,
+      status,
+      message: SERVER_MESSAGES[lang]?.imageFailed ?? CONNECTION_RETRY_USER_MESSAGE,
+      retryable: status >= 500 || status === 429,
     };
   }
+
   return {
-    status: 500,
-    message: realMessage,
+    status,
+    message: CONNECTION_RETRY_USER_MESSAGE,
     retryable: true,
   };
 }
@@ -3861,9 +3843,10 @@ export function createApiApp(): express.Express {
 
     const textKeyCandidates = getTextKeyCandidates();
     if (textKeyCandidates.length === 0) {
+      console.error("[chat] Gemini API error: GEMINI_API_KEY is missing from environment secrets.");
       res.status(500).json({
-        error: "Gemini API key is not configured on the server. Please add GEMINI_API_KEY in Settings > Secrets.",
-        retryable: false,
+        error: CONNECTION_RETRY_USER_MESSAGE,
+        retryable: true,
       });
       return;
     }
@@ -4235,9 +4218,10 @@ export function createApiApp(): express.Express {
           userBearer,
         });
       } else {
+        console.error("[chat:stream] Gemini returned an empty response after retries.");
         res.write(
           `data: ${JSON.stringify({
-            error: "Gemini returned an empty response. Please try again.",
+            error: CONNECTION_RETRY_USER_MESSAGE,
             retryable: true,
             done: true,
           })}\n\n`

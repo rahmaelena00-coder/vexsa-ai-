@@ -1985,7 +1985,8 @@ export default function App() {
   const sendMessage = async (
     customPrompt: string,
     customImages?: MessageImage[],
-    customAudio?: MessageAudio
+    customAudio?: MessageAudio,
+    overridePrevMessages?: Message[]
   ) => {
     if (!user) {
       sendingVoiceTurnRef.current = false;
@@ -2088,7 +2089,8 @@ export default function App() {
     } else {
       const existing = conversations.find((c) => c.id === convId);
       convTitleForApi = existing?.title ?? "";
-      const validPrev = (existing?.messages ?? [])
+      const sourceMessages = overridePrevMessages ?? existing?.messages ?? [];
+      const validPrev = sourceMessages
         .filter(
           (m) =>
             !m.error &&
@@ -2139,7 +2141,7 @@ export default function App() {
         },
       ];
       updateConversationMessages(convId, (msgs) => [
-        ...msgs,
+        ...(overridePrevMessages ?? msgs),
         userMessage,
         placeholderAssistant,
       ]);
@@ -2269,10 +2271,12 @@ export default function App() {
               throw monthlyErr;
             }
             const apiErr = new Error(
-              errData.error || `${t.connectionError} (HTTP ${res.status})`
+              errData.error || t.connectionError
             ) as Error & {
               nonRetryable?: boolean;
+              statusCode?: number;
             };
+            apiErr.statusCode = res.status;
             if (
               res.status === 404 ||
               errData.retryable === false ||
@@ -2287,11 +2291,11 @@ export default function App() {
             !contentType.includes("text/event-stream") &&
             !contentType.includes("application/json")
           ) {
-            const unavailableErr = new Error(
-              `${t.connectionError} (HTTP ${res.status})`
-            ) as Error & {
+            const unavailableErr = new Error(t.connectionError) as Error & {
               nonRetryable?: boolean;
+              statusCode?: number;
             };
+            unavailableErr.statusCode = res.status;
             unavailableErr.nonRetryable = true;
             throw unavailableErr;
           }
@@ -2617,7 +2621,16 @@ export default function App() {
           if ((attemptErr as Error).name === "AbortError" || controller.signal.aborted) {
             throw attemptErr;
           }
-          lastErrorMessage = extractApiErrorMessage(attemptErr);
+          const rawAttemptMsg = extractApiErrorMessage(attemptErr);
+          console.error("[chat] Request failed:", {
+            status: (attemptErr as { statusCode?: number })?.statusCode,
+            error: rawAttemptMsg,
+          });
+          lastErrorMessage =
+            rawAttemptMsg.includes("حصل مشكلة في الاتصال") ||
+            rawAttemptMsg === t.connectionError
+              ? rawAttemptMsg
+              : t.connectionError;
           const isMonthlyLimitErr =
             attemptErr instanceof Error &&
             Boolean((attemptErr as Error & { isMonthlyLimit?: boolean }).isMonthlyLimit);
@@ -2694,13 +2707,13 @@ export default function App() {
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
-      const realErrorText = extractApiErrorMessage(err) || t.connectionError;
+      console.error("[chat] Unexpected error:", extractApiErrorMessage(err));
       updateConversationMessages(convId, (msgs) =>
         msgs.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
-                text: realErrorText,
+                text: t.connectionError,
                 socialData: undefined,
                 error: true,
                 isImageError: false,
@@ -3000,13 +3013,11 @@ export default function App() {
     }
     const remaining = msgs.filter((_, idx) => idx !== targetIdx && idx !== userIdx);
     updateConversationMessages(activeConversation.id, () => remaining);
-    setTimeout(
-      () =>
-        shouldRetryAsImage
-          ? generateImage(lastUserMsg.text, retryImages)
-          : sendMessage(lastUserMsg.text, retryImages, lastUserMsg.audio),
-      0
-    );
+    if (shouldRetryAsImage) {
+      void generateImage(lastUserMsg.text, retryImages);
+    } else {
+      void sendMessage(lastUserMsg.text, retryImages, lastUserMsg.audio, remaining);
+    }
   };
 
   const routeFallback = <div className="w-surface min-h-[100dvh] w-full" />;

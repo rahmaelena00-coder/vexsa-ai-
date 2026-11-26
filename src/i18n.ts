@@ -78,7 +78,6 @@ export interface UiStrings {
   generatingImageSub: string;
   generatingImageSimple: string;
   retryingThinking: string;
-  busyTryAgain: string;
   tryAgain: string;
   imageFailedRetry: string;
   retryBtn: string;
@@ -243,7 +242,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     generatingImageSub: "ثواني وتكون جاهزة بجودة عالية 🔮",
     generatingImageSimple: "جاري إنشاء الصورة...",
     retryingThinking: "Vexsa AI يفكر... انتظر لحظة",
-    busyTryAgain: "ابعت رسالتك مرة تانية وهجاوبك فوراً",
     tryAgain: "جرب تاني",
     imageFailedRetry: "فشل إنشاء الصورة، حاول مرة أخرى",
     retryBtn: "إعادة المحاولة",
@@ -271,7 +269,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     invalidImageError: "اختر ملف صورة صالح.",
     openImageError: "لم أتمكن من فتح هذه الصورة، جرب صورة أخرى.",
     prepareImageError: "لم أتمكن من تجهيز هذه الصورة، جرب صورة أخرى.",
-    connectionError: "يوجد مشكلة في الاتصال، حاول مرة أخرى.",
+    connectionError: "حصل مشكلة في الاتصال، دوس جرب تاني",
     streamError: "تعذر قراءة الرد من الخادم.",
     genericError: "حدث خطأ بسيط، حاول الإرسال مرة أخرى.",
     imageGenError: FRIENDLY_IMAGE_BUSY_MESSAGE,
@@ -430,7 +428,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     generatingImageSub: "Ready in high quality in a moment 🔮",
     generatingImageSimple: "Generating image...",
     retryingThinking: "Vexsa AI is thinking... please wait a second",
-    busyTryAgain: "Tap Try Again to get your answer right away",
     tryAgain: "Try Again",
     imageFailedRetry: "Image failed, please try again",
     retryBtn: "Retry",
@@ -618,7 +615,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     generatingImageSub: "Prêt en haute qualité dans un instant 🔮",
     generatingImageSimple: "Création de l'image...",
     retryingThinking: "Vexsa AI réfléchit... veuillez patienter",
-    busyTryAgain: "Appuyez sur Réessayer pour obtenir votre réponse",
     tryAgain: "Réessayer",
     imageFailedRetry: "Échec de l'image, veuillez réessayer",
     retryBtn: "Réessayer",
@@ -806,7 +802,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     generatingImageSub: "Lista en alta calidad en un momento 🔮",
     generatingImageSimple: "Generando imagen...",
     retryingThinking: "Vexsa AI está pensando... espera un segundo",
-    busyTryAgain: "Pulsa Reintentar para recibir tu respuesta al instante",
     tryAgain: "Reintentar",
     imageFailedRetry: "Error al crear la imagen, inténtalo de nuevo",
     retryBtn: "Reintentar",
@@ -994,7 +989,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     generatingImageSub: "Gleich in hoher Qualität fertig 🔮",
     generatingImageSimple: "Bild wird erstellt...",
     retryingThinking: "Vexsa AI denkt nach... einen Moment",
-    busyTryAgain: "Tippe auf Erneut versuchen für deine Antwort",
     tryAgain: "Erneut versuchen",
     imageFailedRetry: "Bilderstellung fehlgeschlagen, bitte erneut versuchen",
     retryBtn: "Wiederholen",
@@ -1181,7 +1175,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     generatingImageSub: "Pronta em alta qualidade em instantes 🔮",
     generatingImageSimple: "Gerando imagem...",
     retryingThinking: "Vexsa AI está pensando... aguarde",
-    busyTryAgain: "Toque em Tentar novamente para receber sua resposta",
     tryAgain: "Tentar novamente",
     imageFailedRetry: "Falha ao criar imagem, tente novamente",
     retryBtn: "Tentar novamente",
@@ -1368,7 +1361,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     generatingImageSub: "Pronta in alta qualità tra un attimo 🔮",
     generatingImageSimple: "Creazione immagine...",
     retryingThinking: "Vexsa AI sta pensando...",
-    busyTryAgain: "Premi Riprova per ricevere subito la risposta",
     tryAgain: "Riprova",
     imageFailedRetry: "Creazione immagine fallita, riprova",
     retryBtn: "Riprova",
@@ -1555,7 +1547,6 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     generatingImageSub: "Az sonra yüksek kalitede hazır 🔮",
     generatingImageSimple: "Görsel oluşturuluyor...",
     retryingThinking: "Vexsa AI düşünüyor... bir saniye",
-    busyTryAgain: "Yanıtını hemen almak için Tekrar Dene'ye bas",
     tryAgain: "Tekrar Dene",
     imageFailedRetry: "Görsel oluşturulamadı, tekrar dene",
     retryBtn: "Tekrar Dene",
