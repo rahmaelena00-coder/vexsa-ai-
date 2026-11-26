@@ -14,7 +14,15 @@ const ARTICLE_NATIVE_BANNER_SRC = "https://bicea.org/21/f3faec6e8986a37a59690765
 const ARTICLE_BANNER_300X250_SRC = "https://bicea.org/22/6c950a61c618cb0f3dcd4afa0f1957b9";
 const ARTICLE_NATIVE_BANNER_CONTAINER_ID = "container-f3faec6e8986a37a596907651da3df16";
 
-const BLOCKED_SCRIPT_HOSTS = /(effectivegatecpm|profitablegate|social[-_]?bar|popunder)/i;
+const BLOCKED_SCRIPT_HOSTS = /(social[-_]?bar|popunder)/i;
+
+function isInsideApprovedArticleAd(el: Element | null): boolean {
+  if (!el) return false;
+  return Boolean(
+    el.closest('[data-vexsa-article-ad="true"]') ||
+      el.closest(`#${ARTICLE_NATIVE_BANNER_CONTAINER_ID}`)
+  );
+}
 
 let globalBodyGuardInstalled = false;
 
@@ -27,14 +35,16 @@ function installAntiSocialBarGuard(): void {
       void document.exitPictureInPicture().catch(() => {});
     }
 
-    // Strip any Social Bar / Popunder scripts if injected dynamically or cached (keep whitelisted article banners)
+    // Strip any Social Bar / Popunder scripts if injected dynamically or cached (never touch approved article ads)
     document.querySelectorAll("script").forEach((s) => {
+      if (isInsideApprovedArticleAd(s)) return;
       const src = s.getAttribute("src") || "";
       if (
         src === ARTICLE_NATIVE_BANNER_SRC ||
         src.startsWith(`${ARTICLE_NATIVE_BANNER_SRC}?`) ||
         src === ARTICLE_BANNER_300X250_SRC ||
-        src.startsWith(`${ARTICLE_BANNER_300X250_SRC}?`)
+        src.startsWith(`${ARTICLE_BANNER_300X250_SRC}?`) ||
+        /bicea\.org/i.test(src)
       ) {
         return;
       }
@@ -43,13 +53,19 @@ function installAntiSocialBarGuard(): void {
       }
     });
 
-    // Remove any injected video/PiP floating players anywhere outside our camera modal
+    // Remove any injected video/PiP floating players anywhere outside our camera modal or approved article ads
     document
       .querySelectorAll<HTMLElement>(
         'video:not([data-vexsa-camera="true"]), [class*="pip" i], [id*="pip" i], [class*="floating-video" i], [id*="floating-video" i]'
       )
       .forEach((el) => {
-        if (el.closest('[role="dialog"]') || el.closest('[role="alertdialog"]')) return;
+        if (
+          el.closest('[role="dialog"]') ||
+          el.closest('[role="alertdialog"]') ||
+          isInsideApprovedArticleAd(el)
+        ) {
+          return;
+        }
         try {
           if (el instanceof HTMLVideoElement) {
             el.pause();
@@ -67,6 +83,7 @@ function installAntiSocialBarGuard(): void {
       if (
         child.id === "root" ||
         child.id === ARTICLE_NATIVE_BANNER_CONTAINER_ID ||
+        child.hasAttribute("data-vexsa-article-ad") ||
         child.tagName === "A" ||
         child.tagName === "STYLE" ||
         child.tagName === "LINK" ||
@@ -79,7 +96,7 @@ function installAntiSocialBarGuard(): void {
       }
       if (
         child.querySelector(
-          `[role="dialog"], [role="alertdialog"], [data-wameed-sidebar], #${ARTICLE_NATIVE_BANNER_CONTAINER_ID}`
+          `[role="dialog"], [role="alertdialog"], [data-wameed-sidebar], [data-vexsa-article-ad="true"], #${ARTICLE_NATIVE_BANNER_CONTAINER_ID}`
         )
       ) {
         continue;
@@ -261,6 +278,94 @@ export const AdsterraNativeBanner: React.FC = () => {
         ref={containerRef}
         id={`adsterra-banner-${ADSTERRA_BANNER_KEY}`}
         className="w-full max-h-[95px] overflow-hidden flex justify-center"
+      />
+    </div>
+  );
+};
+
+export const ArticleAdsterraNativeBanner: React.FC<{ postSlug: string }> = ({
+  postSlug,
+}) => {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const loadedSlugRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper || typeof document === "undefined") return;
+    if (loadedSlugRef.current === postSlug) return;
+    loadedSlugRef.current = postSlug;
+
+    wrapper.innerHTML = "";
+
+    const script = document.createElement("script");
+    script.async = true;
+    script.setAttribute("fetchpriority", "high");
+    script.setAttribute("data-cfasync", "false");
+    script.src = ARTICLE_NATIVE_BANNER_SRC;
+
+    const container = document.createElement("div");
+    container.id = ARTICLE_NATIVE_BANNER_CONTAINER_ID;
+
+    wrapper.appendChild(script);
+    wrapper.appendChild(container);
+
+    return () => {
+      loadedSlugRef.current = null;
+      wrapper.innerHTML = "";
+    };
+  }, [postSlug]);
+
+  return (
+    <div
+      ref={wrapperRef}
+      data-vexsa-article-ad="true"
+      className="my-6 w-full max-w-full overflow-x-hidden relative z-0 clear-both"
+    />
+  );
+};
+
+export const ArticleAdsterraBanner300x250: React.FC<{ postSlug: string }> = ({
+  postSlug,
+}) => {
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const loadedSlugRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const slot = slotRef.current;
+    if (!slot || typeof document === "undefined") return;
+    if (loadedSlugRef.current === postSlug) return;
+    loadedSlugRef.current = postSlug;
+
+    slot.innerHTML = "";
+
+    (window as unknown as { atOptions?: Record<string, unknown> }).atOptions = {
+      key: "6c950a61c618cb0f3dcd4afa0f1957b9",
+      format: "iframe",
+      height: 250,
+      width: 300,
+      params: {},
+    };
+
+    const script = document.createElement("script");
+    script.setAttribute("data-cfasync", "false");
+    script.src = ARTICLE_BANNER_300X250_SRC;
+
+    slot.appendChild(script);
+
+    return () => {
+      loadedSlugRef.current = null;
+      slot.innerHTML = "";
+    };
+  }, [postSlug]);
+
+  return (
+    <div
+      data-vexsa-article-ad="true"
+      className="mt-8 w-full max-w-full flex justify-center overflow-x-hidden relative z-0 clear-both"
+    >
+      <div
+        ref={slotRef}
+        className="w-full max-w-[300px] min-h-[250px] flex justify-center items-center overflow-hidden"
       />
     </div>
   );
