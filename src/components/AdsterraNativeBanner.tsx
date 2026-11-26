@@ -283,8 +283,12 @@ export const AdsterraNativeBanner: React.FC = () => {
   );
 };
 
-export const ArticleAdsterraNativeBanner: React.FC<{ postSlug: string }> = ({
+export const ArticleAdsterraNativeBanner: React.FC<{
+  postSlug: string;
+  className?: string;
+}> = ({
   postSlug,
+  className = "my-6 w-full max-w-full overflow-x-hidden relative z-0 clear-both",
 }) => {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const loadedSlugRef = useRef<string | null>(null);
@@ -319,7 +323,7 @@ export const ArticleAdsterraNativeBanner: React.FC<{ postSlug: string }> = ({
     <div
       ref={wrapperRef}
       data-vexsa-article-ad="true"
-      className="my-6 w-full max-w-full overflow-x-hidden relative z-0 clear-both"
+      className={className}
     />
   );
 };
