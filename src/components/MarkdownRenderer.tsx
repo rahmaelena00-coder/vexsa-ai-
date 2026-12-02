@@ -3,10 +3,13 @@ import { Check, Copy } from "lucide-react";
 import { Language } from "../types";
 
 const TEMU_AFFILIATE_URL = "https://temu.to/k/efbdtum2x";
+const TEMU_SEARCH_BASE_URL = "https://www.temu.com/search_result.html";
+const AMAZON_EG_SEARCH_BASE_URL = "https://www.amazon.eg/s";
+const AMAZON_AFFILIATE_TAG = "elenarose0e-21";
 const ALIEXPRESS_AFFILIATE_URL =
   "https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/";
 const NOON_AFFILIATE_URL = "https://s.noon.com/6hqcwsuWAmk";
-const TEMU_COUPON_CODE = "aly244591";
+const TEMU_COUPON_CODE = "rfb666817";
 
 interface CardLocaleStrings {
   priceMayChange: string;
@@ -264,16 +267,76 @@ interface MarkdownRendererProps {
   copiedLabel?: string;
 }
 
-function isApprovedAffiliateUrl(
+function sanitizeAffiliateUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/[),.!؟،;:'"]+$/, "");
+  return trimmed.replace(/ /g, "+");
+}
+
+function resolveApprovedAffiliateUrl(
   rawUrl: string
-): "temu" | "aliexpress" | "noon" | null {
-  const cleaned = rawUrl.trim();
-  if (cleaned.startsWith(TEMU_AFFILIATE_URL)) return "temu";
-  if (cleaned.startsWith(ALIEXPRESS_AFFILIATE_URL.replace(/\/$/, ""))) {
-    return "aliexpress";
+): { provider: "temu" | "amazon" | "aliexpress" | "noon"; url: string; productName: string } | null {
+  const cleaned = sanitizeAffiliateUrl(rawUrl);
+  try {
+    const parsed = new URL(cleaned);
+    const host = parsed.hostname.toLowerCase();
+    if (host === "www.amazon.eg" || host === "amazon.eg") {
+      if (!parsed.searchParams.get("tag")) {
+        parsed.searchParams.set("tag", AMAZON_AFFILIATE_TAG);
+      }
+      const query = parsed.searchParams.get("k")?.trim() || "";
+      return { provider: "amazon", url: parsed.toString(), productName: query };
+    }
+    if (host === "www.temu.com" || host === "temu.com" || cleaned.startsWith(TEMU_AFFILIATE_URL)) {
+      const query = parsed.searchParams.get("search_key")?.trim() || "";
+      return {
+        provider: "temu",
+        url: host.includes("temu.com") ? parsed.toString() : TEMU_AFFILIATE_URL,
+        productName: query,
+      };
+    }
+    if (cleaned.startsWith(ALIEXPRESS_AFFILIATE_URL.replace(/\/$/, ""))) {
+      return { provider: "aliexpress", url: ALIEXPRESS_AFFILIATE_URL, productName: "" };
+    }
+    if (cleaned.startsWith(NOON_AFFILIATE_URL)) {
+      return { provider: "noon", url: NOON_AFFILIATE_URL, productName: "" };
+    }
+  } catch {
+    // Fallback string checks if URL contains unencoded characters
+    if (/^https?:\/\/(?:www\.)?amazon\.eg\//i.test(cleaned)) {
+      const urlWithTag = cleaned.includes("tag=")
+        ? cleaned
+        : `${cleaned}${cleaned.includes("?") ? "&" : "?"}tag=${AMAZON_AFFILIATE_TAG}`;
+      return { provider: "amazon", url: urlWithTag, productName: "" };
+    }
+    if (cleaned.startsWith(TEMU_SEARCH_BASE_URL) || cleaned.startsWith(TEMU_AFFILIATE_URL)) {
+      return { provider: "temu", url: cleaned, productName: "" };
+    }
+    if (cleaned.startsWith(AMAZON_EG_SEARCH_BASE_URL)) {
+      return { provider: "amazon", url: cleaned, productName: "" };
+    }
   }
-  if (cleaned.startsWith(NOON_AFFILIATE_URL)) return "noon";
   return null;
+}
+
+function normalizeAffiliateUrlsInText(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, (_m, label: string, url: string) => {
+      return `[${label}](${url.trim().replace(/\s+/g, "+")})`;
+    })
+    .replace(
+      /https?:\/\/(?:www\.)?amazon\.eg\/s\?k=([^&\n]+)&tag=elenarose0e-21/gi,
+      (_m, query: string) =>
+        query.includes(" ")
+          ? `${AMAZON_EG_SEARCH_BASE_URL}?k=${encodeURIComponent(query.trim()).replace(/%20/g, "+")}&tag=${AMAZON_AFFILIATE_TAG}`
+          : `${AMAZON_EG_SEARCH_BASE_URL}?k=${query}&tag=${AMAZON_AFFILIATE_TAG}`
+    )
+    .replace(
+      /^(https?:\/\/(?:www\.)?temu\.com\/search_result\.html\?search_key=)([^\n]+)$/gim,
+      (_m, prefix: string, query: string) =>
+        query.includes(" ")
+          ? `${prefix}${encodeURIComponent(query.trim()).replace(/%20/g, "+")}`
+          : `${prefix}${query}`
+    );
 }
 
 function stripSpecialTags(text: string): string {
@@ -287,7 +350,7 @@ function renderInlineFormatting(
   uiLang: Language,
   messageHasArabic: boolean
 ): React.ReactNode[] {
-  const sanitized = stripSpecialTags(text);
+  const sanitized = normalizeAffiliateUrlsInText(stripSpecialTags(text));
   const inlineLang = resolveCardLang(sanitized, uiLang, messageHasArabic);
   const strings = CARD_STRINGS[inlineLang];
   // Split by markdown links [text](url), approved bare URLs, inline code `...`, and bold **...**
@@ -299,25 +362,50 @@ function renderInlineFormatting(
     if (mdLinkMatch) {
       const label = mdLinkMatch[1].trim();
       const targetUrl = mdLinkMatch[2].trim();
-      const provider = isApprovedAffiliateUrl(targetUrl);
-      if (provider === "temu") {
+      const resolved = resolveApprovedAffiliateUrl(targetUrl);
+      if (resolved?.provider === "amazon") {
+        const amazonBtnLabel =
+          label && !/^https?:\/\//i.test(label)
+            ? label
+            : resolved.productName
+              ? `اشتري ${resolved.productName} من أمازون 🛒`
+              : "اشتري من أمازون مصر 🛒";
         return (
           <a
             key={idx}
-            href={TEMU_AFFILIATE_URL}
+            href={resolved.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="my-1 inline-flex items-center justify-center rounded-xl bg-[#FF9900] hover:bg-[#E68A00] text-[#000000] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
+          >
+            {amazonBtnLabel}
+          </a>
+        );
+      }
+      if (resolved?.provider === "temu") {
+        const temuBtnLabel =
+          label && !/^https?:\/\//i.test(label)
+            ? label
+            : resolved.productName
+              ? strings.temu.button(resolved.productName)
+              : strings.temu.bareBtn;
+        return (
+          <a
+            key={idx}
+            href={resolved.url}
             target="_blank"
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            {label || strings.temu.bareBtn}
+            {temuBtnLabel}
           </a>
         );
       }
-      if (provider === "aliexpress") {
+      if (resolved?.provider === "aliexpress") {
         return (
           <a
             key={idx}
-            href={ALIEXPRESS_AFFILIATE_URL}
+            href={resolved.url}
             target="_blank"
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
@@ -326,11 +414,11 @@ function renderInlineFormatting(
           </a>
         );
       }
-      if (provider === "noon") {
+      if (resolved?.provider === "noon") {
         return (
           <a
             key={idx}
-            href={NOON_AFFILIATE_URL}
+            href={resolved.url}
             target="_blank"
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
@@ -343,25 +431,44 @@ function renderInlineFormatting(
     }
 
     if (/^https?:\/\//i.test(part)) {
-      const provider = isApprovedAffiliateUrl(part);
-      if (provider === "temu") {
+      const resolved = resolveApprovedAffiliateUrl(part);
+      if (resolved?.provider === "amazon") {
+        const amazonBtnLabel = resolved.productName
+          ? `اشتري ${resolved.productName} من أمازون 🛒`
+          : "اشتري من أمازون مصر 🛒";
         return (
           <a
             key={idx}
-            href={TEMU_AFFILIATE_URL}
+            href={resolved.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="my-1 inline-flex items-center justify-center rounded-xl bg-[#FF9900] hover:bg-[#E68A00] text-[#000000] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
+          >
+            {amazonBtnLabel}
+          </a>
+        );
+      }
+      if (resolved?.provider === "temu") {
+        const temuBtnLabel = resolved.productName
+          ? strings.temu.button(resolved.productName)
+          : strings.temu.bareBtn;
+        return (
+          <a
+            key={idx}
+            href={resolved.url}
             target="_blank"
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#EA580C] hover:bg-[#C2410C] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
           >
-            {strings.temu.bareBtn}
+            {temuBtnLabel}
           </a>
         );
       }
-      if (provider === "aliexpress") {
+      if (resolved?.provider === "aliexpress") {
         return (
           <a
             key={idx}
-            href={ALIEXPRESS_AFFILIATE_URL}
+            href={resolved.url}
             target="_blank"
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] text-[#FFFFFF] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"
@@ -370,11 +477,11 @@ function renderInlineFormatting(
           </a>
         );
       }
-      if (provider === "noon") {
+      if (resolved?.provider === "noon") {
         return (
           <a
             key={idx}
-            href={NOON_AFFILIATE_URL}
+            href={resolved.url}
             target="_blank"
             rel="noopener noreferrer"
             className="my-1 inline-flex items-center justify-center rounded-xl bg-[#FACC15] hover:bg-[#EAB308] text-[#000000] font-bold text-xs sm:text-sm px-4 py-2 min-h-[40px] shadow-xs transition-colors cursor-pointer no-underline"

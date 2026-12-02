@@ -1819,7 +1819,7 @@ export default function App() {
   const handleCopyMessage = async (msgId: string, text: string) => {
     try {
       const cleanText = text
-        .replace(/\[TEMU_CARD\]\s*([\s\S]*?)\s*\[\/TEMU_CARD\]/gi, "TEMU 🔥: $1 — كوبون 3000 جنيه وخصم 30% (الكود: aly244591) | https://temu.to/k/efbdtum2x")
+        .replace(/\[TEMU_CARD\]\s*([\s\S]*?)\s*\[\/TEMU_CARD\]/gi, "TEMU 🔥: $1 — الكود: rfb666817 | https://temu.to/k/efbdtum2x")
         .replace(/\[ALI_CARD\]\s*([\s\S]*?)\s*\[\/ALI_CARD\]/gi, "AliExpress ❤️: $1 — خصم يصل لـ 70% + شحن مجاني | https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/")
         .replace(/\[NOON_CARD\]\s*([\s\S]*?)\s*\[\/NOON_CARD\]/gi, "Noon Egypt 🇪🇬: $1 — توصيل سريع في مصر + الدفع عند الاستلام | https://s.noon.com/6hqcwsuWAmk")
         .replace(/\[(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)\]\s*/gi, "")

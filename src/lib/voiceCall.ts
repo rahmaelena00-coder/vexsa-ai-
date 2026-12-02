@@ -177,6 +177,7 @@ export function stripMarkdownForSpeech(text: string): string {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/gi, " ")
     .replace(/[#*_~>]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
