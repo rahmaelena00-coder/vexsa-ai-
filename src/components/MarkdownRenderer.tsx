@@ -14,6 +14,10 @@ const TEMU_COUPON_CODE = "rfb666817";
 interface CardLocaleStrings {
   priceMayChange: string;
   codeLabel: string;
+  amazon: {
+    button: (name: string) => string;
+    bareBtn: string;
+  };
   temu: {
     defaultPrice: string;
     titleSuffix: (name: string) => string;
@@ -42,6 +46,10 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
   ar: {
     priceMayChange: "السعر ممكن يتغير، افتح الرابط للتأكيد",
     codeLabel: "الكود:",
+    amazon: {
+      button: (name) => `اشتري ${name} من أمازون 🛒`,
+      bareBtn: "اشتري من أمازون مصر 🛒",
+    },
     temu: {
       defaultPrice: "السعر متاح على تيمو",
       titleSuffix: (name) => `${name} — من تيمو`,
@@ -68,6 +76,10 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
   en: {
     priceMayChange: "Price may change, open the link to confirm",
     codeLabel: "Code:",
+    amazon: {
+      button: (name) => `Buy ${name} on Amazon 🛒`,
+      bareBtn: "Buy on Amazon Egypt 🛒",
+    },
     temu: {
       defaultPrice: "Check live price on Temu",
       titleSuffix: (name) => `${name} — on Temu`,
@@ -94,6 +106,10 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
   fr: {
     priceMayChange: "Le prix peut changer, ouvrez le lien pour confirmer",
     codeLabel: "Code :",
+    amazon: {
+      button: (name) => `Acheter ${name} sur Amazon 🛒`,
+      bareBtn: "Acheter sur Amazon Egypt 🛒",
+    },
     temu: {
       defaultPrice: "Voir le prix en direct sur Temu",
       titleSuffix: (name) => `${name} — sur Temu`,
@@ -120,6 +136,10 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
   es: {
     priceMayChange: "El precio puede variar, abre el enlace para confirmar",
     codeLabel: "Código:",
+    amazon: {
+      button: (name) => `Comprar ${name} en Amazon 🛒`,
+      bareBtn: "Comprar en Amazon Egypt 🛒",
+    },
     temu: {
       defaultPrice: "Ver precio actual en Temu",
       titleSuffix: (name) => `${name} — en Temu`,
@@ -146,6 +166,10 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
   de: {
     priceMayChange: "Preis kann sich ändern, Link zum Bestätigen öffnen",
     codeLabel: "Code:",
+    amazon: {
+      button: (name) => `${name} auf Amazon kaufen 🛒`,
+      bareBtn: "Auf Amazon Egypt kaufen 🛒",
+    },
     temu: {
       defaultPrice: "Aktuellen Preis auf Temu ansehen",
       titleSuffix: (name) => `${name} — auf Temu`,
@@ -172,6 +196,10 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
   pt: {
     priceMayChange: "O preço pode mudar, abra o link para confirmar",
     codeLabel: "Código:",
+    amazon: {
+      button: (name) => `Comprar ${name} na Amazon 🛒`,
+      bareBtn: "Comprar na Amazon Egypt 🛒",
+    },
     temu: {
       defaultPrice: "Ver preço atual na Temu",
       titleSuffix: (name) => `${name} — na Temu`,
@@ -198,6 +226,10 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
   it: {
     priceMayChange: "Il prezzo può variare, apri il link per confermare",
     codeLabel: "Codice:",
+    amazon: {
+      button: (name) => `Acquista ${name} su Amazon 🛒`,
+      bareBtn: "Acquista su Amazon Egypt 🛒",
+    },
     temu: {
       defaultPrice: "Vedi prezzo attuale su Temu",
       titleSuffix: (name) => `${name} — su Temu`,
@@ -224,6 +256,10 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
   tr: {
     priceMayChange: "Fiyat değişebilir, onaylamak için bağlantıyı aç",
     codeLabel: "Kod:",
+    amazon: {
+      button: (name) => `Amazon'da ${name} satın al 🛒`,
+      bareBtn: "Amazon Mısır'dan Satın Al 🛒",
+    },
     temu: {
       defaultPrice: "Temu'daki güncel fiyatı gör",
       titleSuffix: (name) => `${name} — Temu'da`,
@@ -252,10 +288,21 @@ const CARD_STRINGS: Record<Language, CardLocaleStrings> = {
 function resolveCardLang(
   text: string,
   uiLang: Language,
-  messageHasArabic: boolean
+  messageHasArabic: boolean,
+  fullMessage?: string
 ): Language {
   if (/[\u0600-\u06FF]/.test(text) || messageHasArabic) {
     return "ar";
+  }
+  const sample = `${fullMessage ?? ""} ${text}`.trim();
+  if (
+    /[ğışçöüĞİŞÖÜ]/.test(sample) ||
+    /\b(merhaba|selam|tıkla|şimdi|satın|indirim|kullan|ürün|istiyorum)\b/i.test(sample)
+  ) {
+    return "tr";
+  }
+  if (/\b(buy|tap|discount|would you like|use this code)\b/i.test(sample)) {
+    return "en";
   }
   return uiLang === "ar" ? "en" : uiLang;
 }
@@ -348,10 +395,11 @@ function stripSpecialTags(text: string): string {
 function renderInlineFormatting(
   text: string,
   uiLang: Language,
-  messageHasArabic: boolean
+  messageHasArabic: boolean,
+  fullMessage?: string
 ): React.ReactNode[] {
   const sanitized = normalizeAffiliateUrlsInText(stripSpecialTags(text));
-  const inlineLang = resolveCardLang(sanitized, uiLang, messageHasArabic);
+  const inlineLang = resolveCardLang(sanitized, uiLang, messageHasArabic, fullMessage);
   const strings = CARD_STRINGS[inlineLang];
   // Split by markdown links [text](url), approved bare URLs, inline code `...`, and bold **...**
   const parts = sanitized.split(
@@ -368,8 +416,8 @@ function renderInlineFormatting(
           label && !/^https?:\/\//i.test(label)
             ? label
             : resolved.productName
-              ? `اشتري ${resolved.productName} من أمازون 🛒`
-              : "اشتري من أمازون مصر 🛒";
+              ? strings.amazon.button(resolved.productName)
+              : strings.amazon.bareBtn;
         return (
           <a
             key={idx}
@@ -434,8 +482,8 @@ function renderInlineFormatting(
       const resolved = resolveApprovedAffiliateUrl(part);
       if (resolved?.provider === "amazon") {
         const amazonBtnLabel = resolved.productName
-          ? `اشتري ${resolved.productName} من أمازون 🛒`
-          : "اشتري من أمازون مصر 🛒";
+          ? strings.amazon.button(resolved.productName)
+          : strings.amazon.bareBtn;
         return (
           <a
             key={idx}
@@ -990,7 +1038,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
             } else {
               elements.push(
                 <p key={key} dir="auto" className="leading-[1.75]">
-                  {renderInlineFormatting(line, language, messageHasArabic)}
+                  {renderInlineFormatting(line, language, messageHasArabic, content)}
                 </p>
               );
             }
