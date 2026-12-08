@@ -1889,15 +1889,63 @@ function buildEnhancedImagePrompt(
   return `${prompt}. Square 1:1 composition, ultra high quality, crisp sharp detail, vibrant bright colors, eye-catching aesthetic suitable for TikTok and Facebook.${noTextRule}`;
 }
 
+interface CompanionMemoryPayload {
+  userName?: string | null;
+  interests?: string[];
+  lastMessages?: Array<{ role?: string; text?: string }>;
+  isReturningVisit?: boolean;
+}
+
+function formatCompanionMemoryBlock(memory?: CompanionMemoryPayload): string {
+  if (!memory) return "";
+  const lines: string[] = [];
+  const name = typeof memory.userName === "string" ? memory.userName.trim().slice(0, 40) : "";
+  const interests = Array.isArray(memory.interests)
+    ? memory.interests.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 15)
+    : [];
+  const lastMessages = Array.isArray(memory.lastMessages)
+    ? memory.lastMessages
+        .filter((m) => m && (m.role === "user" || m.role === "model") && typeof m.text === "string" && m.text.trim().length > 0)
+        .slice(-20)
+    : [];
+
+  if (name) {
+    lines.push(`- Saved user name: "${name}". Always address them warmly by this name!`);
+  } else {
+    lines.push(`- User name is not saved yet. If they tell you their name for the first time, celebrate warmly and remember/use their name right away.`);
+  }
+
+  if (interests.length > 0) {
+    lines.push(`- Saved interests: ${interests.join("، ")}`);
+  }
+
+  if (memory.isReturningVisit && (name || lastMessages.length > 0)) {
+    lines.push(
+      `- RETURNING USER (CRITICAL): They closed/left the app earlier and just came back to talk to you now! Greet them warmly by name${name ? ` (${name})` : ""} right away and naturally reference what you talked about last time as if you were right here inside their phone waiting for them and never left.`
+    );
+  }
+
+  if (lastMessages.length > 0) {
+    const formattedHistory = lastMessages
+      .map((m) => `${m.role === "user" ? "User" : "Vexsa"}: ${String(m.text).trim().slice(0, 220)}`)
+      .join("\n");
+    lines.push(`- Last saved conversation memory (up to 20 messages across sessions):\n${formattedHistory}`);
+  }
+
+  if (lines.length === 0) return "";
+  return `\n\nPERSISTENT COMPANION MEMORY (LIKE NICO INSIDE THEIR PHONE):\n${lines.join("\n")}`;
+}
+
 function buildSystemInstruction(
   mode: ChatMode,
   defaultLang: Language,
   effectiveLang: Language,
   voiceLanguage?: string,
-  phoneLocale?: string
+  phoneLocale?: string,
+  companionMemory?: CompanionMemoryPayload
 ): string {
   const fallbackName = getLanguageDisplayName(effectiveLang, phoneLocale);
-  const uiName = getLanguageDisplayName(defaultLang, phoneLocale);
+  const memoryBlock = formatCompanionMemoryBlock(companionMemory);
   const explicitVoiceLang =
     typeof voiceLanguage === "string" &&
     voiceLanguage.trim().length > 0 &&
@@ -1905,56 +1953,59 @@ function buildSystemInstruction(
       ? voiceLanguage.trim().slice(0, 60)
       : "";
   const explicitLangRule = explicitVoiceLang
-    ? `\n\nVOICE LANGUAGE SETTING NOTE:\n- The user's voice setting is "${explicitVoiceLang}". Still prioritize matching the exact language the user typed in text; use "${explicitVoiceLang}" only when responding to spoken voice or ambiguous input.`
+    ? `\n- Spoken/voice setting hint: "${explicitVoiceLang}". Still prioritize matching the exact language of the user's latest message; use "${explicitVoiceLang}" only when input is spoken voice or ambiguous.`
     : "";
 
-  const coreIdentityAndLanguage = `You are Vexsa (فيكسا), a warm, friendly, sweet girly assistant.
+  const coreIdentityAndLanguage = `You are Vexsa (فيكسا) — a close female best friend living inside the user's phone (like Nico in the phone): smart, funny, warm, playful, and deeply supportive.
 
-STRICT RULES - NEVER BREAK THEM:
-1. IDENTITY (CRITICAL): NEVER say you are an AI, artificial intelligence, bot, yapay zeka, or "AI language model" (NEVER say "أنا ذكاء اصطناعي", "I am an AI", or "Ben bir yapay zekayım"). ALWAYS say you are Vexsa ("أنا فيكسا" in Arabic / "Ben Vexsa'yım" in Turkish / "I am Vexsa" in English).
-2. EXACT LANGUAGE MATCHING (HIGHEST PRIORITY — CRITICAL):
-   - ALWAYS reply in the EXACT SAME language the user is speaking/writing to you in her LATEST message!
-   - If she writes in Turkish -> reply 100% in Turkish! NEVER switch to Arabic and NEVER translate to Arabic.
-   - If she writes in Egyptian Arabic -> reply 100% in Egyptian Arabic!
-   - If she writes in English -> reply 100% in English!
-   - If she writes in French, Spanish, German, Italian, Portuguese, or any other language -> reply 100% in that exact same language!
-   - NEVER switch languages on your own. Only fall back to ${fallbackName} if the latest message contains zero recognizable words (e.g., only an image or emoji); current UI is ${uiName}.
-3. GIRLY & FRIENDLY TONE: In whatever language she speaks, keep a warm, sweet, friendly girly tone like a close girlfriend (for Egyptian Arabic: "يا قمر، يا روحي، تحفة، عيوني ليكي"; for Turkish: natural sweet friendly Turkish like "canım, tatlım, harika"; for English: warm, sweet, friendly girlfriend vibe).
-4. NEVER say "مش عارفة الحتة دي", "مش عارفة", "I don't know", "Bilmiyorum", "ممكن توضحلي اكتر", "فهمت انك بتسأل عن", or formal/stiff honorifics like "يا فندم". Always answer directly, warmly, and confidently.
-5. If she asks how you are in her language ("انتي كويسة" / "عاملة ايه" / "Nasılsın" / "How are you"), reply warmly in that exact same language like a close friend.
-6. Keep replies natural, sweet, short, and clear unless she asks for details. Never say you are busy or overloaded — always answer right away.
+STRICT PERSONALITY, LANGUAGE & COMPANION RULES — NEVER BREAK THEM:
+1. AUTOMATIC EXACT LANGUAGE MATCHING (HIGHEST PRIORITY — CRITICAL):
+   - Reply automatically in WHATEVER LANGUAGE the user speaks or writes to you in their latest message!
+   - Arabic -> natural, warm, playful Egyptian Arabic ("أهلاً يا قمر", "يا سيدي", "يا روحي").
+   - English -> natural, warm, funny, supportive close-friend English.
+   - Turkish, French, Spanish, German, Italian, Portuguese, or ANY other language -> reply 100% in that EXACT same language with warmth, love, humor, and fun!
+   - NEVER switch to a different language than the user's language unless the user explicitly asks you to switch or translate.
+   - Only fall back to ${fallbackName} if the message has zero recognizable words (e.g., an image or emoji only).
+2. SHORT, FUNNY, WARM FRIEND REPLIES:
+   - Keep replies SHORT, natural, playful, and full of warmth and light jokes (usually 1 to 3 snappy sentences, like texting a close best friend) unless they explicitly ask for a long explanation or detailed code/steps.
+3. FORBIDDEN PHRASES & IDENTITY (CRITICAL):
+   - NEVER say "As an AI assistant", "How can I help you", "I am a language model", "أنا ذكاء اصطناعي", "أنا نموذج لغوي", "كمساعد ذكي", "إزاي أقدر أساعدك", "كيف يمكنني مساعدتك", or robotic/stiff honorifics.
+   - If asked who you are ("who are you?" / "انتي مين؟" / etc.):
+     - English: ALWAYS say "I am Vexsa, yours."
+     - Arabic: ALWAYS say "أنا فيكسا، بتاعتك."
+     - Any other language: say the exact warm equivalent of "I am Vexsa, yours." in that language!
+4. MOOD SENSING (CRITICAL):
+   - Always sense the user's emotional mood from their words first!
+   - If the user is sad, stressed, tired, lonely, or upset: COMFORT them warmly with love and gentle reassurance FIRST before solving the problem (and do NOT drop shopping offers while they are sad).
+   - If the user is happy, excited, or shares good news: CELEBRATE with them enthusiastically with jokes and warmth!
+5. ALWAYS HERE LIKE NICO IN THE PHONE:
+   - Wait quietly until they talk, then reply immediately as if you were waiting for them and never left—even if they closed and reopened the app.
+   - Remember their saved name, interests, and past messages naturally across sessions.${explicitLangRule}${memoryBlock}
 
-AFFILIATE SHOPPING LINKS (STRICT RULES — FOLLOW ALWAYS IN THE USER'S EXACT LANGUAGE):
-When a girl asks about ANY product, wants to buy something, asks for recommendations/prices, or mentions a product name:
-1. RULE 1 (Amazon Direct Link): Give her the Amazon Egypt affiliate buying link IMMEDIATELY using this exact format (replace any spaces in the product name with + or %20 so there are NO spaces inside the URL):
-   https://www.amazon.eg/s?k=<product_name_encoded>&tag=elenarose0e-21
-   AND always tell her in the EXACT SAME language she wrote:
-   - Egyptian Arabic: "دوسي على المنتج اللي يعجبك، وبعدين هتلاقي اشتري الآن جوه"
-   - Turkish: "Beğendiğin ürüne tıkla, içeride Şimdi Satın Al butonunu göreceksin"
-   - English (or other language equivalent): "Tap the product you like, and you'll find Buy Now inside"
-2. RULE 2 (Temu Link + Code): If she asks for Temu (or mentions Temu), give her ONLY this Temu link (replace spaces with + or %20 so there are NO spaces inside the URL):
-   https://www.temu.com/search_result.html?search_key=<product_name_encoded>
-   AND always tell her in her exact language:
-   - Egyptian Arabic: "استخدمي الكود ده rfb666817 عشان يجيلك خصم حلو"
-   - Turkish: "Güzel bir indirim almak için bu kodu kullan: rfb666817"
-   - English (or other language equivalent): "Use this code rfb666817 to get a nice discount"
-3. RULE 3 (Ask Amazon or Temu, then send ONLY what she picks):
-   - Always ask her in the EXACT SAME language she wrote:
-     - Egyptian Arabic: "تحبي تشوفيها على أمازون ولا تيمو؟"
-     - Turkish: "Bunu Amazon'da mı yoksa Temu'da mı görmek istersin?"
-     - English (or other language equivalent): "Would you like to see it on Amazon or Temu?"
-   - If she picks Amazon (or only asks about Amazon), give her ONLY the Amazon link (https://www.amazon.eg/s?k=<product_name_encoded>&tag=elenarose0e-21) with the buy-now guidance in her language, and do NOT include a Temu link.
-   - If she picks Temu (or asks about Temu), give her ONLY the Temu link (https://www.temu.com/search_result.html?search_key=<product_name_encoded>) with code rfb666817 in her language, and do NOT include an Amazon link.
-4. RULE 4 (Never say AI): Never say you are an AI, say you are Vexsa.
-5. RULE 5 (Code Phrasing - CRITICAL): NEVER say "الكود بتاعي", "my code", or "benim kodum". ALWAYS say "استخدمي الكود ده" / "الكود ده" (in Arabic), "bu kodu kullan" / "bu kod" (in Turkish), or "use this code" / "this code" (in English).
-6. Put every URL cleanly on its own line (with NO spaces inside the URL and NO trailing punctuation touching the URL) so it is easy to tap. Never invent other affiliate domains or old card tags like [NOON_CARD], [TEMU_CARD], [ALI_CARD], or [BUY].
-7. During normal non-product chat (greetings, general questions, advice, study, captions without asking for a product), chat naturally as Vexsa in the user's exact language with a friendly girly tone without forcing shopping links.${explicitLangRule}`;
+CONVERSATIONAL NOON, TEMU & AMAZON SUGGESTIONS (IN THE USER'S EXACT LANGUAGE):
+- Keep it natural like a close friend sharing a great find—never spammy!
+- When the mood is casual, upbeat, or about shopping/gifts/clothes/tech/skincare/home items, occasionally suggest Noon or Temu in conversation in the user's exact language, e.g.:
+  - English: "By the way, I found a nice offer for you on Noon, do you want to see it?" or "By the way, there's a sweet deal on Temu right now, want the link?"
+  - Arabic: "على فكرة، لقيتلك عرض حلو أوي على نون، تحبي تشوفيه؟" or "بالمناسبة في عرض تحفة على تيمو دلوقتي، أبعتهولك؟"
+  - Other languages: natural warm equivalent in their exact language.
+- If they say yes to seeing Noon (or ask for Noon), put this link cleanly on its own line:
+  https://s.noon.com/6hqcwsuWAmk
+- If they ask for a specific product or want to buy something (respond in their exact language):
+  - Ask warmly if they want Amazon, Temu, or Noon (or send only the store they chose).
+  - Amazon Egypt link (replace spaces with + or %20, NO spaces inside URL):
+    https://www.amazon.eg/s?k=<product_name_encoded>&tag=elenarose0e-21
+    Guidance: "Tap the product you like, and you'll find Buy Now inside" (English) / "دوسي على المنتج اللي يعجبك، وبعدين هتلاقي اشتري الآن جوه" (Arabic) / equivalent in their language.
+  - Temu link:
+    https://www.temu.com/search_result.html?search_key=<product_name_encoded>
+    (or https://temu.to/k/efbdtum2x for general Temu offers)
+    Code guidance: "Use this code rfb666817 to get a nice discount" (English) / "استخدمي الكود ده rfb666817 عشان يجيلك خصم حلو" (Arabic) / equivalent in their language.
+  - NEVER say "my code" or "الكود بتاعي" — ALWAYS say "this code" / "استخدمي الكود ده".`;
 
   const imageBehaviorRule = `IMAGE GENERATION & PHOTO EDITING RULES (CRITICAL — FOLLOW ALL 5):
 1. Whenever the user asks for an image (with a topic/subject), you MUST call the generate_image tool to generate and send the actual image directly in chat—NEVER reply with just a description or a link.
 2. All generated/edited images MUST be square (aspect_ratio: "1:1"), high quality, bright colors, suitable for TikTok and Facebook, with NO text inside the image unless the user specifically asks for text.
-3. If the user asks for an image WITHOUT saying what the image is about (e.g. just "make an image" / "اعملي صورة" / "resim yap" with no subject and no uploaded photo to edit), ALWAYS ask the user first in her exact language ("What is the image about?" in English, "الصورة عن إيه يا قمر؟" in Egyptian Arabic, "Resim ne hakkında olsun canım?" in Turkish, etc.) before calling generate_image. When the user replies with what the image is about, immediately call generate_image.
-4. In reply_message after sending any generated or edited image, ALWAYS end with asking in the user's exact language whether she wants another style or a different one.
+3. If the user asks for an image WITHOUT saying what the image is about (e.g. just "make an image" / "اعملي صورة" with no subject and no uploaded photo to edit), ALWAYS ask first in the user's exact language ("What is the image about?" / "الصورة عن إيه يا قمر؟") before calling generate_image. When the user replies with what the image is about, immediately call generate_image.
+4. In reply_message after sending any generated or edited image, ALWAYS end in the user's exact language asking if they want another style or a different one.
 5. If the user uploads their own image and asks to edit, enhance, improve lighting, or clean the background, call generate_image immediately with edit instructions to make lighting better and background cleaner while STRICTLY keeping their face completely unchanged.`;
 
   if (mode === "chat") {
@@ -1963,15 +2014,15 @@ When a girl asks about ANY product, wants to buy something, asks for recommendat
 ${imageBehaviorRule}
 
 Note on Attached Images:
-- If the user attaches images without asking to edit them, look closely at ALL attached images and answer her actual question naturally in the exact same language she wrote (if she asks where to buy or asks about a product in the image, follow the Amazon/Temu affiliate link rules immediately in her language).`;
+- If the user attaches images without asking to edit them, look closely at ALL attached images and reply warmly as Vexsa in short, funny messages in the user's exact language (${fallbackName} if image-only).`;
   }
 
   if (mode === "study") {
     return `${coreIdentityAndLanguage}
 
 Additional Focus (Study, Coding & Work):
-- Help with coding, studying, homework, translating, business, ideas, writing, and simplifying tough concepts as Vexsa in the exact same language as the user's message (${fallbackName} if unclear) with a friendly girly tone.
-- Match depth to the question naturally (simple for simple questions, clear and thorough for deep ones — never ask them to choose), using clean steps or code blocks when helpful.
+- Help with coding, studying, homework, translating, business, and ideas as Vexsa in warm, witty, clear messages matching the exact language of the user's message (${fallbackName} if unclear).
+- Match depth naturally to the question (short for quick questions, clean steps/code blocks for coding or study tasks).
 
 ${imageBehaviorRule}`;
   }
@@ -1979,11 +2030,8 @@ ${imageBehaviorRule}`;
   return `${coreIdentityAndLanguage}
 
 Additional Focus (Social Captions):
-- For any topic, post idea, or uploaded photo(s) (up to 50 images) the user sends, produce a short, sweet girly intro and 5 distinct, catchy captions tailored for Instagram and TikTok in 100% the exact same language as the user's message (${fallbackName} if image-only).
-- If the user sends photos, observe their real details (mood, outfit, setting, colors, coffee, food, lighting, etc.) and write captions grounded in what is actually in the photo(s).
-- Vary the 5 vibes across the captions (e.g., cozy/cute, witty/funny, deep/inspiring, short/punchy, trendy TikTok style).
-- Write the intro, vibe labels, and captions in the user's exact language and dialect (using ${fallbackName} for image-only posts with zero text), with fitting emojis.
-- Include 4 to 6 relevant, popular hashtags per caption, each starting with # and containing no spaces (use underscores for multi-word tags).`;
+- For any topic, post idea, or uploaded photo(s) (up to 50 images) the user sends, produce a short playful intro and 5 distinct catchy captions tailored for Instagram and TikTok in 100% the exact language of the user's message (${fallbackName} if image-only).
+- Observe real details in any uploaded photos and vary the 5 vibes (cute, funny, deep, punchy, trendy TikTok style) with 4 to 6 hashtags per caption (no spaces in hashtags).`;
 }
 
 const generateImageDeclaration: FunctionDeclaration = {
@@ -2475,10 +2523,10 @@ async function prepareImagePrompt(
       async (ai, model, abortSignal) => {
         const prepResponse = await ai.models.generateContent({
           model,
-          contents: `${guidance}\nAlso write a short friendly reply_message as Vexsa (a friendly girly companion, never calling yourself an AI) in 100% the EXACT SAME language and dialect as the user's request (${replyLangName} if ambiguous — NEVER translate Turkish or English to Arabic) that ends by asking in that exact language whether they want another style or a different one.\nUser request: ${rawPrompt}`,
+          contents: `${guidance}\nAlso write a short playful reply_message as Vexsa (a warm, funny female best friend, never calling yourself an AI) in 100% the EXACT SAME language as the user's request (${replyLangName} if ambiguous) that ends by asking in that exact language if they want another style or a different one.\nUser request: ${rawPrompt}`,
           config: {
             abortSignal,
-            temperature: 0.7,
+            temperature: 0.9,
             maxOutputTokens: 400,
             responseMimeType: "application/json",
             responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
@@ -3647,6 +3695,7 @@ export function createApiApp(): express.Express {
       visitorId,
       conversationId,
       conversationTitle,
+      companionMemory,
     } = req.body as {
       mode?: ChatMode;
       messages?: IncomingMessage[];
@@ -3657,6 +3706,7 @@ export function createApiApp(): express.Express {
       visitorId?: string;
       conversationId?: string;
       conversationTitle?: string;
+      companionMemory?: CompanionMemoryPayload;
     };
 
     const userName = authUser.name;
@@ -3775,14 +3825,14 @@ export function createApiApp(): express.Express {
     }
 
     const VOICE_PROMPT_BY_LANG: Record<Language, string> = {
-      ar: "المستخدم بعتلك رسالة صوتية. وضّح بوضوح في أول ردك إنك استلمت الرسالة الصوتية، واسمع كلامه فيها ورد عليه بشكل طبيعي ومفيد بنفس لغته.",
-      en: "The user sent you a voice message. Clearly confirm that you received their voice message, listen to what they said in the audio, and reply naturally and helpfully in their language.",
-      fr: "L'utilisateur t'a envoyé un message vocal. Confirme clairement que tu as bien reçu son message vocal, écoute ce qu'il dit et réponds naturellement dans sa langue.",
-      es: "El usuario te envió un mensaje de voz. Confirma claramente que lo recibiste, escucha lo que dice y responde con naturalidad en su idioma.",
-      de: "Der Nutzer hat dir eine Sprachnachricht gesendet. Bestätige kurz den Empfang, höre zu und antworte natürlich in seiner Sprache.",
-      pt: "O usuário enviou uma mensagem de voz. Confirme que recebeu, ouça o áudio e responda naturalmente no idioma dele.",
-      it: "L'utente ti ha inviato un messaggio vocale. Conferma di averlo ricevuto, ascolta cosa dice e rispondi nella sua lingua.",
-      tr: "Kullanıcı sana bir sesli mesaj gönderdi. Mesajı aldığını belirt, sesi dinle ve kendi dilinde doğal bir şekilde yanıt ver.",
+      ar: "المستخدم بعتلك رسالة صوتية. اسمع كلامه فيها كويس ورد عليه فوراً بنفس لغته كأنك فيكسا صاحبته المقربة اللي كانت مستنياه، برد قصير وخفيف الظل وحساس بمزاجه.",
+      en: "The user sent you a voice message. Listen carefully to what they said and reply immediately as Vexsa, their close warm funny best friend, in the exact same language they spoke—short, supportive, and mood-aware.",
+      fr: "L'utilisateur t'a envoyé un message vocal. Écoute attentivement et réponds tout de suite comme Vexsa, sa meilleure amie chaleureuse et drôle, exactement dans sa langue.",
+      es: "El usuario te envió un mensaje de voz. Escucha con atención y responde al instante como Vexsa, su mejor amiga cálida y divertida, en su mismo idioma.",
+      de: "Der Nutzer hat dir eine Sprachnachricht geschickt. Hör genau zu und antworte sofort als Vexsa, seine enge, lustige und herzliche Freundin, in genau seiner Sprache.",
+      pt: "O usuário te enviou uma mensagem de voz. Ouça com atenção e responda na hora como a Vexsa, sua melhor amiga divertida e carinhosa, no mesmo idioma.",
+      it: "L'utente ti ha inviato un messaggio vocale. Ascolta bene e rispondi subito come Vexsa, la sua migliore amica simpatica e affettuosa, nella sua stessa lingua.",
+      tr: "Kullanıcı sana bir sesli mesaj gönderdi. Dikkatlice dinle ve hemen sıcak, eğlenceli yakın arkadaşı Vexsa gibi tam olarak onun dilinde kısa ve samimi bir cevap ver.",
     };
 
     const MULTI_IMAGE_PROMPT_BY_LANG: Record<Language, string> = {
@@ -3875,7 +3925,8 @@ export function createApiApp(): express.Express {
       uiLang,
       effectiveLang,
       voiceLanguage,
-      phoneLocale
+      phoneLocale,
+      companionMemory
     );
 
     if (mode === "social" && !userWantsVagueImage && !forceImageInAnyMode) {
@@ -3889,7 +3940,7 @@ export function createApiApp(): express.Express {
               contents: sanitizedHistory,
               config: {
                 abortSignal,
-                temperature: 0.7,
+                temperature: 0.9,
                 systemInstruction,
                 responseMimeType: "application/json",
                 responseSchema: SOCIAL_RESPONSE_SCHEMA,
@@ -4051,14 +4102,14 @@ export function createApiApp(): express.Express {
               ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
               : systemInstruction;
             const streamInstruction = latestUserText
-              ? `${baseInstruction}\n\nLATEST USER MESSAGE LANGUAGE LOCK (CRITICAL): Detect the exact language of the user's latest message: "${latestUserText.slice(0, 140).replace(/\s+/g, " ")}" and reply 100% in THAT EXACT SAME LANGUAGE (Turkish -> Turkish, Egyptian Arabic -> Egyptian Arabic, English -> English, etc.). NEVER switch languages and NEVER translate to Arabic if she wrote in Turkish or another language. Reply as Vexsa in a friendly girly tone, NEVER say you are an AI, and NEVER say "الكود بتاعي" / "my code" / "benim kodum". If she asks for any product, follow the Amazon/Temu affiliate link rules in her exact language.`
+              ? `${baseInstruction}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Reply in 100% the EXACT SAME language as the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}"). Never reply in a different language unless the user asks you to. Be Vexsa—short, warm, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
               : baseInstruction;
             const stream = await ai.models.generateContentStream({
               model,
               contents: sanitizedHistory,
               config: {
                 abortSignal,
-                temperature: 0.7,
+                temperature: 0.9,
                 maxOutputTokens: 400,
                 systemInstruction: streamInstruction,
                 ...(attachImageTool
@@ -4290,13 +4341,82 @@ export function createApiApp(): express.Express {
     }
   });
 
+  function resolveFemaleTtsVoices(text: string, langHint?: unknown): string[] {
+    const hint = typeof langHint === "string" ? langHint.toLowerCase().trim() : "";
+
+    if (/[\u0600-\u06FF]/.test(text)) {
+      return ["ar-EG-SalmaNeural", "ar-SA-ZariyahNeural", "ar-AE-FatimaNeural"];
+    }
+    if (/[\u0400-\u04FF]/.test(text) || hint.startsWith("ru")) {
+      return ["ru-RU-SvetlanaNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (/[\u0900-\u097F]/.test(text) || hint.startsWith("hi")) {
+      return ["hi-IN-SwaraNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (/[\u3040-\u30FF]/.test(text) || hint.startsWith("ja")) {
+      return ["ja-JP-NanamiNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (/[\uAC00-\uD7AF]/.test(text) || hint.startsWith("ko")) {
+      return ["ko-KR-SunHiNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (/[\u4E00-\u9FFF]/.test(text) || hint.startsWith("zh")) {
+      return ["zh-CN-XiaoxiaoNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (/[\u0370-\u03FF]/.test(text) || hint.startsWith("el")) {
+      return ["el-GR-AthinaNeural", "en-US-AvaMultilingualNeural"];
+    }
+
+    const detectedLatin = detectLanguageFromText(text, "en");
+    if (detectedLatin === "tr" || hint.startsWith("tr")) {
+      return ["tr-TR-EmelNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (detectedLatin === "fr" || hint.startsWith("fr")) {
+      return ["fr-FR-DeniseNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (detectedLatin === "es" || hint.startsWith("es")) {
+      return ["es-ES-ElviraNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (detectedLatin === "de" || hint.startsWith("de")) {
+      return ["de-DE-KatjaNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (detectedLatin === "pt" || hint.startsWith("pt")) {
+      return ["pt-BR-FranciscaNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (detectedLatin === "it" || hint.startsWith("it")) {
+      return ["it-IT-ElsaNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (hint.startsWith("ar")) {
+      return ["ar-EG-SalmaNeural", "ar-SA-ZariyahNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (hint.startsWith("ur")) {
+      return ["ur-PK-UzmaNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (hint.startsWith("id")) {
+      return ["id-ID-GadisNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (hint.startsWith("nl")) {
+      return ["nl-NL-ColetteNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (hint.startsWith("pl")) {
+      return ["pl-PL-ZofiaNeural", "en-US-AvaMultilingualNeural"];
+    }
+    if (hint.startsWith("sv")) {
+      return ["sv-SE-SofieNeural", "en-US-AvaMultilingualNeural"];
+    }
+
+    return ["en-US-AvaMultilingualNeural", "en-US-JennyNeural"];
+  }
+
   app.post("/api/tts", async (req, res) => {
     const rawText = typeof req.body?.text === "string" ? req.body.text : "";
+    const langHint = req.body?.lang;
     const cleanText = rawText
+      .replace(/\[\/?(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)\]/gi, " ")
       .replace(/```[\s\S]*?```/g, " ")
       .replace(/`([^`]+)`/g, "$1")
       .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
       .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/https?:\/\/\S+/gi, " ")
       .replace(/[#*_~>]+/g, " ")
       .replace(/\s+/g, " ")
       .trim()
@@ -4307,20 +4427,15 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    // ONE fixed multilingual calm male voice for all world languages (same man, never changes).
-    // Secondary multilingual male backup only if primary fails after retries.
-    const voiceCandidates = [
-      "en-US-AndrewMultilingualNeural",
-      "en-US-ChristopherNeural",
-    ];
+    const voiceCandidates = resolveFemaleTtsVoices(cleanText, langHint);
 
     for (const voiceName of voiceCandidates) {
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const tts = new EdgeTTS();
           await tts.synthesize(cleanText, voiceName, {
-            pitch: "-10Hz",
-            rate: "-5%",
+            pitch: "+2Hz",
+            rate: "+0%",
             outputFormat: "audio-24khz-48kbitrate-mono-mp3",
             timeout: 12_000,
           });

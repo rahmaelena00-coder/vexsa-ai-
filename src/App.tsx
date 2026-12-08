@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Shield,
   SquarePen,
+  Volume2,
   X,
 } from "lucide-react";
 import {
@@ -50,6 +51,7 @@ import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
 import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
+import { loadVexsaMemory, recordVexsaMemoryTurn } from "./lib/vexsaMemory";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
   BrowserSpeechRecognition,
@@ -551,6 +553,13 @@ export default function App() {
   const recordStartMsRef = useRef<number>(0);
   const recordTimerRef = useRef<number | null>(null);
   const languageRef = useRef<Language>(language);
+  const isReturningVisitRef = useRef<boolean>(false);
+  useEffect(() => {
+    const initialMem = loadVexsaMemory();
+    isReturningVisitRef.current = Boolean(
+      initialMem.userName || initialMem.lastMessages.length > 0
+    );
+  }, []);
   const sendMessageRef = useRef<
     (
       customPrompt: string,
@@ -783,6 +792,7 @@ export default function App() {
   }, [handleToggleCall, startCallListening]);
 
   const handleToggleRecording = useCallback(async () => {
+    unlockSpeechSynthesis();
     const activeRecorder = mediaRecorderRef.current;
     if (activeRecorder && activeRecorder.state !== "inactive") {
       try {
@@ -2157,6 +2167,7 @@ export default function App() {
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
+    const shouldSpeakVoiceReply = inCallRef.current || Boolean(customAudio);
     let callReplyToSpeak = "";
 
     try {
@@ -2208,6 +2219,16 @@ export default function App() {
           let headers = await getFreshAuthHeaders(false);
           const activeVoiceLang = getVoiceLanguagePromptLabel();
           const phoneLocale = getDetectedPhoneLocaleTag();
+          const currentCompanionMem = loadVexsaMemory();
+          const companionMemoryPayload = {
+            userName: currentCompanionMem.userName,
+            interests: currentCompanionMem.interests,
+            lastMessages: currentCompanionMem.lastMessages.slice(-20).map((m) => ({
+              role: m.role,
+              text: m.text,
+            })),
+            isReturningVisit: isReturningVisitRef.current,
+          };
           let res = await fetch("/api/chat", {
             method: "POST",
             headers,
@@ -2222,6 +2243,7 @@ export default function App() {
               visitorId,
               conversationId: convId,
               conversationTitle: convTitleForApi,
+              companionMemory: companionMemoryPayload,
             }),
             signal: controller.signal,
           });
@@ -2242,6 +2264,7 @@ export default function App() {
                 visitorId,
                 conversationId: convId,
                 conversationTitle: convTitleForApi,
+                companionMemory: companionMemoryPayload,
               }),
               signal: controller.signal,
             });
@@ -2330,6 +2353,11 @@ export default function App() {
               userMessage: loggedUserMessage,
               botReply: readableText,
             });
+            recordVexsaMemoryTurn({
+              userText: trimmed || loggedUserMessage,
+              assistantText: readableText,
+            });
+            isReturningVisitRef.current = false;
             callReplyToSpeak = readableText;
             succeeded = true;
             break;
@@ -2612,6 +2640,11 @@ export default function App() {
               userMessage: loggedUserMessage,
               botReply: finalSavedReply,
             });
+            recordVexsaMemoryTurn({
+              userText: trimmed || loggedUserMessage,
+              assistantText: finalSavedReply,
+            });
+            isReturningVisitRef.current = false;
             callReplyToSpeak = retriedImageReplyText ?? accumulated.trim();
 
             succeeded = true;
@@ -2746,6 +2779,8 @@ export default function App() {
         } else if (!controller.signal.aborted) {
           startCallListening();
         }
+      } else if (shouldSpeakVoiceReply && callReplyToSpeak && !controller.signal.aborted) {
+        speakReply(callReplyToSpeak);
       }
     }
   };
@@ -3612,7 +3647,19 @@ export default function App() {
                                   copiedLabel={t.copied}
                                 />
                                 {!isLastAssistantLoading && !msg.imageUrl && (
-                                  <div className="w-divider mt-2.5 pt-2 border-t flex items-center justify-end">
+                                  <div className="w-divider mt-2.5 pt-2 border-t flex items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        unlockSpeechSynthesis();
+                                        speakReply(displayMarkdownText);
+                                      }}
+                                      aria-label={t.playVoiceMessage}
+                                      title={t.playVoiceMessage}
+                                      className="w-btn-secondary inline-flex items-center justify-center rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer min-h-[38px]"
+                                    >
+                                      <Volume2 className="w-3.5 h-3.5" />
+                                    </button>
                                     <button
                                       type="button"
                                       onClick={() => handleCopyMessage(msg.id, displayMarkdownText)}
