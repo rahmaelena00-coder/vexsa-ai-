@@ -1,41 +1,53 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  Globe,
   Lock,
   MessageSquare,
   RefreshCw,
+  Smartphone,
   User as UserIcon,
+  Users,
   X,
 } from "lucide-react";
 import { Theme } from "../hooks/useTheme";
 import { UserProfile } from "../types";
 import {
-  doesChatEntryBelongToLocalUser,
-  loadLocalAdminSnapshot,
-  LocalAdminUser,
-  VexsaChatEntry,
-} from "../lib/vexsaChats";
+  fetchAdminFirestoreSnapshot,
+  FirestoreMessageRecord,
+  FirestoreUserRecord,
+  subscribeAdminFirestoreSnapshot,
+} from "../lib/firebase";
+import { loadLocalAdminSnapshot } from "../lib/vexsaChats";
 
 const ADMIN_SESSION_KEY = "vexsa_admin_unlocked_2426";
 const ADMIN_PASSCODE = "2426";
-const SERVER_ADMIN_EMAIL = "rahmaelena00@gmail.com";
 
-export interface AdminUserRecord extends LocalAdminUser {
-  imageCount?: number;
-  conversationCount?: number;
+export interface AdminUserRecord {
+  id: string;
+  userId: string;
+  visitorId: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  country: string;
+  deviceType: string;
+  firstSeen: number;
+  lastSeen: number;
+  messageCount: number;
 }
 
 export interface AdminChatRecord {
   id: string;
-  userId?: string;
-  userName: string;
+  userId: string;
+  visitorId?: string;
+  userName?: string;
   userEmail?: string;
-  userPhone?: string;
-  visitorId: string;
+  role: "user" | "model";
   text: string;
-  reply: string;
+  reply?: string;
   mode: string;
-  createdAt: number;
+  timestamp: number;
 }
 
 interface AdminViewProps {
@@ -84,39 +96,200 @@ function formatDateTime(ts: number): string {
   }
 }
 
-function mapLocalEntryToChatRecord(entry: VexsaChatEntry): AdminChatRecord {
-  const parsedTs =
-    typeof entry.timestamp === "number" && Number.isFinite(entry.timestamp)
-      ? entry.timestamp
-      : Date.parse(entry.date.replace(" ", "T")) || Date.now();
+function isSameCalendarDay(ts: number, referenceMs: number): boolean {
+  if (!ts || !Number.isFinite(ts)) return false;
+  const d1 = new Date(ts);
+  const d2 = new Date(referenceMs);
+  return (
+    d1.getFullYear() === d2.getFullYear() &&
+    d1.getMonth() === d2.getMonth() &&
+    d1.getDate() === d2.getDate()
+  );
+}
+
+function doesMessageBelongToUser(
+  msg: AdminChatRecord,
+  user: AdminUserRecord
+): boolean {
+  if (msg.userId && (msg.userId === user.userId || msg.userId === user.id)) {
+    return true;
+  }
+  if (
+    msg.userEmail &&
+    user.email &&
+    msg.userEmail.toLowerCase() === user.email.toLowerCase()
+  ) {
+    return true;
+  }
+  if (
+    msg.visitorId &&
+    user.visitorId &&
+    msg.visitorId === user.visitorId &&
+    (!msg.userId || msg.userId === msg.visitorId || user.id === user.visitorId)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function normalizeFirestoreData(
+  rawUsers: FirestoreUserRecord[],
+  rawMessages: FirestoreMessageRecord[]
+): {
+  users: AdminUserRecord[];
+  messages: AdminChatRecord[];
+} {
+  const messages: AdminChatRecord[] = rawMessages
+    .map((m) => ({
+      id: m.id,
+      userId: m.userId || m.visitorId || "unknown",
+      visitorId: m.visitorId,
+      userName: m.userName,
+      userEmail: m.userEmail,
+      role: m.role,
+      text: m.text || "",
+      reply: m.reply,
+      mode: m.mode || "chat",
+      timestamp: m.timestamp,
+    }))
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  const usersList: AdminUserRecord[] = rawUsers.map((u) => ({
+    id: u.id,
+    userId: u.userId || u.id,
+    visitorId: u.visitorId || u.id,
+    name: u.name || "Guest",
+    email: u.email,
+    phone: u.phone,
+    country: u.country || "Unknown",
+    deviceType: u.deviceType || "Unknown",
+    firstSeen: u.firstSeen,
+    lastSeen: u.lastSeen,
+    messageCount: 0,
+  }));
+
+  // Ensure any message whose userId isn't yet in users collection still appears
+  for (const m of messages) {
+    const matched = usersList.find((u) => doesMessageBelongToUser(m, u));
+    if (matched) {
+      if (m.timestamp > matched.lastSeen) matched.lastSeen = m.timestamp;
+      if (m.timestamp < matched.firstSeen) matched.firstSeen = m.timestamp;
+      if (
+        m.userName &&
+        m.userName !== "Guest" &&
+        (matched.name === "Guest" || matched.name === "Visitor")
+      ) {
+        matched.name = m.userName;
+      }
+    } else {
+      usersList.push({
+        id: m.userId,
+        userId: m.userId,
+        visitorId: m.visitorId || m.userId,
+        name: m.userName || "Guest",
+        email: m.userEmail,
+        country: "Unknown",
+        deviceType: "Unknown",
+        firstSeen: m.timestamp,
+        lastSeen: m.timestamp,
+        messageCount: 0,
+      });
+    }
+  }
+
+  const enrichedUsers = usersList
+    .map((u) => {
+      const sentCount = messages.filter(
+        (m) => m.role === "user" && doesMessageBelongToUser(m, u)
+      ).length;
+      return {
+        ...u,
+        messageCount: sentCount,
+      };
+    })
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+
+  return { users: enrichedUsers, messages };
+}
+
+function loadLocalFallbackData(): {
+  users: AdminUserRecord[];
+  messages: AdminChatRecord[];
+} {
+  const local = loadLocalAdminSnapshot();
+  const messages: AdminChatRecord[] = [];
+  for (const entry of local.messages) {
+    const ts =
+      typeof entry.timestamp === "number" && Number.isFinite(entry.timestamp)
+        ? entry.timestamp
+        : Date.parse(entry.date.replace(" ", "T")) || Date.now();
+    const uid = entry.userId || entry.visitorId;
+    if (entry.userMessage) {
+      messages.push({
+        id: `${entry.id}_user`,
+        userId: uid,
+        visitorId: entry.visitorId,
+        userName: entry.userName,
+        userEmail: entry.userEmail,
+        role: "user",
+        text: entry.userMessage,
+        mode: entry.mode || "chat",
+        timestamp: ts,
+      });
+    }
+    if (entry.botReply) {
+      messages.push({
+        id: `${entry.id}_model`,
+        userId: uid,
+        visitorId: entry.visitorId,
+        userName: entry.userName,
+        userEmail: entry.userEmail,
+        role: "model",
+        text: entry.botReply,
+        mode: entry.mode || "chat",
+        timestamp: ts + 1,
+      });
+    }
+  }
+
+  const users: AdminUserRecord[] = local.users
+    .map((u) => {
+      const adminUser: AdminUserRecord = {
+        id: u.id,
+        userId: u.id,
+        visitorId: u.visitorId,
+        name: u.name || "Visitor",
+        email: u.email || undefined,
+        phone: u.phone,
+        country: "Local Device",
+        deviceType: "Local Device",
+        firstSeen: u.enteredAt,
+        lastSeen: u.lastSeenAt,
+        messageCount: u.messageCount,
+      };
+      const sentCount = messages.filter(
+        (m) => m.role === "user" && doesMessageBelongToUser(m, adminUser)
+      ).length;
+      return {
+        ...adminUser,
+        messageCount: Math.max(sentCount, u.messageCount),
+      };
+    })
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+
   return {
-    id: entry.id,
-    userId: entry.userId,
-    userName:
-      entry.userName ||
-      (entry.userEmail ? entry.userEmail.split("@")[0] : "") ||
-      entry.userPhone ||
-      entry.visitorId ||
-      "Visitor",
-    userEmail: entry.userEmail,
-    userPhone: entry.userPhone,
-    visitorId: entry.visitorId,
-    text: entry.userMessage || "-",
-    reply: entry.botReply || "-",
-    mode: entry.mode || "chat",
-    createdAt: parsedTs,
+    users,
+    messages: messages.sort((a, b) => a.timestamp - b.timestamp),
   };
 }
 
-export const AdminView: React.FC<AdminViewProps> = ({
-  currentUser,
-  getAuthHeaders,
-  onBackHome,
-}) => {
+export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => readUnlockedSession());
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [usingLocalBackup, setUsingLocalBackup] = useState(false);
+  const [backupReason, setBackupReason] = useState<string | null>(null);
 
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [messages, setMessages] = useState<AdminChatRecord[]>([]);
@@ -124,150 +297,77 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const historySectionRef = useRef<HTMLDivElement | null>(null);
 
-  const loadDeviceAndOptionalServerData = useCallback(async () => {
-    setRefreshing(true);
+  const activateLocalFallback = useCallback((err?: unknown) => {
+    const fallback = loadLocalFallbackData();
+    setUsers(fallback.users);
+    setMessages(fallback.messages);
+    setUsingLocalBackup(true);
+    const msg = err instanceof Error ? err.message : "";
+    setBackupReason(
+      msg.includes("FIREBASE_API_KEY")
+        ? "Using localStorage backup — add FIREBASE_API_KEY in Settings > Secrets to connect Firestore"
+        : "Using localStorage backup (Firestore unavailable)"
+    );
+    setLoading(false);
+  }, []);
+
+  const refreshFromFirestore = useCallback(async () => {
+    setLoading(true);
     try {
-      const local = loadLocalAdminSnapshot();
-      const mergedUsers: AdminUserRecord[] = local.users.map((u) => ({ ...u }));
-      const mergedMessages: AdminChatRecord[] = local.messages.map(
-        mapLocalEntryToChatRecord
-      );
-
-      // If currently signed in with the server admin account, also merge server records when reachable
-      const email = (currentUser?.email ?? "").trim().toLowerCase();
-      if (email === SERVER_ADMIN_EMAIL && getAuthHeaders) {
-        try {
-          const headers = await getAuthHeaders(false);
-          const res = await fetch("/api/admin/stats", {
-            method: "POST",
-            headers,
-            credentials: "include",
-            body: JSON.stringify({ password: ADMIN_PASSCODE }),
-          });
-          if (res.ok) {
-            const data = (await res.json().catch(() => ({}))) as {
-              users?: Array<{
-                id: string;
-                visitorId: string;
-                name: string;
-                email: string;
-                phone?: string;
-                enteredAt: number;
-                lastSeenAt: number;
-                messageCount: number;
-              }>;
-              messages?: Array<{
-                id: string;
-                userId: string;
-                userName: string;
-                userEmail: string;
-                userPhone?: string;
-                text: string;
-                reply: string;
-                mode: string;
-                createdAt: number;
-                visitorTag: string;
-              }>;
-            };
-            const seenMsgIds = new Set(mergedMessages.map((m) => m.id));
-            if (Array.isArray(data.messages)) {
-              for (const sm of data.messages) {
-                if (!seenMsgIds.has(sm.id)) {
-                  seenMsgIds.add(sm.id);
-                  mergedMessages.push({
-                    id: sm.id,
-                    userId: sm.userId,
-                    userName: sm.userName || "User",
-                    userEmail: sm.userEmail,
-                    userPhone: sm.userPhone,
-                    visitorId: sm.visitorTag || sm.userId,
-                    text: sm.text || "-",
-                    reply: sm.reply || "-",
-                    mode: sm.mode || "chat",
-                    createdAt: sm.createdAt || Date.now(),
-                  });
-                }
-              }
-            }
-            if (Array.isArray(data.users)) {
-              for (const su of data.users) {
-                const existing = mergedUsers.find(
-                  (lu) =>
-                    lu.id === su.id ||
-                    (su.email && lu.email === su.email.toLowerCase()) ||
-                    (su.phone && lu.phone === su.phone)
-                );
-                if (!existing) {
-                  mergedUsers.push({
-                    id: su.id,
-                    visitorId: su.visitorId || su.id,
-                    name: su.name || "User",
-                    email: (su.email || "").toLowerCase(),
-                    ...(su.phone ? { phone: su.phone } : {}),
-                    enteredAt: su.enteredAt || Date.now(),
-                    lastSeenAt: su.lastSeenAt || Date.now(),
-                    messageCount: su.messageCount || 0,
-                  });
-                } else {
-                  existing.lastSeenAt = Math.max(existing.lastSeenAt, su.lastSeenAt || 0);
-                }
-              }
-            }
-          }
-        } catch {
-          // LocalStorage data remains available offline or without server access
-        }
-      }
-
-      // Recompute accurate sent-message count per user across merged messages
-      const finalUsers = mergedUsers
-        .map((u) => {
-          const sentCount = mergedMessages.filter((m) =>
-            doesChatEntryBelongToLocalUser(
-              {
-                id: m.id,
-                date: "",
-                timestamp: m.createdAt,
-                visitorId: m.visitorId,
-                userId: m.userId,
-                userName: m.userName,
-                userEmail: m.userEmail,
-                userPhone: m.userPhone,
-                userMessage: m.text,
-                botReply: m.reply,
-              },
-              u
-            )
-          ).length;
-          return {
-            ...u,
-            messageCount: Math.max(sentCount, u.messageCount || 0),
-          };
-        })
-        .sort((a, b) => b.lastSeenAt - a.lastSeenAt);
-
-      mergedMessages.sort((a, b) => a.createdAt - b.createdAt);
-
-      setUsers(finalUsers);
-      setMessages(mergedMessages);
+      const snapshot = await fetchAdminFirestoreSnapshot();
+      const normalized = normalizeFirestoreData(snapshot.users, snapshot.messages);
+      setUsers(normalized.users);
+      setMessages(normalized.messages);
+      setUsingLocalBackup(false);
+      setBackupReason(null);
+    } catch (err) {
+      activateLocalFallback(err);
     } finally {
-      setRefreshing(false);
+      setLoading(false);
     }
-  }, [currentUser?.email, getAuthHeaders]);
+  }, [activateLocalFallback]);
 
   useEffect(() => {
     if (!isUnlocked) return;
-    void loadDeviceAndOptionalServerData();
-  }, [isUnlocked, loadDeviceAndOptionalServerData]);
+    let active = true;
+    setLoading(true);
 
-  useEffect(() => {
-    if (!isUnlocked) return;
-    const onStorage = () => {
-      void loadDeviceAndOptionalServerData();
+    void fetchAdminFirestoreSnapshot()
+      .then((snapshot) => {
+        if (!active) return;
+        const normalized = normalizeFirestoreData(snapshot.users, snapshot.messages);
+        setUsers(normalized.users);
+        setMessages(normalized.messages);
+        setUsingLocalBackup(false);
+        setBackupReason(null);
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        activateLocalFallback(err);
+      });
+
+    const unsubscribe = subscribeAdminFirestoreSnapshot(
+      (snapshot) => {
+        if (!active) return;
+        const normalized = normalizeFirestoreData(snapshot.users, snapshot.messages);
+        setUsers(normalized.users);
+        setMessages(normalized.messages);
+        setUsingLocalBackup(false);
+        setBackupReason(null);
+        setLoading(false);
+      },
+      (err) => {
+        if (!active) return;
+        activateLocalFallback(err);
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubscribe();
     };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [isUnlocked, loadDeviceAndOptionalServerData]);
+  }, [isUnlocked, activateLocalFallback]);
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,6 +389,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setSelectedUserId(null);
   };
 
+  const totalMessagesToday = useMemo(() => {
+    const now = Date.now();
+    return messages.filter((m) => isSameCalendarDay(m.timestamp, now)).length;
+  }, [messages]);
+
   const selectedUser = useMemo(
     () => users.find((u) => u.id === selectedUserId) ?? null,
     [users, selectedUserId]
@@ -296,23 +401,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const selectedUserMessages = useMemo(() => {
     if (!selectedUser) return [];
-    return messages.filter((m) =>
-      doesChatEntryBelongToLocalUser(
-        {
-          id: m.id,
-          date: "",
-          timestamp: m.createdAt,
-          visitorId: m.visitorId,
-          userId: m.userId,
-          userName: m.userName,
-          userEmail: m.userEmail,
-          userPhone: m.userPhone,
-          userMessage: m.text,
-          botReply: m.reply,
-        },
-        selectedUser
-      )
-    );
+    return messages.filter((m) => doesMessageBelongToUser(m, selectedUser));
   }, [messages, selectedUser]);
 
   if (!isUnlocked) {
@@ -388,8 +477,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
               Admin Dashboard
             </h1>
-            <p className="w-muted text-sm font-bold tabular-nums">
-              Users: {users.length} • Messages: {messages.length}
+            <p className="w-muted text-sm font-medium">
+              {usingLocalBackup
+                ? backupReason || "Using localStorage backup (Firestore unavailable)"
+                : "Connected to Firestore (real-time across all phones)"}
             </p>
           </div>
 
@@ -407,12 +498,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
             <button
               type="button"
-              onClick={() => void loadDeviceAndOptionalServerData()}
-              disabled={refreshing}
+              onClick={() => void refreshFromFirestore()}
+              disabled={loading}
               className="w-btn-secondary inline-flex items-center gap-1.5 rounded-2xl font-bold text-sm px-4 py-2.5 min-h-[44px] disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw
-                className={`w-4 h-4 shrink-0 ${refreshing ? "animate-spin" : ""}`}
+                className={`w-4 h-4 shrink-0 ${loading ? "animate-spin" : ""}`}
               />
               <span>Refresh</span>
             </button>
@@ -424,6 +515,39 @@ export const AdminView: React.FC<AdminViewProps> = ({
             >
               Lock
             </button>
+          </div>
+        </div>
+
+        {/* Summary Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="w-card rounded-2xl border p-4 sm:p-5 space-y-1">
+            <div className="w-muted text-xs font-bold flex items-center gap-1.5">
+              <Users className="w-4 h-4 shrink-0" />
+              <span>Total Users</span>
+            </div>
+            <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#000000] dark:text-[#FFFFFF] tabular-nums">
+              {users.length}
+            </div>
+          </div>
+
+          <div className="w-card rounded-2xl border p-4 sm:p-5 space-y-1">
+            <div className="w-muted text-xs font-bold flex items-center gap-1.5">
+              <MessageSquare className="w-4 h-4 shrink-0" />
+              <span>Total Messages Today</span>
+            </div>
+            <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#000000] dark:text-[#FFFFFF] tabular-nums">
+              {totalMessagesToday}
+            </div>
+          </div>
+
+          <div className="w-card rounded-2xl border p-4 sm:p-5 space-y-1">
+            <div className="w-muted text-xs font-bold flex items-center gap-1.5">
+              <MessageSquare className="w-4 h-4 shrink-0" />
+              <span>All Messages</span>
+            </div>
+            <div className="font-display text-2xl sm:text-3xl font-extrabold text-[#000000] dark:text-[#FFFFFF] tabular-nums">
+              {messages.length}
+            </div>
           </div>
         </div>
 
@@ -444,12 +568,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <div className="max-h-[72vh] overflow-y-auto w-divider divide-y">
                 {users.length === 0 ? (
                   <div className="w-muted px-4 py-10 text-center text-sm">
-                    No users saved on this device yet.
+                    {loading ? "Loading users from Firestore..." : "No users recorded yet."}
                   </div>
                 ) : (
                   users.map((u) => {
                     const isSelected = u.id === selectedUserId;
-                    const contact = u.email || u.phone || u.visitorId;
+                    const contact = u.email || u.phone || u.userId;
                     return (
                       <button
                         key={u.id}
@@ -472,7 +596,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1 space-y-1">
                             <div dir="auto" className="font-bold text-sm truncate">
-                              {u.name || "Visitor"}
+                              {u.name || "Guest"}
                             </div>
                             <div
                               className={`font-mono text-xs truncate ${
@@ -498,11 +622,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         </div>
 
                         <div
-                          className={`mt-2 text-[11px] tabular-nums ${
+                          className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] ${
+                            isSelected ? "opacity-85" : "w-muted"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <Globe className="w-3 h-3 shrink-0" />
+                            <span>{u.country}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <Smartphone className="w-3 h-3 shrink-0" />
+                            <span>{u.deviceType}</span>
+                          </span>
+                        </div>
+
+                        <div
+                          className={`mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums ${
                             isSelected ? "opacity-75" : "w-muted"
                           }`}
                         >
-                          Last active: {formatDateTime(u.lastSeenAt)}
+                          <span>First seen: {formatDateTime(u.firstSeen)}</span>
+                          <span>Last seen: {formatDateTime(u.lastSeen)}</span>
                         </div>
                       </button>
                     );
@@ -538,6 +678,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
               )}
             </div>
 
+            {selectedUser && (
+              <div className="w-card rounded-2xl border px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs w-muted tabular-nums">
+                <span>
+                  <strong className="text-[#000000] dark:text-[#FFFFFF]">Country:</strong>{" "}
+                  {selectedUser.country}
+                </span>
+                <span>
+                  <strong className="text-[#000000] dark:text-[#FFFFFF]">Device:</strong>{" "}
+                  {selectedUser.deviceType}
+                </span>
+                <span>
+                  <strong className="text-[#000000] dark:text-[#FFFFFF]">First seen:</strong>{" "}
+                  {formatDateTime(selectedUser.firstSeen)}
+                </span>
+                <span>
+                  <strong className="text-[#000000] dark:text-[#FFFFFF]">Last seen:</strong>{" "}
+                  {formatDateTime(selectedUser.lastSeen)}
+                </span>
+              </div>
+            )}
+
             <div className="w-card rounded-2xl border overflow-hidden">
               <div className="max-h-[72vh] overflow-y-auto w-divider divide-y">
                 {!selectedUser ? (
@@ -550,31 +711,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 ) : (
                   selectedUserMessages.map((entry) => (
-                    <article key={entry.id} className="p-4 space-y-2.5">
+                    <article key={entry.id} className="p-4 space-y-2">
                       <div className="flex items-center justify-between gap-2 text-xs w-muted tabular-nums">
                         <span className="font-bold">{entry.mode}</span>
-                        <span>{formatDateTime(entry.createdAt)}</span>
+                        <span>{formatDateTime(entry.timestamp)}</span>
                       </div>
 
-                      <div className="w-card-alt rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-3 space-y-1">
+                      <div
+                        className={`${
+                          entry.role === "user" ? "w-card-alt" : "w-surface"
+                        } rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-3 space-y-1`}
+                      >
                         <div className="w-muted text-[11px] font-bold">
-                          {selectedUser.name || entry.userName}
+                          {entry.role === "user"
+                            ? selectedUser.name || entry.userName || "User"
+                            : "Vexsa"}
                         </div>
                         <div
                           dir="auto"
                           className="text-sm whitespace-pre-wrap break-words leading-relaxed text-[#000000] dark:text-[#FFFFFF]"
                         >
                           {entry.text}
-                        </div>
-                      </div>
-
-                      <div className="w-surface rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] p-3 space-y-1">
-                        <div className="w-muted text-[11px] font-bold">Vexsa</div>
-                        <div
-                          dir="auto"
-                          className="text-sm whitespace-pre-wrap break-words leading-relaxed text-[#000000] dark:text-[#FFFFFF]"
-                        >
-                          {entry.reply}
                         </div>
                       </div>
                     </article>

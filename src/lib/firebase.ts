@@ -1,0 +1,630 @@
+import { getApp, getApps, initializeApp } from "firebase/app";
+import {
+  addDoc,
+  collection,
+  doc,
+  Firestore,
+  getDoc,
+  getDocs,
+  getFirestore,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+} from "firebase/firestore";
+
+interface FirebaseClientConfig {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket: string;
+  messagingSenderId: string;
+  appId: string;
+  measurementId?: string;
+}
+
+const FIREBASE_PROJECT_DEFAULTS: Omit<FirebaseClientConfig, "apiKey"> = {
+  authDomain: "vexsaai.firebaseapp.com",
+  projectId: "vexsaai",
+  storageBucket: "vexsaai.firebasestorage.app",
+  messagingSenderId: "1095102529805",
+  appId: "1:1095102529805:web:9ae453db99a87af3d27044",
+  measurementId: "G-H19E2KB628",
+};
+
+let cachedDb: Firestore | null = null;
+let inFlightDbInit: Promise<Firestore | null> | null = null;
+
+function readStaticEnvFirebaseApiKey(): string {
+  try {
+    const viteEnv = (import.meta as { env?: Record<string, unknown> }).env;
+    const viteKey =
+      typeof viteEnv?.VITE_FIREBASE_API_KEY === "string"
+        ? viteEnv.VITE_FIREBASE_API_KEY.trim()
+        : "";
+    if (viteKey) return viteKey;
+  } catch {
+    // Ignore import.meta.env access errors
+  }
+
+  try {
+    if (typeof process !== "undefined" && process.env) {
+      const procKey = (
+        process.env.FIREBASE_API_KEY ||
+        process.env.VITE_FIREBASE_API_KEY ||
+        ""
+      ).trim();
+      if (procKey) return procKey;
+    }
+  } catch {
+    // Ignore process.env access errors
+  }
+
+  return "";
+}
+
+async function resolveFirebaseConfig(): Promise<FirebaseClientConfig | null> {
+  const staticApiKey = readStaticEnvFirebaseApiKey();
+  if (staticApiKey) {
+    return {
+      ...FIREBASE_PROJECT_DEFAULTS,
+      apiKey: staticApiKey,
+    };
+  }
+
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  try {
+    const res = await fetch("/api/firebase/config", {
+      cache: "no-store",
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      configured?: boolean;
+      config?: Partial<FirebaseClientConfig> | null;
+    } | null;
+
+    const apiKey = typeof data?.config?.apiKey === "string" ? data.config.apiKey.trim() : "";
+    if (!data?.configured || !apiKey) {
+      return null;
+    }
+
+    return {
+      ...FIREBASE_PROJECT_DEFAULTS,
+      ...data.config,
+      apiKey,
+      projectId: data.config?.projectId || FIREBASE_PROJECT_DEFAULTS.projectId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getFirestoreDb(): Promise<Firestore | null> {
+  if (cachedDb) return cachedDb;
+  if (inFlightDbInit) return inFlightDbInit;
+
+  inFlightDbInit = (async () => {
+    try {
+      const config = await resolveFirebaseConfig();
+      if (!config?.apiKey) {
+        return null;
+      }
+      const app = getApps().length > 0 ? getApp() : initializeApp(config);
+      const firestore = getFirestore(app);
+      cachedDb = firestore;
+      return firestore;
+    } catch {
+      return null;
+    } finally {
+      inFlightDbInit = null;
+    }
+  })();
+
+  return inFlightDbInit;
+}
+
+export interface FirestoreUserRecord {
+  id: string;
+  userId: string;
+  visitorId: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  firstSeen: number;
+  lastSeen: number;
+  country: string;
+  deviceType: string;
+}
+
+export interface FirestoreMessageRecord {
+  id: string;
+  userId: string;
+  visitorId?: string;
+  userName?: string;
+  userEmail?: string;
+  role: "user" | "model";
+  sender?: string;
+  text: string;
+  reply?: string;
+  mode?: string;
+  conversationId?: string;
+  timestamp: number;
+}
+
+const COUNTRY_SESSION_CACHE_KEY = "vexsa_detected_country_v1";
+
+const TIMEZONE_TO_COUNTRY: Record<string, string> = {
+  "Africa/Cairo": "Egypt",
+  "Asia/Riyadh": "Saudi Arabia",
+  "Asia/Dubai": "United Arab Emirates",
+  "Asia/Kuwait": "Kuwait",
+  "Asia/Qatar": "Qatar",
+  "Asia/Bahrain": "Bahrain",
+  "Asia/Muscat": "Oman",
+  "Asia/Amman": "Jordan",
+  "Asia/Beirut": "Lebanon",
+  "Asia/Baghdad": "Iraq",
+  "Africa/Casablanca": "Morocco",
+  "Africa/Tunis": "Tunisia",
+  "Africa/Algiers": "Algeria",
+  "Africa/Tripoli": "Libya",
+  "Africa/Khartoum": "Sudan",
+  "Europe/Istanbul": "Turkey",
+  "Asia/Istanbul": "Turkey",
+  "Europe/London": "United Kingdom",
+  "Europe/Paris": "France",
+  "Europe/Berlin": "Germany",
+  "Europe/Madrid": "Spain",
+  "Europe/Rome": "Italy",
+  "America/New_York": "United States",
+  "America/Chicago": "United States",
+  "America/Denver": "United States",
+  "America/Los_Angeles": "United States",
+  "America/Toronto": "Canada",
+  "America/Sao_Paulo": "Brazil",
+  "Asia/Tokyo": "Japan",
+  "Asia/Seoul": "South Korea",
+  "Asia/Kolkata": "India",
+  "Asia/Karachi": "Pakistan",
+  "Asia/Jakarta": "Indonesia",
+};
+
+const REGION_CODE_TO_COUNTRY: Record<string, string> = {
+  EG: "Egypt",
+  SA: "Saudi Arabia",
+  AE: "United Arab Emirates",
+  KW: "Kuwait",
+  QA: "Qatar",
+  BH: "Bahrain",
+  OM: "Oman",
+  JO: "Jordan",
+  LB: "Lebanon",
+  IQ: "Iraq",
+  MA: "Morocco",
+  TN: "Tunisia",
+  DZ: "Algeria",
+  LY: "Libya",
+  SD: "Sudan",
+  TR: "Turkey",
+  US: "United States",
+  GB: "United Kingdom",
+  FR: "France",
+  DE: "Germany",
+  ES: "Spain",
+  IT: "Italy",
+  BR: "Brazil",
+  CA: "Canada",
+  IN: "India",
+  PK: "Pakistan",
+  ID: "Indonesia",
+  JP: "Japan",
+  KR: "South Korea",
+};
+
+export function detectDeviceType(): string {
+  if (typeof navigator === "undefined") return "Unknown";
+  const ua = navigator.userAgent || "";
+  if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) {
+    if (/iPad/i.test(ua)) return "Tablet (iPad)";
+    if (/Android/i.test(ua)) return "Tablet (Android)";
+    return "Tablet";
+  }
+  if (/iPhone|iPod/i.test(ua)) return "Mobile (iPhone)";
+  if (/Android/i.test(ua)) return "Mobile (Android)";
+  if (/Mobi|Mobile/i.test(ua)) return "Mobile";
+  if (/Macintosh|Mac OS X/i.test(ua)) return "Desktop (Mac)";
+  if (/Windows/i.test(ua)) return "Desktop (Windows)";
+  if (/Linux/i.test(ua)) return "Desktop (Linux)";
+  return "Desktop";
+}
+
+function getFallbackCountryFromBrowser(): string {
+  if (typeof window === "undefined") return "Unknown";
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && TIMEZONE_TO_COUNTRY[tz]) {
+      return TIMEZONE_TO_COUNTRY[tz];
+    }
+    const lang = navigator.language || "";
+    const parts = lang.split(/[-_]/);
+    if (parts.length >= 2) {
+      const region = parts[1].toUpperCase();
+      if (REGION_CODE_TO_COUNTRY[region]) {
+        return REGION_CODE_TO_COUNTRY[region];
+      }
+      if (typeof Intl.DisplayNames === "function") {
+        const display = new Intl.DisplayNames(["en"], { type: "region" });
+        const name = display.of(region);
+        if (name) return name;
+      }
+      return region;
+    }
+    if (tz && tz.includes("/")) {
+      return tz.split("/").pop()?.replace(/_/g, " ") || "Unknown";
+    }
+  } catch {
+    // Ignore browser locale errors
+  }
+  return "Unknown";
+}
+
+export async function detectCountry(): Promise<string> {
+  if (typeof window === "undefined") return "Unknown";
+  try {
+    const cached = sessionStorage.getItem(COUNTRY_SESSION_CACHE_KEY);
+    if (cached && cached.trim()) return cached.trim();
+  } catch {
+    // Ignore sessionStorage errors
+  }
+
+  const browserFallback = getFallbackCountryFromBrowser();
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 1800);
+    const res = await fetch("https://get.geojs.io/v1/ip/country/full.json", {
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as { name?: string } | null;
+      const countryName = data?.name?.trim();
+      if (countryName && countryName !== "Nil") {
+        try {
+          sessionStorage.setItem(COUNTRY_SESSION_CACHE_KEY, countryName);
+        } catch {
+          // Ignore cache write errors
+        }
+        return countryName;
+      }
+    }
+  } catch {
+    // Fall back to timezone/locale detection
+  }
+
+  return browserFallback;
+}
+
+function toEpochMs(value: unknown, fallback = Date.now()): number {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (value instanceof Timestamp) return value.toMillis();
+  if (
+    value &&
+    typeof value === "object" &&
+    "toMillis" in value &&
+    typeof (value as { toMillis?: unknown }).toMillis === "function"
+  ) {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+export async function syncUserToFirestore(params: {
+  userId: string;
+  visitorId: string;
+  name?: string;
+  email?: string;
+  phone?: string;
+}): Promise<boolean> {
+  try {
+    const db = await getFirestoreDb();
+    if (!db) return false;
+
+    const docId = (params.userId || params.visitorId || "").trim();
+    if (!docId) return false;
+
+    const userRef = doc(db, "users", docId);
+    const [existingSnap, country] = await Promise.all([
+      getDoc(userRef).catch(() => null),
+      detectCountry(),
+    ]);
+
+    const nowMs = Date.now();
+    const deviceType = detectDeviceType();
+    const cleanName = params.name?.trim() || "";
+    const existingData = existingSnap?.exists()
+      ? (existingSnap.data() as Record<string, unknown>)
+      : null;
+
+    const resolvedName =
+      cleanName && cleanName !== "Guest" && cleanName !== "Visitor"
+        ? cleanName
+        : typeof existingData?.name === "string" &&
+            existingData.name.trim() &&
+            existingData.name !== "Guest"
+          ? existingData.name.trim()
+          : cleanName || "Guest";
+
+    const firstSeenValue = existingData?.firstSeen ?? serverTimestamp();
+    const firstSeenMsValue =
+      typeof existingData?.firstSeenMs === "number" &&
+      Number.isFinite(existingData.firstSeenMs)
+        ? existingData.firstSeenMs
+        : nowMs;
+
+    await setDoc(
+      userRef,
+      {
+        userId: docId,
+        visitorId: params.visitorId || docId,
+        name: resolvedName,
+        ...(params.email ? { email: params.email.trim().toLowerCase() } : {}),
+        ...(params.phone ? { phone: params.phone.trim() } : {}),
+        firstSeen: firstSeenValue,
+        firstSeenMs: firstSeenMsValue,
+        lastSeen: serverTimestamp(),
+        lastSeenMs: nowMs,
+        country,
+        deviceType,
+      },
+      { merge: true }
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function saveMessageToFirestore(params: {
+  userId: string;
+  visitorId?: string;
+  userName?: string;
+  userEmail?: string;
+  role: "user" | "model";
+  text: string;
+  mode?: string;
+  conversationId?: string;
+  timestamp?: number;
+}): Promise<boolean> {
+  try {
+    const db = await getFirestoreDb();
+    if (!db) return false;
+
+    const cleanText = params.text.trim();
+    if (!cleanText) return false;
+    const nowMs = params.timestamp ?? Date.now();
+    const docUserId = (params.userId || params.visitorId || "").trim();
+    if (!docUserId) return false;
+
+    await addDoc(collection(db, "messages"), {
+      userId: docUserId,
+      visitorId: params.visitorId || docUserId,
+      userName: params.userName?.trim() || "Guest",
+      ...(params.userEmail
+        ? { userEmail: params.userEmail.trim().toLowerCase() }
+        : {}),
+      role: params.role,
+      sender: params.role === "user" ? "user" : "vexsa",
+      text: cleanText,
+      mode: params.mode || "chat",
+      ...(params.conversationId ? { conversationId: params.conversationId } : {}),
+      timestamp: nowMs,
+      createdAt: serverTimestamp(),
+    });
+
+    // Update user's lastSeen in Firestore asynchronously
+    void setDoc(
+      doc(db, "users", docUserId),
+      {
+        userId: docUserId,
+        lastSeen: serverTimestamp(),
+        lastSeenMs: nowMs,
+        ...(params.userName?.trim() ? { name: params.userName.trim() } : {}),
+      },
+      { merge: true }
+    ).catch(() => {});
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function mapUserDoc(
+  id: string,
+  data: Record<string, unknown>
+): FirestoreUserRecord {
+  const firstSeen =
+    typeof data.firstSeenMs === "number"
+      ? data.firstSeenMs
+      : toEpochMs(data.firstSeen, Date.now());
+  const lastSeen =
+    typeof data.lastSeenMs === "number"
+      ? data.lastSeenMs
+      : toEpochMs(data.lastSeen, firstSeen);
+
+  return {
+    id,
+    userId: typeof data.userId === "string" && data.userId.trim() ? data.userId.trim() : id,
+    visitorId:
+      typeof data.visitorId === "string" && data.visitorId.trim()
+        ? data.visitorId.trim()
+        : id,
+    name: typeof data.name === "string" && data.name.trim() ? data.name.trim() : "Guest",
+    ...(typeof data.email === "string" && data.email.trim()
+      ? { email: data.email.trim().toLowerCase() }
+      : {}),
+    ...(typeof data.phone === "string" && data.phone.trim()
+      ? { phone: data.phone.trim() }
+      : {}),
+    firstSeen,
+    lastSeen,
+    country:
+      typeof data.country === "string" && data.country.trim()
+        ? data.country.trim()
+        : "Unknown",
+    deviceType:
+      typeof data.deviceType === "string" && data.deviceType.trim()
+        ? data.deviceType.trim()
+        : "Unknown",
+  };
+}
+
+function mapMessageDoc(
+  id: string,
+  data: Record<string, unknown>
+): FirestoreMessageRecord {
+  const ts =
+    typeof data.timestamp === "number" && Number.isFinite(data.timestamp)
+      ? data.timestamp
+      : toEpochMs(data.createdAt, Date.now());
+  const rawRole = data.role === "model" || data.sender === "vexsa" ? "model" : "user";
+  return {
+    id,
+    userId:
+      typeof data.userId === "string" && data.userId.trim()
+        ? data.userId.trim()
+        : typeof data.visitorId === "string" && data.visitorId.trim()
+          ? data.visitorId.trim()
+          : "unknown",
+    ...(typeof data.visitorId === "string" && data.visitorId.trim()
+      ? { visitorId: data.visitorId.trim() }
+      : {}),
+    ...(typeof data.userName === "string" && data.userName.trim()
+      ? { userName: data.userName.trim() }
+      : {}),
+    ...(typeof data.userEmail === "string" && data.userEmail.trim()
+      ? { userEmail: data.userEmail.trim().toLowerCase() }
+      : {}),
+    role: rawRole,
+    ...(typeof data.sender === "string" ? { sender: data.sender } : {}),
+    text:
+      typeof data.text === "string"
+        ? data.text
+        : typeof data.userMessage === "string"
+          ? data.userMessage
+          : "",
+    ...(typeof data.reply === "string" ? { reply: data.reply } : {}),
+    ...(typeof data.mode === "string" ? { mode: data.mode } : {}),
+    ...(typeof data.conversationId === "string"
+      ? { conversationId: data.conversationId }
+      : {}),
+    timestamp: ts,
+  };
+}
+
+export async function fetchAdminFirestoreSnapshot(): Promise<{
+  users: FirestoreUserRecord[];
+  messages: FirestoreMessageRecord[];
+}> {
+  const db = await getFirestoreDb();
+  if (!db) {
+    throw new Error("FIREBASE_API_KEY is not configured in Settings > Secrets.");
+  }
+
+  const [usersSnap, messagesSnap] = await Promise.all([
+    getDocs(collection(db, "users")),
+    getDocs(query(collection(db, "messages"), orderBy("timestamp", "asc"))).catch(() =>
+      getDocs(collection(db, "messages"))
+    ),
+  ]);
+
+  const users = usersSnap.docs
+    .map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+
+  const messages = messagesSnap.docs
+    .map((d) => mapMessageDoc(d.id, d.data() as Record<string, unknown>))
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  return { users, messages };
+}
+
+export function subscribeAdminFirestoreSnapshot(
+  onUpdate: (data: {
+    users: FirestoreUserRecord[];
+    messages: FirestoreMessageRecord[];
+  }) => void,
+  onError: (err: unknown) => void
+): () => void {
+  let disposed = false;
+  let unsubUsers: (() => void) | null = null;
+  let unsubMessages: (() => void) | null = null;
+
+  void getFirestoreDb()
+    .then((db) => {
+      if (disposed) return;
+      if (!db) {
+        onError(new Error("FIREBASE_API_KEY is not configured in Settings > Secrets."));
+        return;
+      }
+
+      let latestUsers: FirestoreUserRecord[] = [];
+      let latestMessages: FirestoreMessageRecord[] = [];
+      let usersReady = false;
+      let messagesReady = false;
+
+      const emitIfReady = () => {
+        if (!disposed && (usersReady || messagesReady)) {
+          onUpdate({ users: latestUsers, messages: latestMessages });
+        }
+      };
+
+      unsubUsers = onSnapshot(
+        collection(db, "users"),
+        (snap) => {
+          usersReady = true;
+          latestUsers = snap.docs
+            .map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>))
+            .sort((a, b) => b.lastSeen - a.lastSeen);
+          emitIfReady();
+        },
+        (err) => {
+          if (!disposed) onError(err);
+        }
+      );
+
+      const messagesQuery = query(collection(db, "messages"), orderBy("timestamp", "asc"));
+      unsubMessages = onSnapshot(
+        messagesQuery,
+        (snap) => {
+          messagesReady = true;
+          latestMessages = snap.docs
+            .map((d) => mapMessageDoc(d.id, d.data() as Record<string, unknown>))
+            .sort((a, b) => a.timestamp - b.timestamp);
+          emitIfReady();
+        },
+        (err) => {
+          if (!disposed) onError(err);
+        }
+      );
+    })
+    .catch((err) => {
+      if (!disposed) onError(err);
+    });
+
+  return () => {
+    disposed = true;
+    if (unsubUsers) unsubUsers();
+    if (unsubMessages) unsubMessages();
+  };
+}

@@ -2778,6 +2778,33 @@ export function createApiApp(): express.Express {
     });
   });
 
+  app.get(["/api/firebase/config", "/api/firebase-config"], (_req, res) => {
+    const apiKey = (
+      process.env.FIREBASE_API_KEY ||
+      process.env.VITE_FIREBASE_API_KEY ||
+      ""
+    ).trim();
+    if (!apiKey) {
+      res.json({
+        configured: false,
+        config: null,
+      });
+      return;
+    }
+    res.json({
+      configured: true,
+      config: {
+        apiKey,
+        authDomain: "vexsaai.firebaseapp.com",
+        projectId: "vexsaai",
+        storageBucket: "vexsaai.firebasestorage.app",
+        messagingSenderId: "1095102529805",
+        appId: "1:1095102529805:web:9ae453db99a87af3d27044",
+        measurementId: "G-H19E2KB628",
+      },
+    });
+  });
+
   app.get("/api/auth/me", async (req, res) => {
     const authUser = await resolveAuthenticatedUser(req);
     if (!authUser) {

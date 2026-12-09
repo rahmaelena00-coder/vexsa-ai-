@@ -55,6 +55,7 @@ import {
   saveVexsaChatTurn,
   upsertLocalAdminUser,
 } from "./lib/vexsaChats";
+import { saveMessageToFirestore, syncUserToFirestore } from "./lib/firebase";
 import { loadVexsaMemory, recordVexsaMemoryTurn } from "./lib/vexsaMemory";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
@@ -1040,9 +1041,32 @@ export default function App() {
     };
   }, [clearAuthLocalState]);
 
-  // Record anonymous website visits (skipping hidden admin pages)
+  // Record website visit & sync user to Firestore on app open (skipping hidden admin pages)
   useEffect(() => {
     if (activePage === "admin-haya" || activePage === "admin") return;
+
+    const memName = loadVexsaMemory().userName;
+    const effectiveUserId = user?.id || visitorId;
+    const effectiveName = user?.name || memName || "Guest";
+
+    void syncUserToFirestore({
+      userId: effectiveUserId,
+      visitorId,
+      name: effectiveName,
+      email: user?.email,
+      phone: user?.phone,
+    }).then((ok) => {
+      if (!ok) {
+        upsertLocalAdminUser({
+          id: effectiveUserId,
+          visitorId,
+          name: effectiveName,
+          email: user?.email,
+          phone: user?.phone,
+        });
+      }
+    });
+
     if (guestVisitLoggedRef.current) return;
     guestVisitLoggedRef.current = true;
     const currentPage =
@@ -1059,19 +1083,11 @@ export default function App() {
         page: currentPage,
       }),
     }).catch(() => {});
-  }, [activePage, visitorId, user?.email, user?.name, user?.phone]);
+  }, [activePage, visitorId, user?.id, user?.email, user?.name, user?.phone]);
 
-  // Record authenticated visit & sync activation + monthly image quota + localStorage user list
+  // Record authenticated visit & sync activation + monthly image quota
   useEffect(() => {
     if (!user) return;
-
-    upsertLocalAdminUser({
-      id: user.id,
-      visitorId,
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-    });
 
     if (!visitLoggedRef.current) {
       visitLoggedRef.current = true;
@@ -1666,12 +1682,22 @@ export default function App() {
         // Ignore storage errors
       }
       setUser(normalizedProfile);
-      upsertLocalAdminUser({
-        id: normalizedProfile.id,
+      void syncUserToFirestore({
+        userId: normalizedProfile.id,
         visitorId,
         name: normalizedProfile.name,
         email: normalizedProfile.email,
         phone: normalizedProfile.phone,
+      }).then((ok) => {
+        if (!ok) {
+          upsertLocalAdminUser({
+            id: normalizedProfile.id,
+            visitorId,
+            name: normalizedProfile.name,
+            email: normalizedProfile.email,
+            phone: normalizedProfile.phone,
+          });
+        }
       });
       setUsedImages(loadImageCount());
       visitLoggedRef.current = true;
@@ -2170,7 +2196,7 @@ export default function App() {
       ]);
     }
 
-    const persistTurn = (botReply: string) => {
+    const saveTurnBackupToLocal = (botReply: string) => {
       saveVexsaChatTurn({
         id: assistantMsgId,
         visitorId: chatVisitorId,
@@ -2185,7 +2211,41 @@ export default function App() {
         botReply,
       });
     };
-    persistTurn("");
+
+    const userFirestorePromise = saveMessageToFirestore({
+      userId: user.id || chatVisitorId,
+      visitorId: chatVisitorId,
+      userName: user.name || loadVexsaMemory().userName || "Guest",
+      userEmail: user.email,
+      role: "user",
+      text: loggedUserMessage,
+      mode: currentMode,
+      conversationId: convId ?? undefined,
+      timestamp: userMessage.createdAt,
+    }).then((ok) => {
+      if (!ok) {
+        saveTurnBackupToLocal("");
+      }
+      return ok;
+    });
+
+    const persistFinalReply = async (botReply: string) => {
+      const userOk = await userFirestorePromise;
+      const replyOk = await saveMessageToFirestore({
+        userId: user.id || chatVisitorId,
+        visitorId: chatVisitorId,
+        userName: user.name || loadVexsaMemory().userName || "Guest",
+        userEmail: user.email,
+        role: "model",
+        text: botReply,
+        mode: currentMode,
+        conversationId: convId ?? undefined,
+        timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
+      });
+      if (!userOk || !replyOk) {
+        saveTurnBackupToLocal(botReply);
+      }
+    };
 
     if (customImages === undefined) {
       setAttachedImages([]);
@@ -2377,18 +2437,29 @@ export default function App() {
                   : m
               )
             );
-            persistTurn(readableText);
+            void persistFinalReply(readableText);
             const updatedMem = recordVexsaMemoryTurn({
               userText: trimmed || loggedUserMessage,
               assistantText: readableText,
             });
             if (updatedMem.userName) {
-              upsertLocalAdminUser({
-                id: user.id,
+              const resolvedName = user.name || updatedMem.userName;
+              void syncUserToFirestore({
+                userId: user.id || chatVisitorId,
                 visitorId: chatVisitorId,
-                name: user.name || updatedMem.userName,
+                name: resolvedName,
                 email: user.email,
                 phone: user.phone,
+              }).then((ok) => {
+                if (!ok) {
+                  upsertLocalAdminUser({
+                    id: user.id,
+                    visitorId: chatVisitorId,
+                    name: resolvedName,
+                    email: user.email,
+                    phone: user.phone,
+                  });
+                }
               });
             }
             isReturningVisitRef.current = false;
@@ -2415,9 +2486,6 @@ export default function App() {
                     : m
                 )
               );
-              if (snapshot.trim().length > 0) {
-                persistTurn(snapshot);
-              }
             };
 
             const scheduleTextUpdate = () => {
@@ -2561,7 +2629,7 @@ export default function App() {
                     : m
                 )
               );
-              persistTurn(t.imageFailedRetry);
+              void persistFinalReply(t.imageFailedRetry);
               break;
             }
 
@@ -2596,7 +2664,7 @@ export default function App() {
                       : m
                   )
                 );
-                persistTurn(t.monthlyImageLimitReached);
+                void persistFinalReply(t.monthlyImageLimitReached);
                 break;
               }
               if (retried?.imageUrl) {
@@ -2636,7 +2704,7 @@ export default function App() {
                       : m
                   )
                 );
-                persistTurn(t.imageFailedRetry);
+                void persistFinalReply(t.imageFailedRetry);
                 break;
               }
             }
@@ -2648,18 +2716,29 @@ export default function App() {
             const finalSavedReply =
               retriedImageReplyText ??
               (accumulated.trim() || (receivedImageUrl ? `[${t.imageOnlyTitle}]` : ""));
-            persistTurn(finalSavedReply);
+            void persistFinalReply(finalSavedReply);
             const updatedMem = recordVexsaMemoryTurn({
               userText: trimmed || loggedUserMessage,
               assistantText: finalSavedReply,
             });
             if (updatedMem.userName) {
-              upsertLocalAdminUser({
-                id: user.id,
+              const resolvedName = user.name || updatedMem.userName;
+              void syncUserToFirestore({
+                userId: user.id || chatVisitorId,
                 visitorId: chatVisitorId,
-                name: user.name || updatedMem.userName,
+                name: resolvedName,
                 email: user.email,
                 phone: user.phone,
+              }).then((ok) => {
+                if (!ok) {
+                  upsertLocalAdminUser({
+                    id: user.id,
+                    visitorId: chatVisitorId,
+                    name: resolvedName,
+                    email: user.email,
+                    phone: user.phone,
+                  });
+                }
               });
             }
             isReturningVisitRef.current = false;
@@ -2702,7 +2781,7 @@ export default function App() {
                   : m
               )
             );
-            persistTurn(t.monthlyImageLimitReached);
+            void persistFinalReply(t.monthlyImageLimitReached);
             break;
           }
           const isNonRetryable =
@@ -2750,6 +2829,7 @@ export default function App() {
               : m
           )
         );
+        void persistFinalReply(realErrorText);
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -2770,6 +2850,7 @@ export default function App() {
             : m
         )
       );
+      void persistFinalReply(t.connectionError);
     } finally {
       setIsLoading(false);
       isLoadingRef.current = false;
@@ -2875,7 +2956,7 @@ export default function App() {
     const chatVisitorId = getVexsaVisitorId();
     const loggedUserMessage =
       trimmed || (refImages.length > 0 ? `[${t.imageOnlyTitle}]` : "");
-    const persistImageTurn = (botReply: string, targetConvId?: string | null) => {
+    const saveImageBackupToLocal = (botReply: string, targetConvId?: string | null) => {
       saveVexsaChatTurn({
         id: assistantMsgId,
         visitorId: chatVisitorId,
@@ -2913,7 +2994,41 @@ export default function App() {
         placeholderAssistant,
       ]);
     }
-    persistImageTurn("", convId);
+
+    const imageUserFirestorePromise = saveMessageToFirestore({
+      userId: user.id || chatVisitorId,
+      visitorId: chatVisitorId,
+      userName: user.name || loadVexsaMemory().userName || "Guest",
+      userEmail: user.email,
+      role: "user",
+      text: loggedUserMessage,
+      mode: "image",
+      conversationId: convId,
+      timestamp: userMessage.createdAt,
+    }).then((ok) => {
+      if (!ok) {
+        saveImageBackupToLocal("", convId);
+      }
+      return ok;
+    });
+
+    const persistImageFinalReply = async (botReply: string, targetConvId?: string | null) => {
+      const userOk = await imageUserFirestorePromise;
+      const replyOk = await saveMessageToFirestore({
+        userId: user.id || chatVisitorId,
+        visitorId: chatVisitorId,
+        userName: user.name || loadVexsaMemory().userName || "Guest",
+        userEmail: user.email,
+        role: "model",
+        text: botReply,
+        mode: "image",
+        conversationId: targetConvId ?? undefined,
+        timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
+      });
+      if (!userOk || !replyOk) {
+        saveImageBackupToLocal(botReply, targetConvId);
+      }
+    };
 
     if (customImages === undefined) {
       setAttachedImages([]);
@@ -2955,7 +3070,7 @@ export default function App() {
               : m
           )
         );
-        persistImageTurn(t.monthlyImageLimitReached, convId);
+        void persistImageFinalReply(t.monthlyImageLimitReached, convId);
       } else if (result?.needsSubject) {
         const subjectReply = result.message || t.askImageSubject;
         updateConversationMessages(convId, (msgs) =>
@@ -2970,7 +3085,7 @@ export default function App() {
               : m
           )
         );
-        persistImageTurn(subjectReply, convId);
+        void persistImageFinalReply(subjectReply, convId);
       } else if (result?.imageUrl) {
         if (refImages.length > 0) {
           incrementImageUsage(refImages.length);
@@ -2992,7 +3107,7 @@ export default function App() {
               : m
           )
         );
-        persistImageTurn(finalImgReply, convId);
+        void persistImageFinalReply(finalImgReply, convId);
       } else if (!controller.signal.aborted) {
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
@@ -3008,7 +3123,7 @@ export default function App() {
               : m
           )
         );
-        persistImageTurn(t.imageFailedRetry, convId);
+        void persistImageFinalReply(t.imageFailedRetry, convId);
       }
     } finally {
       window.clearTimeout(timeoutId);
