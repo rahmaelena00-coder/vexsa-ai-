@@ -18,7 +18,6 @@ import {
   FirestoreUserRecord,
   subscribeAdminFirestoreSnapshot,
 } from "../lib/firebase";
-import { loadLocalAdminSnapshot } from "../lib/vexsaChats";
 
 const ADMIN_SESSION_KEY = "vexsa_admin_unlocked_2426";
 const ADMIN_PASSCODE = "2426";
@@ -168,7 +167,6 @@ function normalizeFirestoreData(
     messageCount: 0,
   }));
 
-  // Ensure any message whose userId isn't yet in users collection still appears
   for (const m of messages) {
     const matched = usersList.find((u) => doesMessageBelongToUser(m, u));
     if (matched) {
@@ -212,104 +210,20 @@ function normalizeFirestoreData(
   return { users: enrichedUsers, messages };
 }
 
-function loadLocalFallbackData(): {
-  users: AdminUserRecord[];
-  messages: AdminChatRecord[];
-} {
-  const local = loadLocalAdminSnapshot();
-  const messages: AdminChatRecord[] = [];
-  for (const entry of local.messages) {
-    const ts =
-      typeof entry.timestamp === "number" && Number.isFinite(entry.timestamp)
-        ? entry.timestamp
-        : Date.parse(entry.date.replace(" ", "T")) || Date.now();
-    const uid = entry.userId || entry.visitorId;
-    if (entry.userMessage) {
-      messages.push({
-        id: `${entry.id}_user`,
-        userId: uid,
-        visitorId: entry.visitorId,
-        userName: entry.userName,
-        userEmail: entry.userEmail,
-        role: "user",
-        text: entry.userMessage,
-        mode: entry.mode || "chat",
-        timestamp: ts,
-      });
-    }
-    if (entry.botReply) {
-      messages.push({
-        id: `${entry.id}_model`,
-        userId: uid,
-        visitorId: entry.visitorId,
-        userName: entry.userName,
-        userEmail: entry.userEmail,
-        role: "model",
-        text: entry.botReply,
-        mode: entry.mode || "chat",
-        timestamp: ts + 1,
-      });
-    }
-  }
-
-  const users: AdminUserRecord[] = local.users
-    .map((u) => {
-      const adminUser: AdminUserRecord = {
-        id: u.id,
-        userId: u.id,
-        visitorId: u.visitorId,
-        name: u.name || "Visitor",
-        email: u.email || undefined,
-        phone: u.phone,
-        country: "Local Device",
-        deviceType: "Local Device",
-        firstSeen: u.enteredAt,
-        lastSeen: u.lastSeenAt,
-        messageCount: u.messageCount,
-      };
-      const sentCount = messages.filter(
-        (m) => m.role === "user" && doesMessageBelongToUser(m, adminUser)
-      ).length;
-      return {
-        ...adminUser,
-        messageCount: Math.max(sentCount, u.messageCount),
-      };
-    })
-    .sort((a, b) => b.lastSeen - a.lastSeen);
-
-  return {
-    users,
-    messages: messages.sort((a, b) => a.timestamp - b.timestamp),
-  };
-}
-
 export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
   const [isUnlocked, setIsUnlocked] = useState<boolean>(() => readUnlockedSession());
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [usingLocalBackup, setUsingLocalBackup] = useState(false);
-  const [backupReason, setBackupReason] = useState<string | null>(null);
+
+  const [firestoreConnected, setFirestoreConnected] = useState<boolean | null>(null);
+  const [firestoreError, setFirestoreError] = useState<string | null>(null);
 
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [messages, setMessages] = useState<AdminChatRecord[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
   const historySectionRef = useRef<HTMLDivElement | null>(null);
-
-  const activateLocalFallback = useCallback((err?: unknown) => {
-    const fallback = loadLocalFallbackData();
-    setUsers(fallback.users);
-    setMessages(fallback.messages);
-    setUsingLocalBackup(true);
-    const msg = err instanceof Error ? err.message : "";
-    setBackupReason(
-      msg.includes("FIREBASE_API_KEY")
-        ? "Using localStorage backup — add FIREBASE_API_KEY in Settings > Secrets to connect Firestore"
-        : "Using localStorage backup (Firestore unavailable)"
-    );
-    setLoading(false);
-  }, []);
 
   const refreshFromFirestore = useCallback(async () => {
     setLoading(true);
@@ -318,14 +232,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
       const normalized = normalizeFirestoreData(snapshot.users, snapshot.messages);
       setUsers(normalized.users);
       setMessages(normalized.messages);
-      setUsingLocalBackup(false);
-      setBackupReason(null);
+      setFirestoreConnected(true);
+      setFirestoreError(null);
     } catch (err) {
-      activateLocalFallback(err);
+      const msg = err instanceof Error ? err.message : String(err || "Unknown Firestore error");
+      setFirestoreConnected(false);
+      setFirestoreError(msg);
+      setUsers([]);
+      setMessages([]);
     } finally {
       setLoading(false);
     }
-  }, [activateLocalFallback]);
+  }, []);
 
   useEffect(() => {
     if (!isUnlocked) return;
@@ -338,13 +256,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
         const normalized = normalizeFirestoreData(snapshot.users, snapshot.messages);
         setUsers(normalized.users);
         setMessages(normalized.messages);
-        setUsingLocalBackup(false);
-        setBackupReason(null);
+        setFirestoreConnected(true);
+        setFirestoreError(null);
         setLoading(false);
       })
       .catch((err) => {
         if (!active) return;
-        activateLocalFallback(err);
+        const msg = err instanceof Error ? err.message : String(err || "Unknown Firestore error");
+        setFirestoreConnected(false);
+        setFirestoreError(msg);
+        setUsers([]);
+        setMessages([]);
+        setLoading(false);
       });
 
     const unsubscribe = subscribeAdminFirestoreSnapshot(
@@ -353,13 +276,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
         const normalized = normalizeFirestoreData(snapshot.users, snapshot.messages);
         setUsers(normalized.users);
         setMessages(normalized.messages);
-        setUsingLocalBackup(false);
-        setBackupReason(null);
+        setFirestoreConnected(true);
+        setFirestoreError(null);
         setLoading(false);
       },
       (err) => {
         if (!active) return;
-        activateLocalFallback(err);
+        setFirestoreConnected(false);
+        setFirestoreError(err.message);
+        setLoading(false);
       }
     );
 
@@ -367,7 +292,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
       active = false;
       unsubscribe();
     };
-  }, [isUnlocked, activateLocalFallback]);
+  }, [isUnlocked]);
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
@@ -473,15 +398,23 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
     <div className="w-surface min-h-[100dvh] w-full px-4 sm:px-8 py-6 sm:py-10 pt-safe pb-safe">
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
               Admin Dashboard
             </h1>
-            <p className="w-muted text-sm font-medium">
-              {usingLocalBackup
-                ? backupReason || "Using localStorage backup (Firestore unavailable)"
-                : "Connected to Firestore (real-time across all phones)"}
-            </p>
+            <div className="text-sm font-bold">
+              {firestoreConnected === true ? (
+                <span className="text-[#059669] dark:text-[#34D399]">
+                  Connected to Firestore: Yes
+                </span>
+              ) : firestoreConnected === false ? (
+                <span className="text-[#DC2626] dark:text-[#F87171]">
+                  Connected to Firestore: No
+                </span>
+              ) : (
+                <span className="w-muted">Connecting to Firestore...</span>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -517,6 +450,15 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
             </button>
           </div>
         </div>
+
+        {firestoreError && (
+          <div
+            role="alert"
+            className="w-card rounded-2xl border border-[#DC2626]/40 dark:border-[#F87171]/40 bg-[#DC2626]/5 dark:bg-[#F87171]/10 px-4 py-3 text-sm font-semibold text-[#DC2626] dark:text-[#F87171] break-words"
+          >
+            Firestore Error: {firestoreError}
+          </div>
+        )}
 
         {/* Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -568,7 +510,11 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
               <div className="max-h-[72vh] overflow-y-auto w-divider divide-y">
                 {users.length === 0 ? (
                   <div className="w-muted px-4 py-10 text-center text-sm">
-                    {loading ? "Loading users from Firestore..." : "No users recorded yet."}
+                    {loading
+                      ? "Loading users from Firestore..."
+                      : firestoreError
+                        ? "Failed to load users from Firestore."
+                        : "No users recorded in Firestore yet."}
                   </div>
                 ) : (
                   users.map((u) => {

@@ -2779,14 +2779,33 @@ export function createApiApp(): express.Express {
   });
 
   app.get(["/api/firebase/config", "/api/firebase-config"], (_req, res) => {
-    const apiKey = (
+    const rawSecret = (
       process.env.FIREBASE_API_KEY ||
       process.env.VITE_FIREBASE_API_KEY ||
       ""
     ).trim();
+
+    let apiKey = "";
+    if (rawSecret) {
+      const propMatch = rawSecret.match(/apiKey\s*:\s*["']([^"']+)["']/i);
+      const aizaMatch = rawSecret.match(/AIza[0-9A-Za-z_-]{20,}/);
+      if (propMatch?.[1]) {
+        apiKey = propMatch[1].trim();
+      } else if (aizaMatch?.[0]) {
+        apiKey = aizaMatch[0].trim();
+      } else if (
+        !/\s/.test(rawSecret) &&
+        !rawSecret.includes("{") &&
+        !rawSecret.includes(";")
+      ) {
+        apiKey = rawSecret.replace(/^["']|["']$/g, "").trim();
+      }
+    }
+
     if (!apiKey) {
-      res.json({
+      res.status(503).json({
         configured: false,
+        error: "FIREBASE_API_KEY is missing or invalid in Settings > Secrets.",
         config: null,
       });
       return;

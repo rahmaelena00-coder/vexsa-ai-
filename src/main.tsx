@@ -3,6 +3,11 @@ import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import {initializeFirebaseApp} from './lib/firebase';
+
+if (typeof window !== 'undefined') {
+  void initializeFirebaseApp().catch(() => {});
+}
 
 interface ErrorBoundaryState {
   error: Error | null;

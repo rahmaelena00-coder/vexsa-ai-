@@ -7,8 +7,8 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  limit,
   onSnapshot,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -35,28 +35,52 @@ const FIREBASE_PROJECT_DEFAULTS: Omit<FirebaseClientConfig, "apiKey"> = {
 };
 
 let cachedDb: Firestore | null = null;
-let inFlightDbInit: Promise<Firestore | null> | null = null;
+let inFlightDbInit: Promise<Firestore> | null = null;
+let memoryVisitorId: string | null = null;
+
+function formatFirebaseError(err: unknown): string {
+  if (err instanceof Error) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "string" && code && !err.message.includes(code)) {
+      return `${code}: ${err.message}`;
+    }
+    return err.message;
+  }
+  return String(err || "Unknown Firestore error");
+}
+
+function extractApiKeyFromRaw(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const propMatch = trimmed.match(/apiKey\s*:\s*["']([^"']+)["']/i);
+  if (propMatch?.[1]) return propMatch[1].trim();
+  const aizaMatch = trimmed.match(/AIza[0-9A-Za-z_-]{20,}/);
+  if (aizaMatch?.[0]) return aizaMatch[0].trim();
+  if (!/\s/.test(trimmed) && !trimmed.includes("{") && !trimmed.includes(";")) {
+    return trimmed.replace(/^["']|["']$/g, "").trim();
+  }
+  return "";
+}
 
 function readStaticEnvFirebaseApiKey(): string {
   try {
     const viteEnv = (import.meta as { env?: Record<string, unknown> }).env;
-    const viteKey =
+    const rawViteKey =
       typeof viteEnv?.VITE_FIREBASE_API_KEY === "string"
-        ? viteEnv.VITE_FIREBASE_API_KEY.trim()
+        ? viteEnv.VITE_FIREBASE_API_KEY
         : "";
-    if (viteKey) return viteKey;
+    const cleanVite = extractApiKeyFromRaw(rawViteKey);
+    if (cleanVite) return cleanVite;
   } catch {
     // Ignore import.meta.env access errors
   }
 
   try {
     if (typeof process !== "undefined" && process.env) {
-      const procKey = (
-        process.env.FIREBASE_API_KEY ||
-        process.env.VITE_FIREBASE_API_KEY ||
-        ""
-      ).trim();
-      if (procKey) return procKey;
+      const rawProcKey =
+        process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || "";
+      const cleanProc = extractApiKeyFromRaw(rawProcKey);
+      if (cleanProc) return cleanProc;
     }
   } catch {
     // Ignore process.env access errors
@@ -65,7 +89,7 @@ function readStaticEnvFirebaseApiKey(): string {
   return "";
 }
 
-async function resolveFirebaseConfig(): Promise<FirebaseClientConfig | null> {
+async function resolveFirebaseConfig(): Promise<FirebaseClientConfig> {
   const staticApiKey = readStaticEnvFirebaseApiKey();
   if (staticApiKey) {
     return {
@@ -75,58 +99,79 @@ async function resolveFirebaseConfig(): Promise<FirebaseClientConfig | null> {
   }
 
   if (typeof window === "undefined") {
-    return null;
+    throw new Error("FIREBASE_API_KEY is not configured in environment.");
   }
 
-  try {
-    const res = await fetch("/api/firebase/config", {
-      cache: "no-store",
-      credentials: "include",
-    });
-    if (!res.ok) return null;
-    const data = (await res.json().catch(() => null)) as {
-      configured?: boolean;
-      config?: Partial<FirebaseClientConfig> | null;
-    } | null;
+  const res = await fetch("/api/firebase/config", {
+    cache: "no-store",
+    credentials: "include",
+  });
+  const data = (await res.json().catch(() => null)) as {
+    configured?: boolean;
+    error?: string;
+    config?: Partial<FirebaseClientConfig> | null;
+  } | null;
 
-    const apiKey = typeof data?.config?.apiKey === "string" ? data.config.apiKey.trim() : "";
-    if (!data?.configured || !apiKey) {
-      return null;
-    }
-
-    return {
-      ...FIREBASE_PROJECT_DEFAULTS,
-      ...data.config,
-      apiKey,
-      projectId: data.config?.projectId || FIREBASE_PROJECT_DEFAULTS.projectId,
-    };
-  } catch {
-    return null;
+  if (!res.ok || !data?.configured) {
+    throw new Error(
+      data?.error ||
+        `Failed to load Firebase config from server (HTTP ${res.status}).`
+    );
   }
+
+  const apiKey =
+    typeof data.config?.apiKey === "string"
+      ? extractApiKeyFromRaw(data.config.apiKey)
+      : "";
+  if (!apiKey) {
+    throw new Error("FIREBASE_API_KEY secret is empty or invalid.");
+  }
+
+  return {
+    ...FIREBASE_PROJECT_DEFAULTS,
+    ...data.config,
+    apiKey,
+    projectId: data.config?.projectId || FIREBASE_PROJECT_DEFAULTS.projectId,
+  };
 }
 
-export async function getFirestoreDb(): Promise<Firestore | null> {
+export async function initializeFirebaseApp(): Promise<Firestore> {
   if (cachedDb) return cachedDb;
   if (inFlightDbInit) return inFlightDbInit;
 
   inFlightDbInit = (async () => {
-    try {
-      const config = await resolveFirebaseConfig();
-      if (!config?.apiKey) {
-        return null;
-      }
-      const app = getApps().length > 0 ? getApp() : initializeApp(config);
-      const firestore = getFirestore(app);
-      cachedDb = firestore;
-      return firestore;
-    } catch {
-      return null;
-    } finally {
-      inFlightDbInit = null;
-    }
-  })();
+    const config = await resolveFirebaseConfig();
+    const app = getApps().length > 0 ? getApp() : initializeApp(config);
+    const firestore = getFirestore(app);
+    cachedDb = firestore;
+    return firestore;
+  })().finally(() => {
+    inFlightDbInit = null;
+  });
 
   return inFlightDbInit;
+}
+
+export function getVisitorSessionId(): string {
+  if (memoryVisitorId) return memoryVisitorId;
+  const SESSION_KEY = "vexsa_session_visitor_id";
+  try {
+    if (typeof window !== "undefined" && window.sessionStorage) {
+      const existing = window.sessionStorage.getItem(SESSION_KEY);
+      if (existing && existing.trim()) {
+        memoryVisitorId = existing.trim();
+        return memoryVisitorId;
+      }
+      const created = `visitor-${Math.floor(1000 + Math.random() * 9000)}-${Date.now().toString(36)}`;
+      window.sessionStorage.setItem(SESSION_KEY, created);
+      memoryVisitorId = created;
+      return created;
+    }
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
+  memoryVisitorId = `visitor-${Math.floor(1000 + Math.random() * 9000)}-${Date.now().toString(36)}`;
+  return memoryVisitorId;
 }
 
 export interface FirestoreUserRecord {
@@ -230,7 +275,10 @@ const REGION_CODE_TO_COUNTRY: Record<string, string> = {
 export function detectDeviceType(): string {
   if (typeof navigator === "undefined") return "Unknown";
   const ua = navigator.userAgent || "";
-  if (/iPad|Tablet|PlayBook|Silk/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) {
+  if (
+    /iPad|Tablet|PlayBook|Silk/i.test(ua) ||
+    (/Android/i.test(ua) && !/Mobile/i.test(ua))
+  ) {
     if (/iPad/i.test(ua)) return "Tablet (iPad)";
     if (/Android/i.test(ua)) return "Tablet (Android)";
     return "Tablet";
@@ -328,69 +376,77 @@ function toEpochMs(value: unknown, fallback = Date.now()): number {
   return fallback;
 }
 
-export async function syncUserToFirestore(params: {
+export async function ensureFirestoreCollectionsAndUser(params: {
   userId: string;
   visitorId: string;
   name?: string;
   email?: string;
   phone?: string;
-}): Promise<boolean> {
-  try {
-    const db = await getFirestoreDb();
-    if (!db) return false;
+}): Promise<void> {
+  const db = await initializeFirebaseApp();
+  const docId = (params.userId || params.visitorId || "").trim();
+  if (!docId) return;
 
-    const docId = (params.userId || params.visitorId || "").trim();
-    if (!docId) return false;
+  const userRef = doc(db, "users", docId);
+  const [existingSnap, country, existingMessagesSnap] = await Promise.all([
+    getDoc(userRef).catch(() => null),
+    detectCountry(),
+    getDocs(query(collection(db, "messages"), limit(1))).catch(() => null),
+  ]);
 
-    const userRef = doc(db, "users", docId);
-    const [existingSnap, country] = await Promise.all([
-      getDoc(userRef).catch(() => null),
-      detectCountry(),
-    ]);
+  const nowMs = Date.now();
+  const deviceType = detectDeviceType();
+  const cleanName = params.name?.trim() || "";
+  const existingData = existingSnap?.exists()
+    ? (existingSnap.data() as Record<string, unknown>)
+    : null;
 
-    const nowMs = Date.now();
-    const deviceType = detectDeviceType();
-    const cleanName = params.name?.trim() || "";
-    const existingData = existingSnap?.exists()
-      ? (existingSnap.data() as Record<string, unknown>)
-      : null;
+  const resolvedName =
+    cleanName && cleanName !== "Guest" && cleanName !== "Visitor"
+      ? cleanName
+      : typeof existingData?.name === "string" &&
+          existingData.name.trim() &&
+          existingData.name !== "Guest"
+        ? existingData.name.trim()
+        : cleanName || "Guest";
 
-    const resolvedName =
-      cleanName && cleanName !== "Guest" && cleanName !== "Visitor"
-        ? cleanName
-        : typeof existingData?.name === "string" &&
-            existingData.name.trim() &&
-            existingData.name !== "Guest"
-          ? existingData.name.trim()
-          : cleanName || "Guest";
+  const firstSeenValue = existingData?.firstSeen ?? serverTimestamp();
+  const firstSeenMsValue =
+    typeof existingData?.firstSeenMs === "number" &&
+    Number.isFinite(existingData.firstSeenMs)
+      ? existingData.firstSeenMs
+      : nowMs;
 
-    const firstSeenValue = existingData?.firstSeen ?? serverTimestamp();
-    const firstSeenMsValue =
-      typeof existingData?.firstSeenMs === "number" &&
-      Number.isFinite(existingData.firstSeenMs)
-        ? existingData.firstSeenMs
-        : nowMs;
+  await setDoc(
+    userRef,
+    {
+      userId: docId,
+      visitorId: params.visitorId || docId,
+      name: resolvedName,
+      ...(params.email ? { email: params.email.trim().toLowerCase() } : {}),
+      ...(params.phone ? { phone: params.phone.trim() } : {}),
+      firstSeen: firstSeenValue,
+      firstSeenMs: firstSeenMsValue,
+      lastSeen: serverTimestamp(),
+      lastSeenMs: nowMs,
+      country,
+      deviceType,
+    },
+    { merge: true }
+  );
 
+  // Automatically create the "messages" collection if it has no documents yet
+  if (existingMessagesSnap && existingMessagesSnap.empty) {
     await setDoc(
-      userRef,
+      doc(db, "messages", "_init"),
       {
-        userId: docId,
-        visitorId: params.visitorId || docId,
-        name: resolvedName,
-        ...(params.email ? { email: params.email.trim().toLowerCase() } : {}),
-        ...(params.phone ? { phone: params.phone.trim() } : {}),
-        firstSeen: firstSeenValue,
-        firstSeenMs: firstSeenMsValue,
-        lastSeen: serverTimestamp(),
-        lastSeenMs: nowMs,
-        country,
-        deviceType,
+        isSystemInit: true,
+        type: "collection_init",
+        timestamp: nowMs,
+        createdAt: serverTimestamp(),
       },
       { merge: true }
     );
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -404,49 +460,42 @@ export async function saveMessageToFirestore(params: {
   mode?: string;
   conversationId?: string;
   timestamp?: number;
-}): Promise<boolean> {
-  try {
-    const db = await getFirestoreDb();
-    if (!db) return false;
+}): Promise<void> {
+  const db = await initializeFirebaseApp();
+  const cleanText = params.text.trim();
+  if (!cleanText) return;
 
-    const cleanText = params.text.trim();
-    if (!cleanText) return false;
-    const nowMs = params.timestamp ?? Date.now();
-    const docUserId = (params.userId || params.visitorId || "").trim();
-    if (!docUserId) return false;
+  const nowMs = params.timestamp ?? Date.now();
+  const docUserId = (params.userId || params.visitorId || "").trim();
+  if (!docUserId) return;
 
-    await addDoc(collection(db, "messages"), {
+  await addDoc(collection(db, "messages"), {
+    userId: docUserId,
+    visitorId: params.visitorId || docUserId,
+    userName: params.userName?.trim() || "Guest",
+    ...(params.userEmail
+      ? { userEmail: params.userEmail.trim().toLowerCase() }
+      : {}),
+    role: params.role,
+    sender: params.role === "user" ? "user" : "vexsa",
+    text: cleanText,
+    mode: params.mode || "chat",
+    ...(params.conversationId ? { conversationId: params.conversationId } : {}),
+    timestamp: nowMs,
+    createdAt: serverTimestamp(),
+  });
+
+  // Update user's lastSeen in Firestore
+  void setDoc(
+    doc(db, "users", docUserId),
+    {
       userId: docUserId,
-      visitorId: params.visitorId || docUserId,
-      userName: params.userName?.trim() || "Guest",
-      ...(params.userEmail
-        ? { userEmail: params.userEmail.trim().toLowerCase() }
-        : {}),
-      role: params.role,
-      sender: params.role === "user" ? "user" : "vexsa",
-      text: cleanText,
-      mode: params.mode || "chat",
-      ...(params.conversationId ? { conversationId: params.conversationId } : {}),
-      timestamp: nowMs,
-      createdAt: serverTimestamp(),
-    });
-
-    // Update user's lastSeen in Firestore asynchronously
-    void setDoc(
-      doc(db, "users", docUserId),
-      {
-        userId: docUserId,
-        lastSeen: serverTimestamp(),
-        lastSeenMs: nowMs,
-        ...(params.userName?.trim() ? { name: params.userName.trim() } : {}),
-      },
-      { merge: true }
-    ).catch(() => {});
-
-    return true;
-  } catch {
-    return false;
-  }
+      lastSeen: serverTimestamp(),
+      lastSeenMs: nowMs,
+      ...(params.userName?.trim() ? { name: params.userName.trim() } : {}),
+    },
+    { merge: true }
+  ).catch(() => {});
 }
 
 function mapUserDoc(
@@ -487,6 +536,10 @@ function mapUserDoc(
         ? data.deviceType.trim()
         : "Unknown",
   };
+}
+
+function isSystemInitMessageDoc(id: string, data: Record<string, unknown>): boolean {
+  return id === "_init" || data.isSystemInit === true;
 }
 
 function mapMessageDoc(
@@ -536,27 +589,26 @@ export async function fetchAdminFirestoreSnapshot(): Promise<{
   users: FirestoreUserRecord[];
   messages: FirestoreMessageRecord[];
 }> {
-  const db = await getFirestoreDb();
-  if (!db) {
-    throw new Error("FIREBASE_API_KEY is not configured in Settings > Secrets.");
+  try {
+    const db = await initializeFirebaseApp();
+    const [usersSnap, messagesSnap] = await Promise.all([
+      getDocs(collection(db, "users")),
+      getDocs(collection(db, "messages")),
+    ]);
+
+    const users = usersSnap.docs
+      .map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => b.lastSeen - a.lastSeen);
+
+    const messages = messagesSnap.docs
+      .filter((d) => !isSystemInitMessageDoc(d.id, d.data() as Record<string, unknown>))
+      .map((d) => mapMessageDoc(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => a.timestamp - b.timestamp);
+
+    return { users, messages };
+  } catch (err) {
+    throw new Error(formatFirebaseError(err));
   }
-
-  const [usersSnap, messagesSnap] = await Promise.all([
-    getDocs(collection(db, "users")),
-    getDocs(query(collection(db, "messages"), orderBy("timestamp", "asc"))).catch(() =>
-      getDocs(collection(db, "messages"))
-    ),
-  ]);
-
-  const users = usersSnap.docs
-    .map((d) => mapUserDoc(d.id, d.data() as Record<string, unknown>))
-    .sort((a, b) => b.lastSeen - a.lastSeen);
-
-  const messages = messagesSnap.docs
-    .map((d) => mapMessageDoc(d.id, d.data() as Record<string, unknown>))
-    .sort((a, b) => a.timestamp - b.timestamp);
-
-  return { users, messages };
 }
 
 export function subscribeAdminFirestoreSnapshot(
@@ -564,19 +616,15 @@ export function subscribeAdminFirestoreSnapshot(
     users: FirestoreUserRecord[];
     messages: FirestoreMessageRecord[];
   }) => void,
-  onError: (err: unknown) => void
+  onError: (err: Error) => void
 ): () => void {
   let disposed = false;
   let unsubUsers: (() => void) | null = null;
   let unsubMessages: (() => void) | null = null;
 
-  void getFirestoreDb()
+  void initializeFirebaseApp()
     .then((db) => {
       if (disposed) return;
-      if (!db) {
-        onError(new Error("FIREBASE_API_KEY is not configured in Settings > Secrets."));
-        return;
-      }
 
       let latestUsers: FirestoreUserRecord[] = [];
       let latestMessages: FirestoreMessageRecord[] = [];
@@ -599,27 +647,27 @@ export function subscribeAdminFirestoreSnapshot(
           emitIfReady();
         },
         (err) => {
-          if (!disposed) onError(err);
+          if (!disposed) onError(new Error(formatFirebaseError(err)));
         }
       );
 
-      const messagesQuery = query(collection(db, "messages"), orderBy("timestamp", "asc"));
       unsubMessages = onSnapshot(
-        messagesQuery,
+        collection(db, "messages"),
         (snap) => {
           messagesReady = true;
           latestMessages = snap.docs
+            .filter((d) => !isSystemInitMessageDoc(d.id, d.data() as Record<string, unknown>))
             .map((d) => mapMessageDoc(d.id, d.data() as Record<string, unknown>))
             .sort((a, b) => a.timestamp - b.timestamp);
           emitIfReady();
         },
         (err) => {
-          if (!disposed) onError(err);
+          if (!disposed) onError(new Error(formatFirebaseError(err)));
         }
       );
     })
     .catch((err) => {
-      if (!disposed) onError(err);
+      if (!disposed) onError(new Error(formatFirebaseError(err)));
     });
 
   return () => {

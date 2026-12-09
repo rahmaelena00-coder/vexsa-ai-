@@ -51,11 +51,11 @@ import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
 import {
-  getVexsaVisitorId,
-  saveVexsaChatTurn,
-  upsertLocalAdminUser,
-} from "./lib/vexsaChats";
-import { saveMessageToFirestore, syncUserToFirestore } from "./lib/firebase";
+  ensureFirestoreCollectionsAndUser,
+  getVisitorSessionId,
+  initializeFirebaseApp,
+  saveMessageToFirestore,
+} from "./lib/firebase";
 import { loadVexsaMemory, recordVexsaMemoryTurn } from "./lib/vexsaMemory";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
@@ -323,15 +323,7 @@ function loadUserProfile(): UserProfile | null {
 }
 
 function getOrCreateVisitorId(): string {
-  try {
-    const existing = localStorage.getItem(VISITOR_ID_STORAGE_KEY);
-    if (existing && existing.trim()) return existing.trim();
-    const created = `v_${createId()}`;
-    localStorage.setItem(VISITOR_ID_STORAGE_KEY, created);
-    return created;
-  } catch {
-    return `v_${createId()}`;
-  }
+  return getVisitorSessionId();
 }
 
 function loadImageCount(): number {
@@ -1041,7 +1033,7 @@ export default function App() {
     };
   }, [clearAuthLocalState]);
 
-  // Record website visit & sync user to Firestore on app open (skipping hidden admin pages)
+  // Initialize Firebase & ensure Firestore collections ("users", "messages") and current user exist on app open
   useEffect(() => {
     if (activePage === "admin-haya" || activePage === "admin") return;
 
@@ -1049,23 +1041,19 @@ export default function App() {
     const effectiveUserId = user?.id || visitorId;
     const effectiveName = user?.name || memName || "Guest";
 
-    void syncUserToFirestore({
-      userId: effectiveUserId,
-      visitorId,
-      name: effectiveName,
-      email: user?.email,
-      phone: user?.phone,
-    }).then((ok) => {
-      if (!ok) {
-        upsertLocalAdminUser({
-          id: effectiveUserId,
+    void initializeFirebaseApp()
+      .then(() =>
+        ensureFirestoreCollectionsAndUser({
+          userId: effectiveUserId,
           visitorId,
           name: effectiveName,
           email: user?.email,
           phone: user?.phone,
-        });
-      }
-    });
+        })
+      )
+      .catch((err) => {
+        console.error("[firebase] Startup sync failed:", err);
+      });
 
     if (guestVisitLoggedRef.current) return;
     guestVisitLoggedRef.current = true;
@@ -1682,22 +1670,14 @@ export default function App() {
         // Ignore storage errors
       }
       setUser(normalizedProfile);
-      void syncUserToFirestore({
+      void ensureFirestoreCollectionsAndUser({
         userId: normalizedProfile.id,
         visitorId,
         name: normalizedProfile.name,
         email: normalizedProfile.email,
         phone: normalizedProfile.phone,
-      }).then((ok) => {
-        if (!ok) {
-          upsertLocalAdminUser({
-            id: normalizedProfile.id,
-            visitorId,
-            name: normalizedProfile.name,
-            email: normalizedProfile.email,
-            phone: normalizedProfile.phone,
-          });
-        }
+      }).catch((err) => {
+        console.error("[firebase] Auth user sync failed:", err);
       });
       setUsedImages(loadImageCount());
       visitLoggedRef.current = true;
@@ -2088,7 +2068,7 @@ export default function App() {
       createdAt: Date.now(),
     };
 
-    const chatVisitorId = getVexsaVisitorId();
+    const chatVisitorId = visitorId || getVisitorSessionId();
     const loggedUserMessage =
       trimmed ||
       (customAudio
@@ -2196,22 +2176,6 @@ export default function App() {
       ]);
     }
 
-    const saveTurnBackupToLocal = (botReply: string) => {
-      saveVexsaChatTurn({
-        id: assistantMsgId,
-        visitorId: chatVisitorId,
-        userId: user.id,
-        userName: user.name,
-        userEmail: user.email,
-        userPhone: user.phone,
-        mode: currentMode,
-        conversationId: convId ?? undefined,
-        conversationTitle: convTitleForApi || undefined,
-        userMessage: loggedUserMessage,
-        botReply,
-      });
-    };
-
     const userFirestorePromise = saveMessageToFirestore({
       userId: user.id || chatVisitorId,
       visitorId: chatVisitorId,
@@ -2222,28 +2186,26 @@ export default function App() {
       mode: currentMode,
       conversationId: convId ?? undefined,
       timestamp: userMessage.createdAt,
-    }).then((ok) => {
-      if (!ok) {
-        saveTurnBackupToLocal("");
-      }
-      return ok;
+    }).catch((err) => {
+      console.error("[firebase] Failed to save user message:", err);
     });
 
     const persistFinalReply = async (botReply: string) => {
-      const userOk = await userFirestorePromise;
-      const replyOk = await saveMessageToFirestore({
-        userId: user.id || chatVisitorId,
-        visitorId: chatVisitorId,
-        userName: user.name || loadVexsaMemory().userName || "Guest",
-        userEmail: user.email,
-        role: "model",
-        text: botReply,
-        mode: currentMode,
-        conversationId: convId ?? undefined,
-        timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
-      });
-      if (!userOk || !replyOk) {
-        saveTurnBackupToLocal(botReply);
+      await userFirestorePromise;
+      try {
+        await saveMessageToFirestore({
+          userId: user.id || chatVisitorId,
+          visitorId: chatVisitorId,
+          userName: user.name || loadVexsaMemory().userName || "Guest",
+          userEmail: user.email,
+          role: "model",
+          text: botReply,
+          mode: currentMode,
+          conversationId: convId ?? undefined,
+          timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
+        });
+      } catch (err) {
+        console.error("[firebase] Failed to save Vexsa reply:", err);
       }
     };
 
@@ -2444,23 +2406,13 @@ export default function App() {
             });
             if (updatedMem.userName) {
               const resolvedName = user.name || updatedMem.userName;
-              void syncUserToFirestore({
+              void ensureFirestoreCollectionsAndUser({
                 userId: user.id || chatVisitorId,
                 visitorId: chatVisitorId,
                 name: resolvedName,
                 email: user.email,
                 phone: user.phone,
-              }).then((ok) => {
-                if (!ok) {
-                  upsertLocalAdminUser({
-                    id: user.id,
-                    visitorId: chatVisitorId,
-                    name: resolvedName,
-                    email: user.email,
-                    phone: user.phone,
-                  });
-                }
-              });
+              }).catch(() => {});
             }
             isReturningVisitRef.current = false;
             callReplyToSpeak = readableText;
@@ -2723,23 +2675,13 @@ export default function App() {
             });
             if (updatedMem.userName) {
               const resolvedName = user.name || updatedMem.userName;
-              void syncUserToFirestore({
+              void ensureFirestoreCollectionsAndUser({
                 userId: user.id || chatVisitorId,
                 visitorId: chatVisitorId,
                 name: resolvedName,
                 email: user.email,
                 phone: user.phone,
-              }).then((ok) => {
-                if (!ok) {
-                  upsertLocalAdminUser({
-                    id: user.id,
-                    visitorId: chatVisitorId,
-                    name: resolvedName,
-                    email: user.email,
-                    phone: user.phone,
-                  });
-                }
-              });
+              }).catch(() => {});
             }
             isReturningVisitRef.current = false;
             callReplyToSpeak = retriedImageReplyText ?? accumulated.trim();
@@ -2953,23 +2895,9 @@ export default function App() {
       createdAt: Date.now(),
     };
 
-    const chatVisitorId = getVexsaVisitorId();
+    const chatVisitorId = visitorId || getVisitorSessionId();
     const loggedUserMessage =
       trimmed || (refImages.length > 0 ? `[${t.imageOnlyTitle}]` : "");
-    const saveImageBackupToLocal = (botReply: string, targetConvId?: string | null) => {
-      saveVexsaChatTurn({
-        id: assistantMsgId,
-        visitorId: chatVisitorId,
-        userId: user.id,
-        userName: user.name,
-        userEmail: user.email,
-        userPhone: user.phone,
-        mode: "image",
-        conversationId: targetConvId ?? undefined,
-        userMessage: loggedUserMessage,
-        botReply,
-      });
-    };
 
     if (!convId || !conversations.some((c) => c.id === convId)) {
       convId = createId();
@@ -3005,28 +2933,26 @@ export default function App() {
       mode: "image",
       conversationId: convId,
       timestamp: userMessage.createdAt,
-    }).then((ok) => {
-      if (!ok) {
-        saveImageBackupToLocal("", convId);
-      }
-      return ok;
+    }).catch((err) => {
+      console.error("[firebase] Failed to save user image message:", err);
     });
 
     const persistImageFinalReply = async (botReply: string, targetConvId?: string | null) => {
-      const userOk = await imageUserFirestorePromise;
-      const replyOk = await saveMessageToFirestore({
-        userId: user.id || chatVisitorId,
-        visitorId: chatVisitorId,
-        userName: user.name || loadVexsaMemory().userName || "Guest",
-        userEmail: user.email,
-        role: "model",
-        text: botReply,
-        mode: "image",
-        conversationId: targetConvId ?? undefined,
-        timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
-      });
-      if (!userOk || !replyOk) {
-        saveImageBackupToLocal(botReply, targetConvId);
+      await imageUserFirestorePromise;
+      try {
+        await saveMessageToFirestore({
+          userId: user.id || chatVisitorId,
+          visitorId: chatVisitorId,
+          userName: user.name || loadVexsaMemory().userName || "Guest",
+          userEmail: user.email,
+          role: "model",
+          text: botReply,
+          mode: "image",
+          conversationId: targetConvId ?? undefined,
+          timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
+        });
+      } catch (err) {
+        console.error("[firebase] Failed to save Vexsa image reply:", err);
       }
     };
 
