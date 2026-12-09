@@ -50,7 +50,11 @@ import { ThemeToggleButton } from "./components/ThemeToggleButton";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
-import { getVexsaVisitorId, saveVexsaChatTurn } from "./lib/vexsaChats";
+import {
+  getVexsaVisitorId,
+  saveVexsaChatTurn,
+  upsertLocalAdminUser,
+} from "./lib/vexsaChats";
 import { loadVexsaMemory, recordVexsaMemoryTurn } from "./lib/vexsaMemory";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
@@ -1057,9 +1061,17 @@ export default function App() {
     }).catch(() => {});
   }, [activePage, visitorId, user?.email, user?.name, user?.phone]);
 
-  // Record authenticated visit & sync activation + monthly image quota
+  // Record authenticated visit & sync activation + monthly image quota + localStorage user list
   useEffect(() => {
     if (!user) return;
+
+    upsertLocalAdminUser({
+      id: user.id,
+      visitorId,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+    });
 
     if (!visitLoggedRef.current) {
       visitLoggedRef.current = true;
@@ -1654,6 +1666,13 @@ export default function App() {
         // Ignore storage errors
       }
       setUser(normalizedProfile);
+      upsertLocalAdminUser({
+        id: normalizedProfile.id,
+        visitorId,
+        name: normalizedProfile.name,
+        email: normalizedProfile.email,
+        phone: normalizedProfile.phone,
+      });
       setUsedImages(loadImageCount());
       visitLoggedRef.current = true;
       void fetch("/api/analytics/visit", {
@@ -2051,12 +2070,6 @@ export default function App() {
         : imagesToSend.length > 0
           ? `[${t.imageOnlyTitle}]`
           : "");
-    saveVexsaChatTurn({
-      id: assistantMsgId,
-      visitorId: chatVisitorId,
-      userMessage: loggedUserMessage,
-      botReply: "",
-    });
 
     let historyForApi: {
       role: "user" | "model";
@@ -2156,6 +2169,23 @@ export default function App() {
         placeholderAssistant,
       ]);
     }
+
+    const persistTurn = (botReply: string) => {
+      saveVexsaChatTurn({
+        id: assistantMsgId,
+        visitorId: chatVisitorId,
+        userId: user.id,
+        userName: user.name,
+        userEmail: user.email,
+        userPhone: user.phone,
+        mode: currentMode,
+        conversationId: convId ?? undefined,
+        conversationTitle: convTitleForApi || undefined,
+        userMessage: loggedUserMessage,
+        botReply,
+      });
+    };
+    persistTurn("");
 
     if (customImages === undefined) {
       setAttachedImages([]);
@@ -2347,16 +2377,20 @@ export default function App() {
                   : m
               )
             );
-            saveVexsaChatTurn({
-              id: assistantMsgId,
-              visitorId: chatVisitorId,
-              userMessage: loggedUserMessage,
-              botReply: readableText,
-            });
-            recordVexsaMemoryTurn({
+            persistTurn(readableText);
+            const updatedMem = recordVexsaMemoryTurn({
               userText: trimmed || loggedUserMessage,
               assistantText: readableText,
             });
+            if (updatedMem.userName) {
+              upsertLocalAdminUser({
+                id: user.id,
+                visitorId: chatVisitorId,
+                name: user.name || updatedMem.userName,
+                email: user.email,
+                phone: user.phone,
+              });
+            }
             isReturningVisitRef.current = false;
             callReplyToSpeak = readableText;
             succeeded = true;
@@ -2382,12 +2416,7 @@ export default function App() {
                 )
               );
               if (snapshot.trim().length > 0) {
-                saveVexsaChatTurn({
-                  id: assistantMsgId,
-                  visitorId: chatVisitorId,
-                  userMessage: loggedUserMessage,
-                  botReply: snapshot,
-                });
+                persistTurn(snapshot);
               }
             };
 
@@ -2532,12 +2561,7 @@ export default function App() {
                     : m
                 )
               );
-              saveVexsaChatTurn({
-                id: assistantMsgId,
-                visitorId: chatVisitorId,
-                userMessage: loggedUserMessage,
-                botReply: t.imageFailedRetry,
-              });
+              persistTurn(t.imageFailedRetry);
               break;
             }
 
@@ -2572,12 +2596,7 @@ export default function App() {
                       : m
                   )
                 );
-                saveVexsaChatTurn({
-                  id: assistantMsgId,
-                  visitorId: chatVisitorId,
-                  userMessage: loggedUserMessage,
-                  botReply: t.monthlyImageLimitReached,
-                });
+                persistTurn(t.monthlyImageLimitReached);
                 break;
               }
               if (retried?.imageUrl) {
@@ -2617,12 +2636,7 @@ export default function App() {
                       : m
                   )
                 );
-                saveVexsaChatTurn({
-                  id: assistantMsgId,
-                  visitorId: chatVisitorId,
-                  userMessage: loggedUserMessage,
-                  botReply: t.imageFailedRetry,
-                });
+                persistTurn(t.imageFailedRetry);
                 break;
               }
             }
@@ -2634,16 +2648,20 @@ export default function App() {
             const finalSavedReply =
               retriedImageReplyText ??
               (accumulated.trim() || (receivedImageUrl ? `[${t.imageOnlyTitle}]` : ""));
-            saveVexsaChatTurn({
-              id: assistantMsgId,
-              visitorId: chatVisitorId,
-              userMessage: loggedUserMessage,
-              botReply: finalSavedReply,
-            });
-            recordVexsaMemoryTurn({
+            persistTurn(finalSavedReply);
+            const updatedMem = recordVexsaMemoryTurn({
               userText: trimmed || loggedUserMessage,
               assistantText: finalSavedReply,
             });
+            if (updatedMem.userName) {
+              upsertLocalAdminUser({
+                id: user.id,
+                visitorId: chatVisitorId,
+                name: user.name || updatedMem.userName,
+                email: user.email,
+                phone: user.phone,
+              });
+            }
             isReturningVisitRef.current = false;
             callReplyToSpeak = retriedImageReplyText ?? accumulated.trim();
 
@@ -2684,12 +2702,7 @@ export default function App() {
                   : m
               )
             );
-            saveVexsaChatTurn({
-              id: assistantMsgId,
-              visitorId: chatVisitorId,
-              userMessage: loggedUserMessage,
-              botReply: t.monthlyImageLimitReached,
-            });
+            persistTurn(t.monthlyImageLimitReached);
             break;
           }
           const isNonRetryable =
@@ -2862,12 +2875,20 @@ export default function App() {
     const chatVisitorId = getVexsaVisitorId();
     const loggedUserMessage =
       trimmed || (refImages.length > 0 ? `[${t.imageOnlyTitle}]` : "");
-    saveVexsaChatTurn({
-      id: assistantMsgId,
-      visitorId: chatVisitorId,
-      userMessage: loggedUserMessage,
-      botReply: "",
-    });
+    const persistImageTurn = (botReply: string, targetConvId?: string | null) => {
+      saveVexsaChatTurn({
+        id: assistantMsgId,
+        visitorId: chatVisitorId,
+        userId: user.id,
+        userName: user.name,
+        userEmail: user.email,
+        userPhone: user.phone,
+        mode: "image",
+        conversationId: targetConvId ?? undefined,
+        userMessage: loggedUserMessage,
+        botReply,
+      });
+    };
 
     if (!convId || !conversations.some((c) => c.id === convId)) {
       convId = createId();
@@ -2892,6 +2913,7 @@ export default function App() {
         placeholderAssistant,
       ]);
     }
+    persistImageTurn("", convId);
 
     if (customImages === undefined) {
       setAttachedImages([]);
@@ -2933,12 +2955,7 @@ export default function App() {
               : m
           )
         );
-        saveVexsaChatTurn({
-          id: assistantMsgId,
-          visitorId: chatVisitorId,
-          userMessage: loggedUserMessage,
-          botReply: t.monthlyImageLimitReached,
-        });
+        persistImageTurn(t.monthlyImageLimitReached, convId);
       } else if (result?.needsSubject) {
         const subjectReply = result.message || t.askImageSubject;
         updateConversationMessages(convId, (msgs) =>
@@ -2953,12 +2970,7 @@ export default function App() {
               : m
           )
         );
-        saveVexsaChatTurn({
-          id: assistantMsgId,
-          visitorId: chatVisitorId,
-          userMessage: loggedUserMessage,
-          botReply: subjectReply,
-        });
+        persistImageTurn(subjectReply, convId);
       } else if (result?.imageUrl) {
         if (refImages.length > 0) {
           incrementImageUsage(refImages.length);
@@ -2980,12 +2992,7 @@ export default function App() {
               : m
           )
         );
-        saveVexsaChatTurn({
-          id: assistantMsgId,
-          visitorId: chatVisitorId,
-          userMessage: loggedUserMessage,
-          botReply: finalImgReply,
-        });
+        persistImageTurn(finalImgReply, convId);
       } else if (!controller.signal.aborted) {
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
@@ -3001,12 +3008,7 @@ export default function App() {
               : m
           )
         );
-        saveVexsaChatTurn({
-          id: assistantMsgId,
-          visitorId: chatVisitorId,
-          userMessage: loggedUserMessage,
-          botReply: t.imageFailedRetry,
-        });
+        persistImageTurn(t.imageFailedRetry, convId);
       }
     } finally {
       window.clearTimeout(timeoutId);
@@ -3066,19 +3068,6 @@ export default function App() {
   }
 
   if (activePage === "admin") {
-    if (!user) {
-      return (
-        <LoginView
-          language={language}
-          onChangeLanguage={handleManualLanguageChange}
-          onOpenDisclaimer={openDisclaimerPage}
-          onAuthSuccess={(profile, token) => {
-            setShowSplashCover(false);
-            handleAuthSuccess(profile, token);
-          }}
-        />
-      );
-    }
     return (
       <Suspense fallback={routeFallback}>
         <AdminView
