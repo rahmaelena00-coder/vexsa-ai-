@@ -203,7 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   <span>{t.newChat}</span>
                 </button>
 
-                {isAdmin && onOpenAdmin && (
+                {onOpenAdmin && (
                   <button
                     type="button"
                     tabIndex={isOpen ? 0 : -1}
@@ -214,7 +214,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     className="w-btn-secondary w-full flex items-center justify-center gap-2 rounded-full font-bold text-sm px-4 py-2.5 min-h-[44px] cursor-pointer transition-colors"
                   >
                     <Shield className="w-4 h-4 shrink-0" />
-                    <span>{t.adminDashboard}</span>
+                    <span>Admin Login</span>
                   </button>
                 )}
               </div>

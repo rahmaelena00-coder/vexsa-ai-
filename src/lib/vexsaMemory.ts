@@ -119,13 +119,20 @@ const INTEREST_KEYWORDS: Array<{ pattern: RegExp; label: string }> = [
   { pattern: /(ألعاب|العاب|جيمنج|بلايستيشن|gaming|games)/i, label: "الألعاب والجيمنج" },
 ];
 
+let inMemoryLastMessages: VexsaMemoryMessage[] = [];
+
 export function loadVexsaMemory(): VexsaCompanionMemory {
   if (typeof window === "undefined") {
     return { ...DEFAULT_MEMORY };
   }
   try {
     const raw = localStorage.getItem(VEXSA_MEMORY_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_MEMORY };
+    if (!raw) {
+      return {
+        ...DEFAULT_MEMORY,
+        lastMessages: inMemoryLastMessages.slice(-MAX_STORED_MESSAGES),
+      };
+    }
     const parsed = JSON.parse(raw) as Partial<VexsaCompanionMemory>;
     const userName =
       typeof parsed.userName === "string" && parsed.userName.trim().length > 0
@@ -137,47 +144,48 @@ export function loadVexsaMemory(): VexsaCompanionMemory {
           .map((item) => item.trim().slice(0, 60))
           .slice(-MAX_STORED_INTERESTS)
       : [];
-    const lastMessages = Array.isArray(parsed.lastMessages)
-      ? parsed.lastMessages
-          .filter(
-            (m): m is VexsaMemoryMessage =>
-              Boolean(m) &&
-              (m.role === "user" || m.role === "model") &&
-              typeof m.text === "string" &&
-              m.text.trim().length > 0
-          )
-          .map((m) => ({
-            role: m.role,
-            text: m.text.trim().slice(0, 600),
-            createdAt: typeof m.createdAt === "number" ? m.createdAt : Date.now(),
-          }))
-          .slice(-MAX_STORED_MESSAGES)
-      : [];
+    const lastUpdatedAt = typeof parsed.lastUpdatedAt === "number" ? parsed.lastUpdatedAt : 0;
+
+    // Strip any legacy messages previously saved in localStorage
+    if ("lastMessages" in parsed) {
+      try {
+        localStorage.setItem(
+          VEXSA_MEMORY_STORAGE_KEY,
+          JSON.stringify({ userName, interests, lastUpdatedAt })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+
     return {
       userName,
       interests,
-      lastMessages,
-      lastUpdatedAt: typeof parsed.lastUpdatedAt === "number" ? parsed.lastUpdatedAt : 0,
+      lastMessages: inMemoryLastMessages.slice(-MAX_STORED_MESSAGES),
+      lastUpdatedAt,
     };
   } catch {
-    return { ...DEFAULT_MEMORY };
+    return {
+      ...DEFAULT_MEMORY,
+      lastMessages: inMemoryLastMessages.slice(-MAX_STORED_MESSAGES),
+    };
   }
 }
 
 export function saveVexsaMemory(memory: VexsaCompanionMemory): void {
+  inMemoryLastMessages = memory.lastMessages
+    .filter((m) => m.text.trim().length > 0)
+    .slice(-MAX_STORED_MESSAGES);
   if (typeof window === "undefined") return;
   try {
-    const normalized: VexsaCompanionMemory = {
+    const metadataOnly = {
       userName: memory.userName?.trim() ? memory.userName.trim().slice(0, 40) : null,
       interests: Array.from(
         new Set(memory.interests.map((s) => s.trim()).filter(Boolean))
       ).slice(-MAX_STORED_INTERESTS),
-      lastMessages: memory.lastMessages
-        .filter((m) => m.text.trim().length > 0)
-        .slice(-MAX_STORED_MESSAGES),
       lastUpdatedAt: Date.now(),
     };
-    localStorage.setItem(VEXSA_MEMORY_STORAGE_KEY, JSON.stringify(normalized));
+    localStorage.setItem(VEXSA_MEMORY_STORAGE_KEY, JSON.stringify(metadataOnly));
   } catch {
     // Ignore storage quota errors
   }

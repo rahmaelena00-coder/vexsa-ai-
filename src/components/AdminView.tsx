@@ -143,13 +143,13 @@ function normalizeFirestoreData(
       id: m.id,
       userId: m.userId || m.visitorId || "unknown",
       visitorId: m.visitorId,
-      userName: m.userName,
+      userName: m.userName || (m.role === "user" ? m.user : undefined),
       userEmail: m.userEmail,
       role: m.role,
       text: m.text || "",
       reply: m.reply,
       mode: m.mode || "chat",
-      timestamp: m.timestamp,
+      timestamp: m.time || m.timestamp,
     }))
     .sort((a, b) => a.timestamp - b.timestamp);
 
@@ -175,6 +175,7 @@ function normalizeFirestoreData(
       if (
         m.userName &&
         m.userName !== "Guest" &&
+        m.userName !== "Vexsa" &&
         (matched.name === "Guest" || matched.name === "Visitor")
       ) {
         matched.name = m.userName;
@@ -184,7 +185,7 @@ function normalizeFirestoreData(
         id: m.userId,
         userId: m.userId,
         visitorId: m.visitorId || m.userId,
-        name: m.userName || "Guest",
+        name: (m.userName && m.userName !== "Vexsa" ? m.userName : null) || "Guest",
         email: m.userEmail,
         country: "Unknown",
         deviceType: "Unknown",
@@ -205,6 +206,7 @@ function normalizeFirestoreData(
         messageCount: sentCount,
       };
     })
+    .filter((u) => u.messageCount > 0)
     .sort((a, b) => b.lastSeen - a.lastSeen);
 
   return { users: enrichedUsers, messages };
@@ -341,7 +343,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
               <Lock className="w-5 h-5 text-[#000000] dark:text-[#FFFFFF]" />
             </div>
             <h1 className="font-display text-xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
-              Admin
+              Admin Login
             </h1>
             <p className="w-muted text-xs font-medium">
               Enter admin password to view users & chat history
@@ -541,8 +543,18 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1 space-y-1">
-                            <div dir="auto" className="font-bold text-sm truncate">
-                              {u.name || "Guest"}
+                            <div dir="auto" className="font-bold text-sm truncate flex items-center gap-2">
+                              <span className="truncate">{u.name || "Guest"}</span>
+                              <span
+                                className={`shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                                  isSelected
+                                    ? "bg-[#FFFFFF]/20 text-[#FFFFFF] dark:bg-[#000000]/15 dark:text-[#000000]"
+                                    : "w-surface border border-[#E5E5E5] dark:border-[#2A2A2A]"
+                                }`}
+                              >
+                                {u.messageCount}{" "}
+                                {u.messageCount === 1 ? "message" : "messages"}
+                              </span>
                             </div>
                             <div
                               className={`font-mono text-xs truncate ${
@@ -551,19 +563,6 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
                             >
                               {contact}
                             </div>
-                          </div>
-
-                          <div className="shrink-0 text-right tabular-nums">
-                            <span
-                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
-                                isSelected
-                                  ? "bg-[#FFFFFF]/20 text-[#FFFFFF] dark:bg-[#000000]/15 dark:text-[#000000]"
-                                  : "w-surface border border-[#E5E5E5] dark:border-[#2A2A2A]"
-                              }`}
-                            >
-                              {u.messageCount}{" "}
-                              {u.messageCount === 1 ? "message" : "messages"}
-                            </span>
                           </div>
                         </div>
 

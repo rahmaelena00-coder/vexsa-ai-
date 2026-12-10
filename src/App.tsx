@@ -53,9 +53,11 @@ import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
 import {
   ensureFirestoreCollectionsAndUser,
+  FirestoreMessageRecord,
   getVisitorSessionId,
   initializeFirebaseApp,
   saveMessageToFirestore,
+  subscribeUserMessagesSnapshot,
 } from "./lib/firebase";
 import { loadVexsaMemory, recordVexsaMemoryTurn } from "./lib/vexsaMemory";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
@@ -164,7 +166,6 @@ const HayaAdminView = lazy(() =>
   import("./components/HayaAdminView").then((m) => ({ default: m.HayaAdminView }))
 );
 
-const STORAGE_KEY = "wameed_conversations_v1";
 const USER_STORAGE_KEY = "wameed_user_v1";
 const AUTH_TOKEN_STORAGE_KEY = "wameed_auth_token_v1";
 const IMAGE_COUNT_STORAGE_KEY = "wameed_image_count";
@@ -211,15 +212,127 @@ function createId(): string {
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function loadConversations(): Conversation[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+function normalizeChatMode(raw?: string): ChatMode {
+  if (raw === "study" || raw === "social" || raw === "chat") return raw;
+  return "chat";
+}
+
+function mergeFirestoreMessagesIntoConversations(
+  firestoreMessages: FirestoreMessageRecord[],
+  prevConversations: Conversation[]
+): Conversation[] {
+  const prevConvMap = new Map<string, Conversation>();
+  const prevMsgById = new Map<string, Message>();
+  const prevMsgByFallbackKey = new Map<string, Message>();
+
+  for (const conv of prevConversations) {
+    prevConvMap.set(conv.id, conv);
+    for (const m of conv.messages) {
+      prevMsgById.set(m.id, m);
+      prevMsgByFallbackKey.set(`${conv.id}:${m.role}:${m.text.trim()}`, m);
+    }
   }
+
+  const grouped = new Map<
+    string,
+    { mode: ChatMode; messages: Message[]; updatedAt: number; firestoreIds: Set<string> }
+  >();
+
+  for (const fm of firestoreMessages) {
+    const mode = normalizeChatMode(fm.mode);
+    const convId = fm.conversationId?.trim() || `firestore_${mode}`;
+    const existingGroup = grouped.get(convId) ?? {
+      mode,
+      messages: [],
+      updatedAt: 0,
+      firestoreIds: new Set<string>(),
+    };
+
+    const localId = fm.clientMessageId?.trim() || fm.id;
+    const matchedLocal =
+      prevMsgById.get(localId) ??
+      prevMsgById.get(fm.id) ??
+      prevMsgByFallbackKey.get(`${convId}:${fm.role}:${fm.text.trim()}`);
+
+    const msgTs = fm.time || fm.timestamp || Date.now();
+    const mappedMsg: Message = {
+      ...(matchedLocal ?? {}),
+      id: matchedLocal?.id || localId,
+      role: fm.role,
+      text: fm.text || matchedLocal?.text || "",
+      createdAt: matchedLocal?.createdAt || msgTs,
+      isRetrying: false,
+      isGeneratingImage: false,
+    };
+
+    if (!existingGroup.messages.some((m) => m.id === mappedMsg.id)) {
+      existingGroup.messages.push(mappedMsg);
+    }
+    existingGroup.firestoreIds.add(mappedMsg.id);
+    if (fm.clientMessageId) existingGroup.firestoreIds.add(fm.clientMessageId);
+    existingGroup.firestoreIds.add(fm.id);
+    existingGroup.updatedAt = Math.max(existingGroup.updatedAt, msgTs);
+    grouped.set(convId, existingGroup);
+  }
+
+  const nextConversations: Conversation[] = [];
+
+  for (const [convId, group] of grouped.entries()) {
+    const prevConv = prevConvMap.get(convId);
+    const unsyncedLocal = (prevConv?.messages ?? []).filter((m) => {
+      if (group.firestoreIds.has(m.id)) return false;
+      const alreadyMatchedByText = group.messages.some(
+        (gm) =>
+          gm.role === m.role &&
+          gm.text.trim() === m.text.trim() &&
+          Math.abs(gm.createdAt - m.createdAt) < 120_000
+      );
+      if (alreadyMatchedByText) return false;
+      return Boolean(
+        m.isGeneratingImage ||
+          m.text === "" ||
+          Date.now() - m.createdAt < 120_000
+      );
+    });
+
+    const combinedMessages = [...group.messages, ...unsyncedLocal].sort(
+      (a, b) => a.createdAt - b.createdAt
+    );
+    const firstUserMsg = combinedMessages.find((m) => m.role === "user" && m.text.trim());
+    const fallbackTitle =
+      prevConv?.title ||
+      (firstUserMsg
+        ? firstUserMsg.text.trim().length > 36
+          ? `${firstUserMsg.text.trim().slice(0, 36)}...`
+          : firstUserMsg.text.trim()
+        : "Vexsa Chat");
+
+    const latestTs = combinedMessages.reduce(
+      (acc, m) => Math.max(acc, m.createdAt),
+      group.updatedAt
+    );
+
+    nextConversations.push({
+      id: convId,
+      mode: prevConv?.mode ?? group.mode,
+      title: fallbackTitle,
+      messages: combinedMessages,
+      updatedAt: Math.max(prevConv?.updatedAt ?? 0, latestTs),
+    });
+  }
+
+  // Keep local conversations that don't yet have persisted Firestore docs (e.g. just started turn)
+  for (const prevConv of prevConversations) {
+    if (grouped.has(prevConv.id)) continue;
+    const hasActiveLocalTurn = prevConv.messages.some(
+      (m) => m.isGeneratingImage || m.text === "" || Date.now() - m.createdAt < 120_000
+    );
+    if (hasActiveLocalTurn) {
+      nextConversations.push(prevConv);
+    }
+  }
+
+  return nextConversations.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 function loadAuthToken(): string | null {
@@ -465,7 +578,7 @@ export default function App() {
   const [showSplashCover, setShowSplashCover] = useState<boolean>(() => !loadUserProfile());
   const [usedImages, setUsedImages] = useState<number>(() => loadImageCount());
   const [language, setLanguage] = useState<Language>(() => detectInitialLanguage());
-  const [conversations, setConversations] = useState<Conversation[]>(() => loadConversations());
+  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeMode, setActiveMode] = useState<ChatMode>("chat");
   const [activeIdsByMode, setActiveIdsByMode] = useState<Record<ChatMode, string | null>>({
     chat: null,
@@ -551,6 +664,7 @@ export default function App() {
   const recordStartMsRef = useRef<number>(0);
   const recordTimerRef = useRef<number | null>(null);
   const languageRef = useRef<Language>(language);
+  const hasHydratedFirestoreRef = useRef<boolean>(false);
   const isReturningVisitRef = useRef<boolean>(false);
   useEffect(() => {
     const initialMem = loadVexsaMemory();
@@ -1188,56 +1302,64 @@ export default function App() {
     document.title = `${localizedStrings.welcomeTitle} — ${localizedStrings.brandTagline}`;
   }, [language]);
 
-  // Debounced conversation persistence safe for iOS Safari 5MB quota
+  // Ensure no legacy conversations remain in localStorage
   useEffect(() => {
-    if (isLoading) return;
+    try {
+      localStorage.removeItem("wameed_conversations_v1");
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
-    const timer = window.setTimeout(() => {
-      const stripOversizedImages = (items: Conversation[], keepLatestImage: boolean) =>
-        items.slice(0, 20).map((conv, convIdx) => ({
-          ...conv,
-          messages: conv.messages.map((m, msgIdx) => {
-            const isNewestImage =
-              keepLatestImage && convIdx === 0 && msgIdx >= conv.messages.length - 2;
-            const imgsLen = (m.images ?? []).reduce(
-              (sum, img) => sum + (img?.dataUrl?.length ?? 0),
-              0
-            );
-            const imgLen =
-              (m.image?.dataUrl?.length ?? 0) + imgsLen + (m.imageUrl?.length ?? 0);
-            if (!isNewestImage && imgLen > 80_000) {
-              return { ...m, image: undefined, images: undefined, imageUrl: undefined };
-            }
-            return m;
-          }),
-        }));
+  // Real-time Firestore onSnapshot listener for chat messages (no localStorage)
+  useEffect(() => {
+    if (!user || activePage === "admin-haya" || activePage === "admin") return;
 
-      try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify(stripOversizedImages(conversations, true))
+    const userIds = [user.id, visitorId].filter((v): v is string => Boolean(v && v.trim()));
+    const unsubscribe = subscribeUserMessagesSnapshot(
+      {
+        userIds,
+        userEmail: user.email,
+      },
+      (firestoreMessages) => {
+        setConversations((prev) =>
+          mergeFirestoreMessagesIntoConversations(firestoreMessages, prev)
         );
-      } catch {
-        try {
-          const textOnly = conversations.slice(0, 20).map((conv) => ({
-            ...conv,
-            messages: conv.messages.map((m) => ({
-              ...m,
-              image: undefined,
-              images: undefined,
-              imageUrl: undefined,
-              audio: undefined,
-            })),
-          }));
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(textOnly));
-        } catch {
-          // Ignore storage quota errors
-        }
-      }
-    }, 350);
 
-    return () => window.clearTimeout(timer);
-  }, [conversations, isLoading]);
+        if (!hasHydratedFirestoreRef.current) {
+          hasHydratedFirestoreRef.current = true;
+          if (firestoreMessages.length > 0) {
+            setActiveIdsByMode((prevIds) => {
+              const next = { ...prevIds };
+              const latestByMode = new Map<ChatMode, { id: string; ts: number }>();
+              for (const fm of firestoreMessages) {
+                const mode = normalizeChatMode(fm.mode);
+                const convId = fm.conversationId?.trim() || `firestore_${mode}`;
+                const ts = fm.time || fm.timestamp || 0;
+                const existing = latestByMode.get(mode);
+                if (!existing || ts >= existing.ts) {
+                  latestByMode.set(mode, { id: convId, ts });
+                }
+              }
+              for (const [mode, entry] of latestByMode.entries()) {
+                if (!next[mode]) {
+                  next[mode] = entry.id;
+                }
+              }
+              return next;
+            });
+          }
+        }
+      },
+      (err) => {
+        console.error("[firebase] Realtime messages listener error:", err);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [activePage, user?.id, user?.email, visitorId]);
 
   const activeConversationId = activeIdsByMode[activeMode];
   const activeConversation = useMemo(
@@ -1727,10 +1849,11 @@ export default function App() {
     clearAuthToken();
     try {
       localStorage.removeItem(USER_STORAGE_KEY);
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem("wameed_conversations_v1");
     } catch {
       // Ignore storage errors
     }
+    hasHydratedFirestoreRef.current = false;
     setLogoutConfirmOpen(false);
     setUser(null);
     setConversations([]);
@@ -2186,6 +2309,7 @@ export default function App() {
       text: loggedUserMessage,
       mode: currentMode,
       conversationId: convId ?? undefined,
+      clientMessageId: userMessage.id,
       timestamp: userMessage.createdAt,
     }).catch((err) => {
       console.error("[firebase] Failed to save user message:", err);
@@ -2203,6 +2327,7 @@ export default function App() {
           text: botReply,
           mode: currentMode,
           conversationId: convId ?? undefined,
+          clientMessageId: assistantMsgId,
           timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
         });
       } catch (err) {
@@ -2933,6 +3058,7 @@ export default function App() {
       text: loggedUserMessage,
       mode: "image",
       conversationId: convId,
+      clientMessageId: userMessage.id,
       timestamp: userMessage.createdAt,
     }).catch((err) => {
       console.error("[firebase] Failed to save user image message:", err);
@@ -2950,6 +3076,7 @@ export default function App() {
           text: botReply,
           mode: "image",
           conversationId: targetConvId ?? undefined,
+          clientMessageId: assistantMsgId,
           timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
         });
       } catch (err) {
@@ -3230,6 +3357,7 @@ export default function App() {
         language={language}
         onChangeLanguage={handleManualLanguageChange}
         onOpenDisclaimer={openDisclaimerPage}
+        onOpenAdmin={openAdminPage}
         theme={theme}
         themePreference={themePreference}
         onToggleTheme={toggleTheme}
@@ -3395,24 +3523,22 @@ export default function App() {
               </span>
             </button>
 
-            {/* Top-Right Admin Dashboard (admin only) + Download Vexsa App + Logout Button */}
+            {/* Top-Right Admin Login + Download Vexsa App + Logout Button */}
             <div
               className={`flex items-center gap-1 sm:gap-2 shrink-0 ${
                 sidebarOpen ? "pointer-events-none select-none" : ""
               }`}
             >
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={openAdminPage}
-                  aria-label={t.adminDashboard}
-                  title={t.adminDashboard}
-                  className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-xs px-2 sm:px-3 min-h-[34px] sm:min-h-[38px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <Shield className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden md:inline">{t.adminDashboard}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={openAdminPage}
+                aria-label="Admin Login"
+                title="Admin Login"
+                className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-xs px-2 sm:px-3 min-h-[34px] sm:min-h-[38px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Shield className="w-3.5 h-3.5 shrink-0" />
+                <span>Admin Login</span>
+              </button>
               <ThemeToggleButton
                 theme={theme}
                 preference={themePreference}
@@ -3503,6 +3629,13 @@ export default function App() {
                   className="hover:underline underline-offset-4 cursor-pointer py-1"
                 >
                   {t.contactUs}
+                </button>
+                <button
+                  type="button"
+                  onClick={openAdminPage}
+                  className="hover:underline underline-offset-4 cursor-pointer py-1"
+                >
+                  Admin Login
                 </button>
               </footer>
             </div>

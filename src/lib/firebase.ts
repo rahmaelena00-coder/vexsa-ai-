@@ -189,6 +189,7 @@ export interface FirestoreUserRecord {
 
 export interface FirestoreMessageRecord {
   id: string;
+  user: string;
   userId: string;
   visitorId?: string;
   userName?: string;
@@ -199,6 +200,8 @@ export interface FirestoreMessageRecord {
   reply?: string;
   mode?: string;
   conversationId?: string;
+  clientMessageId?: string;
+  time: number;
   timestamp: number;
 }
 
@@ -459,6 +462,7 @@ export async function saveMessageToFirestore(params: {
   text: string;
   mode?: string;
   conversationId?: string;
+  clientMessageId?: string;
   timestamp?: number;
 }): Promise<void> {
   const db = await initializeFirebaseApp();
@@ -469,18 +473,28 @@ export async function saveMessageToFirestore(params: {
   const docUserId = (params.userId || params.visitorId || "").trim();
   if (!docUserId) return;
 
+  const displayName =
+    params.userName?.trim() ||
+    params.userEmail?.trim() ||
+    docUserId ||
+    "Guest";
+  const messageUserField = params.role === "user" ? displayName : "Vexsa";
+
   await addDoc(collection(db, "messages"), {
+    user: messageUserField,
+    text: cleanText,
+    time: nowMs,
     userId: docUserId,
     visitorId: params.visitorId || docUserId,
-    userName: params.userName?.trim() || "Guest",
+    userName: displayName,
     ...(params.userEmail
       ? { userEmail: params.userEmail.trim().toLowerCase() }
       : {}),
     role: params.role,
     sender: params.role === "user" ? "user" : "vexsa",
-    text: cleanText,
     mode: params.mode || "chat",
     ...(params.conversationId ? { conversationId: params.conversationId } : {}),
+    ...(params.clientMessageId ? { clientMessageId: params.clientMessageId } : {}),
     timestamp: nowMs,
     createdAt: serverTimestamp(),
   });
@@ -547,12 +561,26 @@ function mapMessageDoc(
   data: Record<string, unknown>
 ): FirestoreMessageRecord {
   const ts =
-    typeof data.timestamp === "number" && Number.isFinite(data.timestamp)
-      ? data.timestamp
-      : toEpochMs(data.createdAt, Date.now());
+    typeof data.time === "number" && Number.isFinite(data.time)
+      ? data.time
+      : typeof data.timestamp === "number" && Number.isFinite(data.timestamp)
+        ? data.timestamp
+        : toEpochMs(data.createdAt, Date.now());
   const rawRole = data.role === "model" || data.sender === "vexsa" ? "model" : "user";
+  const rawUserField =
+    typeof data.user === "string" && data.user.trim() ? data.user.trim() : "";
+  const rawUserName =
+    typeof data.userName === "string" && data.userName.trim()
+      ? data.userName.trim()
+      : rawRole === "user" && rawUserField
+        ? rawUserField
+        : "";
+  const resolvedUser =
+    rawUserField || rawUserName || (rawRole === "model" ? "Vexsa" : "Guest");
+
   return {
     id,
+    user: resolvedUser,
     userId:
       typeof data.userId === "string" && data.userId.trim()
         ? data.userId.trim()
@@ -562,9 +590,7 @@ function mapMessageDoc(
     ...(typeof data.visitorId === "string" && data.visitorId.trim()
       ? { visitorId: data.visitorId.trim() }
       : {}),
-    ...(typeof data.userName === "string" && data.userName.trim()
-      ? { userName: data.userName.trim() }
-      : {}),
+    ...(rawUserName ? { userName: rawUserName } : {}),
     ...(typeof data.userEmail === "string" && data.userEmail.trim()
       ? { userEmail: data.userEmail.trim().toLowerCase() }
       : {}),
@@ -581,6 +607,10 @@ function mapMessageDoc(
     ...(typeof data.conversationId === "string"
       ? { conversationId: data.conversationId }
       : {}),
+    ...(typeof data.clientMessageId === "string"
+      ? { clientMessageId: data.clientMessageId }
+      : {}),
+    time: ts,
     timestamp: ts,
   };
 }
@@ -674,5 +704,65 @@ export function subscribeAdminFirestoreSnapshot(
     disposed = true;
     if (unsubUsers) unsubUsers();
     if (unsubMessages) unsubMessages();
+  };
+}
+
+export function subscribeUserMessagesSnapshot(
+  params: {
+    userIds: string[];
+    userEmail?: string;
+  },
+  onUpdate: (messages: FirestoreMessageRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  let disposed = false;
+  let unsubscribe: (() => void) | null = null;
+  const idSet = new Set(
+    params.userIds.map((id) => id.trim()).filter(Boolean)
+  );
+  const normalizedEmail = params.userEmail?.trim().toLowerCase() || "";
+
+  void initializeFirebaseApp()
+    .then((db) => {
+      if (disposed) return;
+
+      unsubscribe = onSnapshot(
+        collection(db, "messages"),
+        (snap) => {
+          if (disposed) return;
+          const matching = snap.docs
+            .filter((d) => !isSystemInitMessageDoc(d.id, d.data() as Record<string, unknown>))
+            .map((d) => mapMessageDoc(d.id, d.data() as Record<string, unknown>))
+            .filter((msg) => {
+              if (msg.userId && idSet.has(msg.userId)) return true;
+              if (msg.visitorId && idSet.has(msg.visitorId)) return true;
+              if (
+                normalizedEmail &&
+                msg.userEmail &&
+                msg.userEmail.toLowerCase() === normalizedEmail
+              ) {
+                return true;
+              }
+              return false;
+            })
+            .sort((a, b) => a.timestamp - b.timestamp);
+          onUpdate(matching);
+        },
+        (err) => {
+          if (!disposed && onError) {
+            onError(new Error(formatFirebaseError(err)));
+          }
+        }
+      );
+    })
+    .catch((err) => {
+      if (!disposed && onError) {
+        onError(new Error(formatFirebaseError(err)));
+      }
+    });
+
+  return () => {
+    disposed = true;
+    if (unsubscribe) unsubscribe();
   };
 }
