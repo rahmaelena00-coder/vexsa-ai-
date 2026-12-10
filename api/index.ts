@@ -1380,8 +1380,14 @@ const GEMINI_TEXT_TIMEOUT_MS = 15_000;
 const GEMINI_IMAGE_TIMEOUT_MS = 45_000;
 const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
 
-type TextModelId = "gemini-3.1-flash-lite" | "gemini-3.8-flash";
+type TextModelId =
+  | "gemini-3.5-flash-lite"
+  | "gemini-4-hydrogen"
+  | "gemini-3.1-flash-lite"
+  | "gemini-3.8-flash";
 const TEXT_MODEL_CANDIDATES: TextModelId[] = [
+  "gemini-3.5-flash-lite",
+  "gemini-4-hydrogen",
   "gemini-3.1-flash-lite",
   "gemini-3.8-flash",
 ];
@@ -1507,9 +1513,11 @@ async function executeWithKeyAndModelFallback<T>(
           if (transientRetries >= GEMINI_RETRY_DELAYS_MS.length) {
             break;
           }
-          const delayMs = GEMINI_RETRY_DELAYS_MS[transientRetries];
-          transientRetries += 1;
-          await sleep(delayMs);
+          if (step + 1 >= availableModels.length) {
+            const delayMs = GEMINI_RETRY_DELAYS_MS[transientRetries];
+            transientRetries += 1;
+            await sleep(delayMs);
+          }
         } else {
           unavailableForKey.add(model);
         }
@@ -2530,7 +2538,7 @@ async function prepareImagePrompt(
             maxOutputTokens: 400,
             responseMimeType: "application/json",
             responseSchema: IMAGE_PROMPT_PREP_SCHEMA,
-            ...(model === "gemini-3.1-flash-lite"
+            ...(model === "gemini-3.5-flash-lite" || model === "gemini-3.1-flash-lite"
               ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
               : {}),
           },
@@ -3990,7 +3998,7 @@ export function createApiApp(): express.Express {
                 systemInstruction,
                 responseMimeType: "application/json",
                 responseSchema: SOCIAL_RESPONSE_SCHEMA,
-                ...(model === "gemini-3.1-flash-lite"
+                ...(model === "gemini-3.5-flash-lite" || model === "gemini-3.1-flash-lite"
                   ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
                   : {}),
               },
@@ -4161,7 +4169,7 @@ export function createApiApp(): express.Express {
                 ...(attachImageTool
                   ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
                   : {}),
-                ...(model === "gemini-3.1-flash-lite"
+                ...(model === "gemini-3.5-flash-lite" || model === "gemini-3.1-flash-lite"
                   ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
                   : {}),
               },
