@@ -44,6 +44,7 @@ import { OfflineIndicator } from "./components/OfflineIndicator";
 import { LoginView } from "./components/LoginView";
 import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
+import { ShopWithMyCodes } from "./components/ShopWithMyCodes";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { ThemeToggleButton } from "./components/ThemeToggleButton";
@@ -3742,8 +3743,8 @@ export default function App() {
         <footer
           dir={isRtl ? "rtl" : "ltr"}
           className={`w-header shrink-0 border-t px-2.5 sm:px-6 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${
-            sidebarOpen ? "pointer-events-none select-none" : ""
-          }`}
+            messages.length === 0 ? "max-h-[50dvh] overflow-y-auto" : ""
+          } ${sidebarOpen ? "pointer-events-none select-none" : ""}`}
         >
           <OfflineIndicator language={language} />
 
@@ -3784,6 +3785,8 @@ export default function App() {
               onToggleCall={handleToggleCall}
               onToggleRecording={() => void handleToggleRecording()}
             />
+
+            {messages.length === 0 && <ShopWithMyCodes />}
 
             {messages.length > 0 && (
               <div className="text-center pt-0.5">
