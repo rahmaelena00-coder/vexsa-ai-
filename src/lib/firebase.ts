@@ -1,4 +1,4 @@
-import { getApp, getApps, initializeApp } from "firebase/app";
+import { deleteApp, getApp, getApps, initializeApp } from "firebase/app";
 import {
   addDoc,
   collection,
@@ -20,8 +20,8 @@ interface FirebaseClientConfig {
   authDomain: string;
   projectId: string;
   storageBucket: string;
-  messagingSenderId: string;
-  appId: string;
+  messagingSenderId?: string;
+  appId?: string;
   measurementId?: string;
 }
 
@@ -127,22 +127,49 @@ async function resolveFirebaseConfig(): Promise<FirebaseClientConfig> {
     throw new Error("FIREBASE_API_KEY secret is empty or invalid.");
   }
 
+  const serverProjectId =
+    data.config?.projectId || FIREBASE_PROJECT_DEFAULTS.projectId;
+  const defaults =
+    serverProjectId === FIREBASE_PROJECT_DEFAULTS.projectId
+      ? FIREBASE_PROJECT_DEFAULTS
+      : {
+          authDomain: `${serverProjectId}.firebaseapp.com`,
+          projectId: serverProjectId,
+          storageBucket: `${serverProjectId}.firebasestorage.app`,
+        };
+
   return {
-    ...FIREBASE_PROJECT_DEFAULTS,
+    ...defaults,
     ...data.config,
     apiKey,
-    projectId: data.config?.projectId || FIREBASE_PROJECT_DEFAULTS.projectId,
+    projectId: serverProjectId,
   };
 }
 
-export async function initializeFirebaseApp(): Promise<Firestore> {
+export async function initializeFirebaseApp(
+  forceReconnect = false
+): Promise<Firestore> {
+  if (forceReconnect) {
+    cachedDb = null;
+    inFlightDbInit = null;
+  }
   if (cachedDb) return cachedDb;
   if (inFlightDbInit) return inFlightDbInit;
 
   inFlightDbInit = (async () => {
     const config = await resolveFirebaseConfig();
-    const app = getApps().length > 0 ? getApp() : initializeApp(config);
-    const firestore = getFirestore(app);
+    const existingApps = getApps();
+    let app = existingApps.length > 0 ? getApp() : null;
+    if (
+      app &&
+      (app.options.apiKey !== config.apiKey ||
+        app.options.projectId !== config.projectId)
+    ) {
+      await deleteApp(app).catch(() => {});
+      app = null;
+    }
+    const activeApp = app ?? initializeApp(config);
+    const firestore = getFirestore(activeApp);
     cachedDb = firestore;
     return firestore;
   })().finally(() => {
@@ -150,6 +177,10 @@ export async function initializeFirebaseApp(): Promise<Firestore> {
   });
 
   return inFlightDbInit;
+}
+
+export async function reconnectFirestoreFromSecrets(): Promise<Firestore> {
+  return initializeFirebaseApp(true);
 }
 
 export function getVisitorSessionId(): string {

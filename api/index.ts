@@ -2786,27 +2786,49 @@ export function createApiApp(): express.Express {
     });
   });
 
+  const extractConfigField = (raw: string, field: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+        const val = parsed?.[field];
+        if (typeof val === "string" && val.trim()) return val.trim();
+      } catch {
+        // Continue with regex extraction for JS object literal snippets
+      }
+    }
+    const regex = new RegExp(`["']?${field}["']?\\s*:\\s*["']([^"']+)["']`, "i");
+    const match = trimmed.match(regex);
+    return match?.[1]?.trim() || "";
+  };
+
   app.get(["/api/firebase/config", "/api/firebase-config"], (_req, res) => {
-    const rawSecret = (
+    const rawConfigSecret = (
+      process.env.FIREBASE_CONFIG ||
+      process.env.VITE_FIREBASE_CONFIG ||
+      ""
+    ).trim();
+    const rawApiKeySecret = (
       process.env.FIREBASE_API_KEY ||
       process.env.VITE_FIREBASE_API_KEY ||
       ""
     ).trim();
+    const combinedSnippet = [rawConfigSecret, rawApiKeySecret].filter(Boolean).join("\n");
 
-    let apiKey = "";
-    if (rawSecret) {
-      const propMatch = rawSecret.match(/apiKey\s*:\s*["']([^"']+)["']/i);
-      const aizaMatch = rawSecret.match(/AIza[0-9A-Za-z_-]{20,}/);
-      if (propMatch?.[1]) {
-        apiKey = propMatch[1].trim();
-      } else if (aizaMatch?.[0]) {
+    let apiKey =
+      extractConfigField(rawApiKeySecret, "apiKey") ||
+      extractConfigField(rawConfigSecret, "apiKey");
+    if (!apiKey && rawApiKeySecret) {
+      const aizaMatch = rawApiKeySecret.match(/AIza[0-9A-Za-z_-]{20,}/);
+      if (aizaMatch?.[0]) {
         apiKey = aizaMatch[0].trim();
       } else if (
-        !/\s/.test(rawSecret) &&
-        !rawSecret.includes("{") &&
-        !rawSecret.includes(";")
+        !/\s/.test(rawApiKeySecret) &&
+        !rawApiKeySecret.includes("{") &&
+        !rawApiKeySecret.includes(";")
       ) {
-        apiKey = rawSecret.replace(/^["']|["']$/g, "").trim();
+        apiKey = rawApiKeySecret.replace(/^["']|["']$/g, "").trim();
       }
     }
 
@@ -2818,16 +2840,54 @@ export function createApiApp(): express.Express {
       });
       return;
     }
+
+    const projectId =
+      process.env.FIREBASE_PROJECT_ID?.trim() ||
+      process.env.VITE_FIREBASE_PROJECT_ID?.trim() ||
+      extractConfigField(combinedSnippet, "projectId") ||
+      "vexsaai";
+
+    const isDefaultProject = projectId === "vexsaai";
+    const authDomain =
+      process.env.FIREBASE_AUTH_DOMAIN?.trim() ||
+      process.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() ||
+      extractConfigField(combinedSnippet, "authDomain") ||
+      (isDefaultProject ? "vexsaai.firebaseapp.com" : `${projectId}.firebaseapp.com`);
+
+    const storageBucket =
+      process.env.FIREBASE_STORAGE_BUCKET?.trim() ||
+      process.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() ||
+      extractConfigField(combinedSnippet, "storageBucket") ||
+      (isDefaultProject ? "vexsaai.firebasestorage.app" : `${projectId}.firebasestorage.app`);
+
+    const messagingSenderId =
+      process.env.FIREBASE_MESSAGING_SENDER_ID?.trim() ||
+      process.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() ||
+      extractConfigField(combinedSnippet, "messagingSenderId") ||
+      (isDefaultProject ? "1095102529805" : "");
+
+    const appId =
+      process.env.FIREBASE_APP_ID?.trim() ||
+      process.env.VITE_FIREBASE_APP_ID?.trim() ||
+      extractConfigField(combinedSnippet, "appId") ||
+      (isDefaultProject ? "1:1095102529805:web:9ae453db99a87af3d27044" : "");
+
+    const measurementId =
+      process.env.FIREBASE_MEASUREMENT_ID?.trim() ||
+      process.env.VITE_FIREBASE_MEASUREMENT_ID?.trim() ||
+      extractConfigField(combinedSnippet, "measurementId") ||
+      (isDefaultProject ? "G-H19E2KB628" : undefined);
+
     res.json({
       configured: true,
       config: {
         apiKey,
-        authDomain: "vexsaai.firebaseapp.com",
-        projectId: "vexsaai",
-        storageBucket: "vexsaai.firebasestorage.app",
-        messagingSenderId: "1095102529805",
-        appId: "1:1095102529805:web:9ae453db99a87af3d27044",
-        measurementId: "G-H19E2KB628",
+        authDomain,
+        projectId,
+        storageBucket,
+        ...(messagingSenderId ? { messagingSenderId } : {}),
+        ...(appId ? { appId } : {}),
+        ...(measurementId ? { measurementId } : {}),
       },
     });
   });

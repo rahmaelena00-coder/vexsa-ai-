@@ -16,6 +16,7 @@ import {
   fetchAdminFirestoreSnapshot,
   FirestoreMessageRecord,
   FirestoreUserRecord,
+  reconnectFirestoreFromSecrets,
   subscribeAdminFirestoreSnapshot,
 } from "../lib/firebase";
 
@@ -230,6 +231,7 @@ export const AdminView: React.FC<AdminViewProps> = ({ onBackHome }) => {
   const refreshFromFirestore = useCallback(async () => {
     setLoading(true);
     try {
+      await reconnectFirestoreFromSecrets();
       const snapshot = await fetchAdminFirestoreSnapshot();
       const normalized = normalizeFirestoreData(snapshot.users, snapshot.messages);
       setUsers(normalized.users);
