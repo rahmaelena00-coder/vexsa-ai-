@@ -3781,7 +3781,6 @@ export default function App() {
               onAskImageSubject={handleAskImageSubject}
               inCall={inCall}
               isRecording={isRecording}
-              showHomepageBanners={messages.length === 0}
               onToggleCall={handleToggleCall}
               onToggleRecording={() => void handleToggleRecording()}
             />
