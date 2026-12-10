@@ -10,7 +10,6 @@ import {
   LogOut,
   Menu,
   RotateCcw,
-  Shield,
   SquarePen,
   Volume2,
   X,
@@ -57,6 +56,7 @@ import {
   getVisitorSessionId,
   initializeFirebaseApp,
   saveMessageToFirestore,
+  setFirebaseClientConfig,
   subscribeUserMessagesSnapshot,
 } from "./lib/firebase";
 import { loadVexsaMemory, recordVexsaMemoryTurn } from "./lib/vexsaMemory";
@@ -165,6 +165,17 @@ const AdminView = lazy(() =>
 const HayaAdminView = lazy(() =>
   import("./components/HayaAdminView").then((m) => ({ default: m.HayaAdminView }))
 );
+
+export const firebaseConfig = {
+  apiKey: "AIzaSyDJflB_zYo16vBP-g_ae1A7_ZRkxL6UfgM",
+  authDomain: "vexsaai.firebaseapp.com",
+  projectId: "vexsaai",
+  storageBucket: "vexsaai.firebasestorage.app",
+  messagingSenderId: "1095102529805",
+  appId: "1:1095102529805:web:9ae453db99a87af3d27044",
+  measurementId: "G-H19E2KB628",
+};
+setFirebaseClientConfig(firebaseConfig);
 
 const USER_STORAGE_KEY = "wameed_user_v1";
 const AUTH_TOKEN_STORAGE_KEY = "wameed_auth_token_v1";
@@ -1156,7 +1167,7 @@ export default function App() {
     const effectiveUserId = user?.id || visitorId;
     const effectiveName = user?.name || memName || "Guest";
 
-    void initializeFirebaseApp()
+    void initializeFirebaseApp(false, firebaseConfig)
       .then(() =>
         ensureFirestoreCollectionsAndUser({
           userId: effectiveUserId,
@@ -1166,8 +1177,8 @@ export default function App() {
           phone: user?.phone,
         })
       )
-      .catch((err) => {
-        console.error("[firebase] Startup sync failed:", err);
+      .catch(() => {
+        // Keep public homepage free of Firebase error banners or noisy errors
       });
 
     if (guestVisitLoggedRef.current) return;
@@ -1351,8 +1362,8 @@ export default function App() {
           }
         }
       },
-      (err) => {
-        console.error("[firebase] Realtime messages listener error:", err);
+      () => {
+        // Silently ignore background listener errors on public homepage
       }
     );
 
@@ -1772,14 +1783,6 @@ export default function App() {
     }
   }, []);
 
-  const openAdminPage = useCallback(() => {
-    setBlogSlug(null);
-    setActivePage("admin");
-    if (window.location.pathname !== "/admin") {
-      window.history.pushState(null, "", "/admin");
-    }
-  }, []);
-
   const handleAuthSuccess = useCallback(
     (profile: UserProfile, token: string) => {
       const normalizedProfile: UserProfile = {
@@ -1799,9 +1802,7 @@ export default function App() {
         name: normalizedProfile.name,
         email: normalizedProfile.email,
         phone: normalizedProfile.phone,
-      }).catch((err) => {
-        console.error("[firebase] Auth user sync failed:", err);
-      });
+      }).catch(() => {});
       setUsedImages(loadImageCount());
       visitLoggedRef.current = true;
       void fetch("/api/analytics/visit", {
@@ -2311,9 +2312,7 @@ export default function App() {
       conversationId: convId ?? undefined,
       clientMessageId: userMessage.id,
       timestamp: userMessage.createdAt,
-    }).catch((err) => {
-      console.error("[firebase] Failed to save user message:", err);
-    });
+    }).catch(() => {});
 
     const persistFinalReply = async (botReply: string) => {
       await userFirestorePromise;
@@ -2330,8 +2329,8 @@ export default function App() {
           clientMessageId: assistantMsgId,
           timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
         });
-      } catch (err) {
-        console.error("[firebase] Failed to save Vexsa reply:", err);
+      } catch {
+        // Silently ignore on public UI
       }
     };
 
@@ -3060,9 +3059,7 @@ export default function App() {
       conversationId: convId,
       clientMessageId: userMessage.id,
       timestamp: userMessage.createdAt,
-    }).catch((err) => {
-      console.error("[firebase] Failed to save user image message:", err);
-    });
+    }).catch(() => {});
 
     const persistImageFinalReply = async (botReply: string, targetConvId?: string | null) => {
       await imageUserFirestorePromise;
@@ -3079,8 +3076,8 @@ export default function App() {
           clientMessageId: assistantMsgId,
           timestamp: Math.max(Date.now(), userMessage.createdAt + 1),
         });
-      } catch (err) {
-        console.error("[firebase] Failed to save Vexsa image reply:", err);
+      } catch {
+        // Silently ignore on public UI
       }
     };
 
@@ -3357,7 +3354,6 @@ export default function App() {
         language={language}
         onChangeLanguage={handleManualLanguageChange}
         onOpenDisclaimer={openDisclaimerPage}
-        onOpenAdmin={openAdminPage}
         theme={theme}
         themePreference={themePreference}
         onToggleTheme={toggleTheme}
@@ -3368,8 +3364,6 @@ export default function App() {
       />
     );
   }
-
-  const isAdmin = (user?.email ?? "").trim().toLowerCase() === "rahmaelena00@gmail.com";
 
   return (
     <div className="w-surface h-[100dvh] w-full flex overflow-hidden">
@@ -3393,8 +3387,6 @@ export default function App() {
         onOpenContact={openContactPage}
         onOpenBlog={() => openBlogPage(null)}
         onOpenBlogPost={(slug) => openBlogPage(slug)}
-        isAdmin={isAdmin}
-        onOpenAdmin={openAdminPage}
         themePreference={themePreference}
         onSelectThemePreference={setThemePreference}
       />
@@ -3523,22 +3515,12 @@ export default function App() {
               </span>
             </button>
 
-            {/* Top-Right Admin Login + Download Vexsa App + Logout Button */}
+            {/* Top-Right Theme Toggle + Download Vexsa App + Logout Button */}
             <div
               className={`flex items-center gap-1 sm:gap-2 shrink-0 ${
                 sidebarOpen ? "pointer-events-none select-none" : ""
               }`}
             >
-              <button
-                type="button"
-                onClick={openAdminPage}
-                aria-label="Admin Login"
-                title="Admin Login"
-                className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-xs px-2 sm:px-3 min-h-[34px] sm:min-h-[38px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-              >
-                <Shield className="w-3.5 h-3.5 shrink-0" />
-                <span>Admin Login</span>
-              </button>
               <ThemeToggleButton
                 theme={theme}
                 preference={themePreference}
@@ -3629,13 +3611,6 @@ export default function App() {
                   className="hover:underline underline-offset-4 cursor-pointer py-1"
                 >
                   {t.contactUs}
-                </button>
-                <button
-                  type="button"
-                  onClick={openAdminPage}
-                  className="hover:underline underline-offset-4 cursor-pointer py-1"
-                >
-                  Admin Login
                 </button>
               </footer>
             </div>

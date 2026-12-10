@@ -13,7 +13,6 @@ import {
   Moon,
   Plus,
   ScrollText,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   Sun,
@@ -50,8 +49,6 @@ interface SidebarProps {
   onOpenContact?: () => void;
   onOpenBlog?: () => void;
   onOpenBlogPost?: (slug: string) => void;
-  isAdmin?: boolean;
-  onOpenAdmin?: () => void;
   themePreference?: ThemePreference;
   onSelectThemePreference?: (pref: ThemePreference) => void;
 }
@@ -75,8 +72,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onOpenContact,
   onOpenBlog,
   onOpenBlogPost,
-  isAdmin = false,
-  onOpenAdmin,
   themePreference = "auto",
   onSelectThemePreference,
 }) => {
@@ -202,21 +197,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   <Plus className="w-5 h-5 shrink-0" />
                   <span>{t.newChat}</span>
                 </button>
-
-                {onOpenAdmin && (
-                  <button
-                    type="button"
-                    tabIndex={isOpen ? 0 : -1}
-                    onClick={() => {
-                      onClose();
-                      onOpenAdmin();
-                    }}
-                    className="w-btn-secondary w-full flex items-center justify-center gap-2 rounded-full font-bold text-sm px-4 py-2.5 min-h-[44px] cursor-pointer transition-colors"
-                  >
-                    <Shield className="w-4 h-4 shrink-0" />
-                    <span>Admin Login</span>
-                  </button>
-                )}
               </div>
 
               <div className="space-y-1.5">

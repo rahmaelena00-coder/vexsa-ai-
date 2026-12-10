@@ -12,7 +12,6 @@ import {
   Mail,
   Phone,
   Search,
-  Shield,
   User,
 } from "lucide-react";
 import { Language, UserProfile } from "../types";
@@ -33,7 +32,6 @@ interface LoginViewProps {
   onChangeLanguage: (lang: Language) => void;
   onAuthSuccess: (user: UserProfile, token: string) => void;
   onOpenDisclaimer?: () => void;
-  onOpenAdmin?: () => void;
   theme?: Theme;
   themePreference?: ThemePreference;
   onToggleTheme?: () => void;
@@ -44,7 +42,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onChangeLanguage,
   onAuthSuccess,
   onOpenDisclaimer,
-  onOpenAdmin,
   theme = "dark",
   themePreference = "auto",
   onToggleTheme,
@@ -417,20 +414,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </span>
           </div>
 
-          {/* Top-Right: Admin Login + Theme Toggle + Download Vexsa App + Login Button */}
+          {/* Top-Right: Theme Toggle + Download Vexsa App + Login Button */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {onOpenAdmin && (
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                aria-label="Admin Login"
-                title="Admin Login"
-                className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-xs px-2 sm:px-3 min-h-[34px] sm:min-h-[38px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-              >
-                <Shield className="w-3.5 h-3.5 shrink-0" />
-                <span>Admin Login</span>
-              </button>
-            )}
             {onToggleTheme && (
               <ThemeToggleButton
                 theme={theme}

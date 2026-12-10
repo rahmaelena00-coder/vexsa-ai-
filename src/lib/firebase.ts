@@ -15,7 +15,7 @@ import {
   Timestamp,
 } from "firebase/firestore";
 
-interface FirebaseClientConfig {
+export interface FirebaseClientConfig {
   apiKey: string;
   authDomain: string;
   projectId: string;
@@ -25,7 +25,8 @@ interface FirebaseClientConfig {
   measurementId?: string;
 }
 
-const FIREBASE_PROJECT_DEFAULTS: Omit<FirebaseClientConfig, "apiKey"> = {
+const DEFAULT_FIREBASE_CONFIG: FirebaseClientConfig = {
+  apiKey: "AIzaSyDJflB_zYo16vBP-g_ae1A7_ZRkxL6UfgM",
   authDomain: "vexsaai.firebaseapp.com",
   projectId: "vexsaai",
   storageBucket: "vexsaai.firebasestorage.app",
@@ -34,6 +35,7 @@ const FIREBASE_PROJECT_DEFAULTS: Omit<FirebaseClientConfig, "apiKey"> = {
   measurementId: "G-H19E2KB628",
 };
 
+let activeFirebaseConfig: FirebaseClientConfig = { ...DEFAULT_FIREBASE_CONFIG };
 let cachedDb: Firestore | null = null;
 let inFlightDbInit: Promise<Firestore> | null = null;
 let memoryVisitorId: string | null = null;
@@ -49,106 +51,17 @@ function formatFirebaseError(err: unknown): string {
   return String(err || "Unknown Firestore error");
 }
 
-function extractApiKeyFromRaw(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  const propMatch = trimmed.match(/apiKey\s*:\s*["']([^"']+)["']/i);
-  if (propMatch?.[1]) return propMatch[1].trim();
-  const aizaMatch = trimmed.match(/AIza[0-9A-Za-z_-]{20,}/);
-  if (aizaMatch?.[0]) return aizaMatch[0].trim();
-  if (!/\s/.test(trimmed) && !trimmed.includes("{") && !trimmed.includes(";")) {
-    return trimmed.replace(/^["']|["']$/g, "").trim();
-  }
-  return "";
-}
-
-function readStaticEnvFirebaseApiKey(): string {
-  try {
-    const viteEnv = (import.meta as { env?: Record<string, unknown> }).env;
-    const rawViteKey =
-      typeof viteEnv?.VITE_FIREBASE_API_KEY === "string"
-        ? viteEnv.VITE_FIREBASE_API_KEY
-        : "";
-    const cleanVite = extractApiKeyFromRaw(rawViteKey);
-    if (cleanVite) return cleanVite;
-  } catch {
-    // Ignore import.meta.env access errors
-  }
-
-  try {
-    if (typeof process !== "undefined" && process.env) {
-      const rawProcKey =
-        process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || "";
-      const cleanProc = extractApiKeyFromRaw(rawProcKey);
-      if (cleanProc) return cleanProc;
-    }
-  } catch {
-    // Ignore process.env access errors
-  }
-
-  return "";
-}
-
-async function resolveFirebaseConfig(): Promise<FirebaseClientConfig> {
-  const staticApiKey = readStaticEnvFirebaseApiKey();
-  if (staticApiKey) {
-    return {
-      ...FIREBASE_PROJECT_DEFAULTS,
-      apiKey: staticApiKey,
-    };
-  }
-
-  if (typeof window === "undefined") {
-    throw new Error("FIREBASE_API_KEY is not configured in environment.");
-  }
-
-  const res = await fetch("/api/firebase/config", {
-    cache: "no-store",
-    credentials: "include",
-  });
-  const data = (await res.json().catch(() => null)) as {
-    configured?: boolean;
-    error?: string;
-    config?: Partial<FirebaseClientConfig> | null;
-  } | null;
-
-  if (!res.ok || !data?.configured) {
-    throw new Error(
-      data?.error ||
-        `Failed to load Firebase config from server (HTTP ${res.status}).`
-    );
-  }
-
-  const apiKey =
-    typeof data.config?.apiKey === "string"
-      ? extractApiKeyFromRaw(data.config.apiKey)
-      : "";
-  if (!apiKey) {
-    throw new Error("FIREBASE_API_KEY secret is empty or invalid.");
-  }
-
-  const serverProjectId =
-    data.config?.projectId || FIREBASE_PROJECT_DEFAULTS.projectId;
-  const defaults =
-    serverProjectId === FIREBASE_PROJECT_DEFAULTS.projectId
-      ? FIREBASE_PROJECT_DEFAULTS
-      : {
-          authDomain: `${serverProjectId}.firebaseapp.com`,
-          projectId: serverProjectId,
-          storageBucket: `${serverProjectId}.firebasestorage.app`,
-        };
-
-  return {
-    ...defaults,
-    ...data.config,
-    apiKey,
-    projectId: serverProjectId,
-  };
+export function setFirebaseClientConfig(config: FirebaseClientConfig): void {
+  activeFirebaseConfig = { ...config };
 }
 
 export async function initializeFirebaseApp(
-  forceReconnect = false
+  forceReconnect = false,
+  overrideConfig?: FirebaseClientConfig
 ): Promise<Firestore> {
+  if (overrideConfig) {
+    activeFirebaseConfig = { ...overrideConfig };
+  }
   if (forceReconnect) {
     cachedDb = null;
     inFlightDbInit = null;
@@ -157,7 +70,7 @@ export async function initializeFirebaseApp(
   if (inFlightDbInit) return inFlightDbInit;
 
   inFlightDbInit = (async () => {
-    const config = await resolveFirebaseConfig();
+    const config = activeFirebaseConfig;
     const existingApps = getApps();
     let app = existingApps.length > 0 ? getApp() : null;
     if (
@@ -179,7 +92,7 @@ export async function initializeFirebaseApp(
   return inFlightDbInit;
 }
 
-export async function reconnectFirestoreFromSecrets(): Promise<Firestore> {
+export async function reconnectFirestore(): Promise<Firestore> {
   return initializeFirebaseApp(true);
 }
 
