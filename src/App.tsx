@@ -66,6 +66,7 @@ import {
   detectUserMessageSpeechLocale,
   getSpeechRecognitionConstructor,
   getVoiceLanguagePromptLabel,
+  hasUserInteracted,
   installGlobalAudioUnlock,
   resolveSpeechRecognitionLocale,
   ROBOT_VOICE_PITCH,
@@ -74,6 +75,7 @@ import {
   stopSpeaking,
   unlockSpeechSynthesis,
   VoiceOrbMood,
+  warmupZephyrVoice,
 } from "./lib/voiceCall";
 
 function extractApiErrorMessage(err: unknown): string {
@@ -1471,6 +1473,7 @@ export default function App() {
   );
 
   useEffect(() => {
+    warmupZephyrVoice();
     return installGlobalAudioUnlock();
   }, []);
 
@@ -2294,6 +2297,10 @@ export default function App() {
       }
     }
 
+    // Permanently unlock mobile audio on send and stop any prior speech immediately (no overlap)
+    unlockSpeechSynthesis();
+    stopRobotSpeech();
+
     const currentMode = activeMode;
     let convId = activeIdsByMode[currentMode];
 
@@ -3067,7 +3074,15 @@ export default function App() {
         const promptSnapshot = trimmed;
         window.setTimeout(() => {
           speakFromRobotFace(replySnapshot, promptSnapshot);
-        }, 0);
+        }, 50);
+      } else if (!controller.signal.aborted) {
+        const lastModelMsg = messages.filter((m) => m.role === "model").slice(-1)[0];
+        const lastText = lastModelMsg?.text?.trim();
+        if (lastText) {
+          window.setTimeout(() => {
+            speakFromRobotFace(lastText, trimmed);
+          }, 50);
+        }
       }
     }
   };
@@ -3692,6 +3707,30 @@ export default function App() {
           </div>
         </header>
 
+        {/* Big prominent top audio unlock banner when user hasn't interacted yet */}
+        {!hasUserInteracted() && (
+          <div className="w-full bg-[#111111] text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0 shadow-md">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="text-xl shrink-0">🔊</span>
+              <p dir="auto" className="text-xs sm:text-sm font-bold tracking-wide truncate">
+                {language === "ar"
+                  ? "دوسي هنا عشان فيكسا تتكلم وتسمعي صوتها"
+                  : "Tap here to enable Vexsa's voice"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                unlockSpeechSynthesis();
+                handleTestVexsaVoice();
+              }}
+              className="rounded-full bg-white text-[#111111] font-extrabold text-xs px-4 py-2 min-h-[36px] shadow hover:bg-[#EAECEF] cursor-pointer whitespace-nowrap shrink-0 transition-transform active:scale-95 touch-manipulation"
+            >
+              {language === "ar" ? "تفعيل الصوت" : "Enable Voice"}
+            </button>
+          </div>
+        )}
+
         {/* Rectangular Robot Face at the top of the Vexsa page */}
         <VexsaRobotFace
           isSpeaking={isRobotSpeaking}
@@ -3979,12 +4018,23 @@ export default function App() {
                             </div>
                             {!isLastAssistantLoading && (
                               <div className="flex items-center justify-end gap-2 border-t border-[var(--w-border)]/50 pt-1.5">
-                                {isVoiceLoading && lastVoiceReply === trimmedAssistantText && (
+                                {isVoiceLoading && lastVoiceReply === trimmedAssistantText ? (
                                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#555555]">
                                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                                    <span>Voice loading...</span>
+                                    <span>{language === "ar" ? "جاري تحميل صوت فيكسا..." : "Vexsa voice loading..."}</span>
                                   </span>
-                                )}
+                                ) : (speechError || speechBlocked) && lastVoiceReply === trimmedAssistantText ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      unlockSpeechSynthesis();
+                                      speakFromRobotFace(trimmedAssistantText, prevUserPrompt);
+                                    }}
+                                    className="text-[11px] font-medium text-[#555555] hover:text-[#111111] cursor-pointer touch-manipulation"
+                                  >
+                                    {language === "ar" ? "اضغطي للاستماع" : "Tap to play"}
+                                  </button>
+                                ) : null}
                                 <button
                                   type="button"
                                   onClick={() => {

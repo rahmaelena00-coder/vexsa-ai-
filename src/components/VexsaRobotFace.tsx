@@ -3,7 +3,7 @@ import { Language } from "../types";
 import { subscribeRobotMouthLevel } from "../lib/voiceCall";
 
 export const VEXSA_AVATAR_SRC =
-  "/assets/aistudio/Meta_AI_AQP-YwMh9h3Va4ZvzyaSJXqYxmNcV58pHgHwsL3Kjw1RDBNSG6Hu7pjjT4dEfKOVTIF6gMbMg06t87uw19c0gCOH_20261211_103420_c77995a6.jpg";
+  "/assets/aistudio/elena_cafe_avatar.jpg";
 
 const CANVAS_SIZE = 768;
 const CALIB_SIZE = 384;

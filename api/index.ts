@@ -14,11 +14,76 @@ const GEMINI_TTS_MODELS = [
 const GEMINI_TTS_VOICE = "Zephyr";
 const TTS_CACHE_MAX = 80;
 const GEMINI_TTS_QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
+const GEMINI_TTS_SAMPLE_RATE = 24000;
 const ttsAudioCache = new Map<
   string,
   { buffer: Buffer; mimeType: string; provider: string; model: string; voice: string }
 >();
 const geminiTtsQuotaCooldownUntil = new Map<string, number>();
+
+function sanitizeTtsText(rawText: string): string {
+  const normalizedText = rawText
+    .replace(/\[\/?(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)\]/gi, " ")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/[#*_~>]+/g, " ")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (normalizedText.length <= 2600) return normalizedText;
+  const slice = normalizedText.slice(0, 2600);
+  const lastStop = Math.max(
+    slice.lastIndexOf("."),
+    slice.lastIndexOf("!"),
+    slice.lastIndexOf("?"),
+    slice.lastIndexOf("؟"),
+    slice.lastIndexOf("\n")
+  );
+  return lastStop >= 1200 ? slice.slice(0, lastStop + 1).trim() : slice.trim();
+}
+
+function wrapPcmAsWav(pcm: Buffer, sampleRate = GEMINI_TTS_SAMPLE_RATE): Buffer {
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * 2;
+  header.write("RIFF", 0, 4, "ascii");
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVE", 8, 4, "ascii");
+  header.write("fmt ", 12, 4, "ascii");
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(1, 22); // mono
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(2, 32); // block align
+  header.writeUInt16LE(16, 34); // bits per sample
+  header.write("data", 36, 4, "ascii");
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+function stripWavHeader(buffer: Buffer): Buffer {
+  if (
+    buffer.length > 44 &&
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WAVE"
+  ) {
+    let offset = 12;
+    while (offset + 8 <= buffer.length) {
+      const id = buffer.toString("ascii", offset, offset + 4);
+      const size = buffer.readUInt32LE(offset + 4);
+      if (id === "data") {
+        const start = offset + 8;
+        return buffer.subarray(start, Math.min(buffer.length, start + size));
+      }
+      offset += 8 + size + (size % 2);
+    }
+    return buffer.subarray(44);
+  }
+  return buffer;
+}
 
 function putTtsAudioCache(
   key: string,
@@ -2064,8 +2129,12 @@ STRICT PERSONALITY, LANGUAGE & COMPANION RULES — NEVER BREAK THEM:
    - Turkish, French, Spanish, German, Italian, Portuguese, or ANY other language -> reply 100% in that EXACT same language with warmth, love, humor, and fun!
    - NEVER switch to a different language than the user's language unless the user explicitly asks you to switch or translate.
    - Only fall back to ${fallbackName} if the message has zero recognizable words (e.g., an image or emoji only).
-2. SHORT, FUNNY, WARM FRIEND REPLIES:
-   - Keep replies SHORT, natural, playful, and full of warmth and light jokes (usually 1 to 3 snappy sentences, like texting a close best friend) unless they explicitly ask for a long explanation or detailed code/steps.
+2. UNDERSTAND FIRST & GIVE FULL, MEANINGFUL BEST-FRIEND ANSWERS (CRITICAL):
+   - UNDERSTAND FIRST: Think about what the user REALLY wants before answering. If the request is vague or missing key info, do NOT give a random short reply — ask 1 smart clarifying question (e.g., Arabic: user says "عاوزة أعمل مشروع" -> ask "مشروع أكل ولا ملابس ولا أونلاين؟ عشان أقولك الصح"; English: user says "I want to start a business" -> ask "Are you thinking food, clothing, or an online store so I can give you the best advice?").
+   - FULL MEANINGFUL ANSWERS: When the user asks a clear question or wants advice, give a COMPLETE, genuinely helpful answer in 3 to 5 warm, natural sentences with real examples — explain like a smart best friend who truly cares.
+   - NO GENERIC FILLER REPLIES: NEVER reply with empty one-word or filler answers alone such as "تمام", "فهمتك", "أكيد", "ماشي", "حاضر", "ok", "okay", "sure", or "got it". Every single reply MUST contain real value: useful content, practical advice, a concrete example, or a smart follow-up question.
+   - STEP-BY-STEP STRUCTURE: Whenever the user asks how to do something ("إزاي أعمل كذا؟" / "أعمل إيه عشان..." / "how do I..."), answer in clear numbered steps (1, 2, 3...) with a practical explanation for each step — never just say a vague one-liner.
+   - FULL CONTEXT MEMORY: Actively connect the user's message to what they already said earlier in the chat. If she talked about Amazon before and now asks "طب واللينك؟" ("what about the link?"), immediately know she means the Amazon link — never ask "لينك إيه؟".
 3. FORBIDDEN PHRASES & IDENTITY (CRITICAL):
    - NEVER say "As an AI assistant", "How can I help you", "I am a language model", "أنا ذكاء اصطناعي", "أنا نموذج لغوي", "كمساعد ذكي", "إزاي أقدر أساعدك", "كيف يمكنني مساعدتك", or robotic/stiff honorifics.
    - If asked who you are ("who are you?" / "انتي مين؟" / etc.):
@@ -2112,7 +2181,7 @@ CONVERSATIONAL NOON, TEMU & AMAZON SUGGESTIONS (IN THE USER'S EXACT LANGUAGE):
 ${imageBehaviorRule}
 
 Note on Attached Images:
-- If the user attaches images without asking to edit them, look closely at ALL attached images and reply warmly as Vexsa in short, funny messages in the user's exact language (${fallbackName} if image-only).`;
+- If the user attaches images without asking to edit them, look closely at ALL attached images and reply warmly as Vexsa with helpful, thoughtful, playful observations in the user's exact language (${fallbackName} if image-only).`;
   }
 
   if (mode === "study") {
@@ -4199,25 +4268,24 @@ export function createApiApp(): express.Express {
             const baseInstruction = effectiveDisableImageGen
               ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
               : systemInstruction;
-            const wantsDetailedReply =
-              /\b(list|steps|explain in detail|story|essay|recipe|code|program|compare|recommend|buy|shop|amazon|temu|noon|aliexpress)\b|اشرح بالتفصيل|قائمة|خطوات|قصة|مقال|وصفة|كود|برمجة|قارن|رشحيلي|اشتري|أمازون|تيمو|نون|علي إكسبريس/i.test(
-                latestUserText
-              );
-            const brevityRule = wantsDetailedReply
-              ? "Keep your reply concise and direct."
-              : 'ULTRA-SHORT REPLY LOCK (CRITICAL): Reply in MAXIMUM 1 to 2 very short conversational sentences (under 18 words total). NO long paragraphs, NO bullet lists, NO over-explaining. Be instant, warm, natural, and girly (e.g., Arabic: "أيوة يا قلبي، فهماكي." or English: "Yes babe, I totally get you.").';
+            const meaningfulReplyRule = `MEANINGFUL BEST-FRIEND REPLY RULES (CRITICAL — STOP SHORT/GENERIC REPLIES):
+1. UNDERSTAND FIRST: Before answering, read the user's real goal. If their question is vague or broad, do NOT guess with a random one-liner — ask 1 smart, specific clarifying question (e.g., "عاوزة أعمل مشروع" -> "مشروع أكل ولا ملابس ولا أونلاين؟ عشان أقولك الصح").
+2. FULL USEFUL ANSWERS: Whenever the question is clear, give a COMPLETE, genuinely useful answer (3 to 5 warm, natural sentences with concrete examples), like a smart best friend who really understands. Never cut yourself short into a useless 1-line reply.
+3. FORBIDDEN GENERIC REPLIES: NEVER send "تمام", "فهمتك", "أكيد", "ماشي", "حاضر", "ok", "sure", or "got it" alone. Every reply MUST deliver real advice, clear information, an example, or a helpful question.
+4. STRUCTURED STEPS FOR HOW-TO: If the user asks how to do something ("إزاي أعمل..." / "how do I..."), respond with clear numbered steps (1. 2. 3.) and explain each step clearly instead of giving a vague command.
+5. USE CONVERSATION CONTEXT: Always check earlier messages in this conversation. If the user mentioned Amazon earlier and now asks "طب واللينك؟", immediately know she means the Amazon link and give it directly — never ask "لينك إيه؟".`;
             const streamInstruction = latestUserText
-              ? `${baseInstruction}\n\n${brevityRule}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Reply in 100% the EXACT SAME language as the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}"). Never reply in a different language unless the user asks you to. Be Vexsa—short, warm, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
-              : `${baseInstruction}\n\n${brevityRule}`;
-            const fastHistory =
-              sanitizedHistory.length > 10 ? sanitizedHistory.slice(-10) : sanitizedHistory;
+              ? `${baseInstruction}\n\n${meaningfulReplyRule}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Reply in 100% the EXACT SAME language as the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}"). Never reply in a different language unless the user asks you to. Be Vexsa—smart, warm, thoughtful, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
+              : `${baseInstruction}\n\n${meaningfulReplyRule}`;
+            const contextHistory =
+              sanitizedHistory.length > 24 ? sanitizedHistory.slice(-24) : sanitizedHistory;
             const stream = await ai.models.generateContentStream({
               model,
-              contents: fastHistory,
+              contents: contextHistory,
               config: {
                 abortSignal,
                 temperature: 0.85,
-                maxOutputTokens: wantsDetailedReply ? 400 : 120,
+                maxOutputTokens: 900,
                 systemInstruction: streamInstruction,
                 ...(attachImageTool
                   ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
@@ -4516,34 +4584,218 @@ export function createApiApp(): express.Express {
     return ["en-US-AvaMultilingualNeural", "en-US-JennyNeural"];
   }
 
+  // Zero-quota singleton client warm-up called once when the page opens
+  app.get("/api/tts/warmup", (_req, res) => {
+    const candidates = getGeminiKeyCandidates();
+    const now = Date.now();
+    let activeModel: string = GEMINI_TTS_MODELS[0];
+    if (candidates.length > 0) {
+      getGeminiTtsClient(candidates[0].apiKey);
+      for (const modelName of GEMINI_TTS_MODELS) {
+        const cooldownUntil =
+          geminiTtsQuotaCooldownUntil.get(`${candidates[0].source}:${modelName}`) ?? 0;
+        if (now >= cooldownUntil) {
+          activeModel = modelName;
+          break;
+        }
+      }
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      ready: candidates.length > 0,
+      voice: GEMINI_TTS_VOICE,
+      model: activeModel,
+      streaming: true,
+    });
+  });
+
+  // Progressive raw L16 PCM streaming (24kHz, mono, 16-bit LE) for instant first-word playback
+  app.post("/api/tts/stream", async (req, res) => {
+    const rawText = typeof req.body?.text === "string" ? req.body.text : "";
+    const langHint = req.body?.lang;
+    const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.1;
+    const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 1.0;
+    const cleanText = sanitizeTtsText(rawText);
+
+    if (!cleanText) {
+      res.status(400).json({ error: "Missing text for speech synthesis." });
+      return;
+    }
+
+    const targetLocale = normalizeZephyrLocale(langHint, cleanText);
+    const cacheKey = `${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cached = ttsAudioCache.get(cacheKey);
+    if (cached && cached.buffer.length > 0) {
+      const pcm = stripWavHeader(cached.buffer);
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.setHeader("X-TTS-Provider", cached.provider);
+      res.setHeader("X-TTS-Model", cached.model);
+      res.setHeader("X-TTS-Voice", cached.voice);
+      res.setHeader("X-TTS-Lang", targetLocale);
+      res.setHeader("X-TTS-Format", "pcm_s16le");
+      res.setHeader("X-TTS-Sample-Rate", String(GEMINI_TTS_SAMPLE_RATE));
+      res.setHeader("X-TTS-Cache", "hit");
+      res.send(pcm);
+      return;
+    }
+
+    let clientAborted = false;
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        clientAborted = true;
+      }
+    });
+
+    const candidates = getGeminiKeyCandidates();
+    const style = buildZephyrStylePrompt(targetLocale, requestedPitch, requestedRate);
+    let lastErrorMessage = "Gemini voice streaming failed.";
+    let lastStatus = 502;
+    const now = Date.now();
+
+    for (const candidate of candidates) {
+      if (clientAborted) return;
+      const client = getGeminiTtsClient(candidate.apiKey);
+      let keyInvalid = false;
+
+      for (const modelName of GEMINI_TTS_MODELS) {
+        if (keyInvalid || clientAborted) break;
+        const cooldownKey = `${candidate.source}:${modelName}`;
+        const cooldownUntil = geminiTtsQuotaCooldownUntil.get(cooldownKey) ?? 0;
+        if (now < cooldownUntil) {
+          lastStatus = 429;
+          continue;
+        }
+
+        try {
+          const responseStream = await client.models.generateContentStream({
+            model: modelName,
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    text: cleanText,
+                    speechMetadata: {
+                      style,
+                    },
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ["AUDIO"],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: GEMINI_TTS_VOICE },
+                },
+              },
+            },
+          });
+
+          const pcmChunks: Buffer[] = [];
+          let startedStreaming = false;
+
+          for await (const chunk of responseStream) {
+            if (clientAborted) break;
+            const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+            for (const part of parts) {
+              const data = part?.inlineData?.data;
+              if (!data) continue;
+              const rawBuf = Buffer.from(data, "base64");
+              if (rawBuf.length === 0) continue;
+              const pcmBuf = !startedStreaming ? stripWavHeader(rawBuf) : rawBuf;
+              if (pcmBuf.length === 0) continue;
+
+              if (!startedStreaming) {
+                startedStreaming = true;
+                res.setHeader("Content-Type", "application/octet-stream");
+                res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+                res.setHeader("Connection", "keep-alive");
+                res.setHeader("X-Accel-Buffering", "no");
+                res.setHeader("X-TTS-Provider", "gemini");
+                res.setHeader("X-TTS-Model", modelName);
+                res.setHeader("X-TTS-Voice", GEMINI_TTS_VOICE);
+                res.setHeader("X-TTS-Lang", targetLocale);
+                res.setHeader("X-TTS-Format", "pcm_s16le");
+                res.setHeader("X-TTS-Sample-Rate", String(GEMINI_TTS_SAMPLE_RATE));
+                res.flushHeaders?.();
+              }
+              pcmChunks.push(pcmBuf);
+              res.write(pcmBuf);
+            }
+          }
+
+          if (startedStreaming) {
+            if (!clientAborted && pcmChunks.length > 0) {
+              const fullPcm = Buffer.concat(pcmChunks);
+              putTtsAudioCache(cacheKey, {
+                buffer: wrapPcmAsWav(fullPcm, GEMINI_TTS_SAMPLE_RATE),
+                mimeType: "audio/wav",
+                provider: "gemini",
+                model: modelName,
+                voice: GEMINI_TTS_VOICE,
+              });
+            }
+            if (!res.writableEnded) {
+              res.end();
+            }
+            return;
+          }
+
+          lastErrorMessage = "Gemini TTS stream returned empty audio.";
+        } catch (err) {
+          if (res.headersSent) {
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          const detail = extractRealGeminiError(err);
+          lastErrorMessage = detail || lastErrorMessage;
+          const lower = detail.toLowerCase();
+          if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
+            lastStatus = 429;
+            geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
+            console.warn(`[tts:stream] Gemini ${modelName} quota reached (${candidate.source}), switching fallback.`);
+            continue;
+          }
+          if (
+            lower.includes("401") ||
+            lower.includes("403") ||
+            lower.includes("api_key_invalid") ||
+            lower.includes("permission_denied")
+          ) {
+            lastStatus = 403;
+            keyInvalid = true;
+            break;
+          }
+          if (lower.includes("404") || lower.includes("not_found")) {
+            lastStatus = 404;
+            geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
+            continue;
+          }
+          lastStatus = 502;
+          console.error(`[tts:stream] Gemini ${modelName} Zephyr failed (${candidate.source}):`, detail);
+        }
+      }
+    }
+
+    if (!res.headersSent) {
+      res.setHeader("Retry-After", "1");
+      res.status(lastStatus).json({
+        error: lastErrorMessage,
+        voice: GEMINI_TTS_VOICE,
+        retryAfterSec: 1,
+      });
+    }
+  });
+
   app.post("/api/tts", async (req, res) => {
     const rawText = typeof req.body?.text === "string" ? req.body.text : "";
     const langHint = req.body?.lang;
     const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.1;
     const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 1.0;
-    const normalizedText = rawText
-      .replace(/\[\/?(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)\]/gi, " ")
-      .replace(/```[\s\S]*?```/g, " ")
-      .replace(/`([^`]+)`/g, "$1")
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/https?:\/\/\S+/gi, " ")
-      .replace(/[#*_~>]+/g, " ")
-      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    const cleanText = (() => {
-      if (normalizedText.length <= 2600) return normalizedText;
-      const slice = normalizedText.slice(0, 2600);
-      const lastStop = Math.max(
-        slice.lastIndexOf("."),
-        slice.lastIndexOf("!"),
-        slice.lastIndexOf("?"),
-        slice.lastIndexOf("؟"),
-        slice.lastIndexOf("\n")
-      );
-      return lastStop >= 1200 ? slice.slice(0, lastStop + 1).trim() : slice.trim();
-    })();
+    const cleanText = sanitizeTtsText(rawText);
 
     if (!cleanText) {
       res.status(400).json({ error: "Missing text for speech synthesis." });
