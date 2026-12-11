@@ -1493,6 +1493,12 @@ export default function App() {
     stopRobotSpeech,
   ]);
 
+  const handleTestVexsaVoice = useCallback(() => {
+    unlockSpeechSynthesis();
+    const testGreeting = "هاي، أنا فيكسا";
+    speakFromRobotFace(testGreeting, testGreeting);
+  }, [speakFromRobotFace]);
+
   // Keep the newest message cleanly in view without cutting off the top of long assistant replies
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -3057,7 +3063,11 @@ export default function App() {
           startCallListening();
         }
       } else if (callReplyToSpeak && !controller.signal.aborted) {
-        speakFromRobotFace(callReplyToSpeak, trimmed);
+        const replySnapshot = callReplyToSpeak;
+        const promptSnapshot = trimmed;
+        window.setTimeout(() => {
+          speakFromRobotFace(replySnapshot, promptSnapshot);
+        }, 0);
       }
     }
   };
@@ -3640,6 +3650,27 @@ export default function App() {
                 sidebarOpen ? "pointer-events-none select-none" : ""
               }`}
             >
+              <button
+                type="button"
+                onClick={handleTestVexsaVoice}
+                aria-label="Enable and test Vexsa voice"
+                title="هاي، أنا فيكسا"
+                className="w-btn-secondary inline-flex items-center justify-center gap-1 rounded-full font-bold text-[10px] sm:text-xs px-2.5 sm:px-3 min-h-[34px] sm:min-h-[38px] text-[#111111] cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation"
+              >
+                {isVoiceLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
+                    <span>Voice loading...</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="hidden xs:inline sm:inline">
+                      {language === "ar" ? "الصوت" : "Voice"}
+                    </span>
+                  </>
+                )}
+              </button>
               <ThemeToggleButton
                 theme={theme}
                 preference={themePreference}
@@ -3912,11 +3943,13 @@ export default function App() {
                             <span>{t.generatingImageSimple}</span>
                           </div>
                         ) : showTypingBubble ? (
-                          <div className="w-bubble-assistant inline-flex items-center gap-2 rounded-3xl rounded-es-md px-4 py-3 text-sm font-medium shadow-sm">
-                            <Loader2 className="w-4 h-4 animate-spin text-[#a855f7] shrink-0" />
-                            <span className="w-muted text-xs">
-                              {language === "ar" ? "فيكسا تكتب..." : "Vexsa is typing..."}
-                            </span>
+                          <div
+                            aria-label={language === "ar" ? "فيكسا تكتب..." : "Vexsa is typing..."}
+                            className="w-bubble-assistant inline-flex items-center gap-1.5 rounded-2xl rounded-es-md px-4 py-3.5 shadow-sm"
+                          >
+                            <span className="w-2 h-2 rounded-full bg-[#555555] animate-bounce [animation-delay:0ms]" />
+                            <span className="w-2 h-2 rounded-full bg-[#555555] animate-bounce [animation-delay:150ms]" />
+                            <span className="w-2 h-2 rounded-full bg-[#555555] animate-bounce [animation-delay:300ms]" />
                           </div>
                         ) : msg.socialData ? (
                           <SocialCaptionsView data={msg.socialData} language={language} />
@@ -3945,15 +3978,11 @@ export default function App() {
                               />
                             </div>
                             {!isLastAssistantLoading && (
-                              <div className="flex items-center justify-end gap-2 border-t border-[var(--w-border)]/50 pt-1">
+                              <div className="flex items-center justify-end gap-2 border-t border-[var(--w-border)]/50 pt-1.5">
                                 {isVoiceLoading && lastVoiceReply === trimmedAssistantText && (
                                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#555555]">
                                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                                    <span>
-                                      {language === "ar"
-                                        ? "جاري تحميل صوت فيكسا..."
-                                        : "Loading voice..."}
-                                    </span>
+                                    <span>Voice loading...</span>
                                   </span>
                                 )}
                                 <button
@@ -3964,7 +3993,7 @@ export default function App() {
                                   }}
                                   aria-label={language === "ar" ? "تشغيل الصوت" : "Play voice"}
                                   title={language === "ar" ? "تشغيل الصوت" : "Play voice"}
-                                  className="w-muted hover:text-[var(--w-text)] inline-flex items-center justify-center w-8 h-8 rounded-full cursor-pointer transition-colors touch-manipulation"
+                                  className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-[#D8DCE2] bg-white hover:bg-[#EAECEF] text-[#111111] cursor-pointer transition-colors touch-manipulation shrink-0"
                                 >
                                   <Volume2 className="w-4 h-4" />
                                 </button>

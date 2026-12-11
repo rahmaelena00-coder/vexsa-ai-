@@ -12,8 +12,8 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-tts",
 ] as const;
 const GEMINI_TTS_VOICE = "Zephyr";
-const TTS_CACHE_MAX = 60;
-const GEMINI_TTS_QUOTA_COOLDOWN_MS = 5 * 60 * 1000;
+const TTS_CACHE_MAX = 80;
+const GEMINI_TTS_QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
 const ttsAudioCache = new Map<
   string,
   { buffer: Buffer; mimeType: string; provider: string; model: string; voice: string }
@@ -4199,21 +4199,32 @@ export function createApiApp(): express.Express {
             const baseInstruction = effectiveDisableImageGen
               ? `${systemInstruction}\n\nNOTE: The user cannot generate any more images right now (monthly limit of 50 images reached until the 1st of next month). Do NOT call generate_image.`
               : systemInstruction;
+            const wantsDetailedReply =
+              /\b(list|steps|explain in detail|story|essay|recipe|code|program|compare|recommend|buy|shop|amazon|temu|noon|aliexpress)\b|اشرح بالتفصيل|قائمة|خطوات|قصة|مقال|وصفة|كود|برمجة|قارن|رشحيلي|اشتري|أمازون|تيمو|نون|علي إكسبريس/i.test(
+                latestUserText
+              );
+            const brevityRule = wantsDetailedReply
+              ? "Keep your reply concise and direct."
+              : 'ULTRA-SHORT REPLY LOCK (CRITICAL): Reply in MAXIMUM 1 to 2 very short conversational sentences (under 18 words total). NO long paragraphs, NO bullet lists, NO over-explaining. Be instant, warm, natural, and girly (e.g., Arabic: "أيوة يا قلبي، فهماكي." or English: "Yes babe, I totally get you.").';
             const streamInstruction = latestUserText
-              ? `${baseInstruction}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Reply in 100% the EXACT SAME language as the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}"). Never reply in a different language unless the user asks you to. Be Vexsa—short, warm, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
-              : baseInstruction;
+              ? `${baseInstruction}\n\n${brevityRule}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Reply in 100% the EXACT SAME language as the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}"). Never reply in a different language unless the user asks you to. Be Vexsa—short, warm, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
+              : `${baseInstruction}\n\n${brevityRule}`;
+            const fastHistory =
+              sanitizedHistory.length > 10 ? sanitizedHistory.slice(-10) : sanitizedHistory;
             const stream = await ai.models.generateContentStream({
               model,
-              contents: sanitizedHistory,
+              contents: fastHistory,
               config: {
                 abortSignal,
-                temperature: 0.9,
-                maxOutputTokens: 400,
+                temperature: 0.85,
+                maxOutputTokens: wantsDetailedReply ? 400 : 120,
                 systemInstruction: streamInstruction,
                 ...(attachImageTool
                   ? { tools: [{ functionDeclarations: [generateImageDeclaration] }] }
                   : {}),
-                ...(model === "gemini-3.5-flash-lite" || model === "gemini-3.1-flash-lite"
+                ...(model === "gemini-3.5-flash-lite" ||
+                model === "gemini-3.1-flash-lite" ||
+                model === "gemini-3.8-flash"
                   ? { thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL } }
                   : {}),
               },
