@@ -332,7 +332,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
           {(hasAttached || isProcessingImage) && (
             <div className="w-card w-full rounded-2xl border px-3 py-2 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#000000] dark:text-[#FFFFFF] tabular-nums">
+                <span className="text-xs font-bold text-[var(--w-text)] tabular-nums">
                   {isProcessingImage
                     ? t.preparingImage
                     : attachedImages.length > 1
@@ -354,7 +354,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                     <button
                       type="button"
                       onClick={() => setGalleryModalOpen(true)}
-                      className="text-xs font-bold text-[#000000] dark:text-[#FFFFFF] hover:underline cursor-pointer"
+                      className="text-xs font-bold text-[var(--w-text)] hover:underline cursor-pointer"
                     >
                       {t.viewAllImages}
                     </button>
@@ -426,7 +426,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 disabled={!canAttach}
                 aria-label={t.fromGallery}
                 title={t.fromGallery}
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[#000000] dark:text-[#FFFFFF] cursor-pointer shrink-0 transition-colors touch-manipulation"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[var(--w-text)] cursor-pointer shrink-0 transition-colors touch-manipulation"
               >
                 <Images className="w-[18px] h-[18px] shrink-0" />
               </button>
@@ -451,7 +451,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 disabled={!canAttach}
                 aria-label={t.takePhotoCamera}
                 title={t.takePhotoCamera}
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[#000000] dark:text-[#FFFFFF] cursor-pointer shrink-0 transition-colors touch-manipulation"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[var(--w-text)] cursor-pointer shrink-0 transition-colors touch-manipulation"
               >
                 <Camera className="w-[18px] h-[18px] shrink-0" />
               </button>
@@ -467,7 +467,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-sm touch-manipulation ${
                   isRecording
                     ? "bg-[#DC2626] text-[#FFFFFF] border-0 ring-4 ring-[#EF4444]/35 animate-pulse"
-                    : "w-btn-secondary text-[#000000] dark:text-[#FFFFFF]"
+                    : "w-btn-secondary text-[var(--w-text)]"
                 }`}
               >
                 {isRecording ? (
@@ -503,7 +503,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
               className="w-card w-full max-w-md rounded-3xl border p-4 space-y-3 shadow-2xl"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-[#000000] dark:text-[#FFFFFF] tabular-nums">
+                <span className="text-sm font-bold text-[var(--w-text)] tabular-nums">
                   {t.imagesCountLabel(attachedImages.length)}
                 </span>
                 <button
@@ -553,8 +553,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
           >
             <div className="w-card w-full max-w-md rounded-3xl border p-4 space-y-3 shadow-2xl">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#000000] dark:text-[#FFFFFF] flex items-center gap-2">
-                  <Camera className="w-4 h-4 text-[#000000] dark:text-[#FFFFFF]" />
+                <h3 className="text-sm font-bold text-[var(--w-text)] flex items-center gap-2">
+                  <Camera className="w-4 h-4 text-[var(--w-text)]" />
                   <span>{t.cameraModalTitle}</span>
                 </h3>
                 <button
@@ -593,7 +593,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                       prev === "environment" ? "user" : "environment"
                     )
                   }
-                  className="w-surface rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] text-[#000000] dark:text-[#FFFFFF] text-xs font-semibold min-h-[44px] px-3 cursor-pointer"
+                  className="w-surface rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] text-[var(--w-text)] text-xs font-semibold min-h-[44px] px-3 cursor-pointer"
                 >
                   {t.flipCamera}
                 </button>

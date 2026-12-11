@@ -1484,16 +1484,24 @@ export default function App() {
     stopRobotSpeech,
   ]);
 
-  // Scroll to bottom only when a new message is added or user is already near bottom
+  // Keep the newest message cleanly in view without cutting off the top of long assistant replies
   useEffect(() => {
     const el = scrollContainerRef.current;
-    if (!el) return;
+    if (!el || messages.length === 0) return;
     const addedMessage = messages.length > prevMsgCountRef.current;
     prevMsgCountRef.current = messages.length;
-    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
-    if (addedMessage || isNearBottom) {
-      el.scrollTop = el.scrollHeight;
+    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (!addedMessage && !isNearBottom) return;
+
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg?.role === "model") {
+      const lastNode = el.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(lastMsg.id)}"]`);
+      if (lastNode && lastNode.offsetHeight > el.clientHeight - 36) {
+        el.scrollTop = Math.max(0, lastNode.offsetTop - 20);
+        return;
+      }
     }
+    el.scrollTop = el.scrollHeight;
   }, [
     messages.length,
     messages[messages.length - 1]?.text,
@@ -3468,7 +3476,7 @@ export default function App() {
   }
 
   return (
-    <div className="w-surface fixed inset-0 h-[100dvh] w-full flex overflow-hidden overscroll-none">
+    <div className="bg-white text-[#111111] h-[100dvh] w-full flex overflow-hidden">
       {/* Hamburger Side Menu */}
       <Sidebar
         conversations={conversations}
@@ -3493,15 +3501,15 @@ export default function App() {
         onSelectThemePreference={setThemePreference}
       />
 
-      {/* Main Chat Column */}
-      <div className="w-surface flex-1 flex flex-col min-w-0 h-full">
-        {/* Responsive Single-Row Header: Left Menu & Lang | Centered Brand | Top-Right Download App + Logout */}
+      {/* Main Chat Column: pure vertical stack (header -> 280px Vexsa image -> white chat area -> bottom input bar) */}
+      <div className="flex-1 min-w-0 h-full flex flex-col bg-white overflow-hidden">
+        {/* Compact Header Bar in normal vertical flow */}
         <header
           ref={headerRef}
           dir="ltr"
-          className="w-header relative z-[9995] shrink-0 border-b pt-safe"
+          className="w-full shrink-0 bg-white text-[#111111] border-b border-[#E2E5E9] pt-safe [--w-bg:#FFFFFF] [--w-text:#111111] [--w-text-muted:#555555] [--w-card:#F0F2F5] [--w-card-alt:#E6E9ED] [--w-border:#E2E5E9] [--w-btn:#111111] [--w-btn-text:#FFFFFF]"
         >
-          <div className="w-full max-w-none px-1.5 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-3">
+          <div className="w-full max-w-none px-2 sm:px-4 h-[56px] flex items-center justify-between gap-1 sm:gap-3">
             {/* Left Controls: Menu + Language + (New on md+) */}
             <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0">
               <button
@@ -3611,7 +3619,7 @@ export default function App() {
               </span>
               <span
                 dir="auto"
-                className="font-display text-xs sm:text-xl font-extrabold tracking-tight text-[#000000] dark:text-[#FFFFFF] whitespace-nowrap"
+                className="font-display text-xs sm:text-xl font-extrabold tracking-tight text-[#111111] whitespace-nowrap"
               >
                 {t.brandName}
               </span>
@@ -3655,24 +3663,28 @@ export default function App() {
           onPressFace={handlePressRobotFace}
         />
 
-        {/* Scrollable Chat Viewport */}
+        {/* BLOCK 2 - MIDDLE: Scrollable Chat Messages Area (white background, 16px padding all sides, never overlaps image) */}
         <main
           ref={scrollContainerRef}
           dir={isRtl ? "rtl" : "ltr"}
-          className={`w-surface flex-1 min-h-0 overflow-y-auto overscroll-contain [overflow-anchor:none] ${
+          className={`flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden bg-white text-[#111111] p-4 [--w-bg:#FFFFFF] [--w-text:#111111] [--w-text-muted:#555555] [--w-card:#F0F2F5] [--w-card-alt:#E6E9ED] [--w-border:#E2E5E9] [--w-user-bg:#111111] [--w-user-text:#FFFFFF] [--w-assistant-bg:#F0F2F5] [--w-assistant-text:#111111] ${
             sidebarOpen ? "pointer-events-none select-none" : ""
           }`}
         >
           {messages.length === 0 ? (
-            <div className="min-h-full w-full flex flex-col items-center justify-center px-2 sm:px-4 py-3 sm:py-6">
+            <div className="w-full flex flex-col items-center justify-start gap-5">
               <div className="w-full max-w-none flex flex-col items-center text-center">
-                <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[#000000] dark:text-[#FFFFFF] tracking-tight text-balance leading-tight">
+                <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[#111111] tracking-tight text-balance leading-tight">
                   {t.welcomeTitle}
                 </h1>
 
                 <p className="w-muted mt-1.5 text-sm sm:text-lg font-medium w-full max-w-none leading-relaxed">
                   {t.brandTagline}
                 </p>
+              </div>
+
+              <div className="w-full">
+                <ShopWithMyCodes />
               </div>
 
               <footer className="mt-6 w-full max-w-none flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs w-muted">
@@ -3721,7 +3733,7 @@ export default function App() {
               </footer>
             </div>
           ) : (
-            <div className="w-full max-w-none px-1.5 sm:px-4 py-4 sm:py-6 space-y-4">
+            <div className="w-full max-w-none flex flex-col gap-3">
               {messages.map((msg, idx) => {
                 const isUser = msg.role === "user";
                 const isLastAssistantLoading =
@@ -3740,7 +3752,7 @@ export default function App() {
 
                   return (
                     <React.Fragment key={msg.id}>
-                      <div className="flex justify-start">
+                      <div data-msg-id={msg.id} className="w-full flex justify-start">
                         <div className="w-bubble-user max-w-[94%] sm:max-w-[88%] rounded-3xl rounded-se-md p-3 sm:p-3.5 text-base font-medium leading-[1.65] whitespace-pre-wrap break-words space-y-2 shadow-sm">
                           {userImages.length === 1 && (
                             <button
@@ -3828,12 +3840,13 @@ export default function App() {
                   );
                 }
 
+                const trimmedAssistantText = (msg.text || "").trim();
                 const errorDisplayText = msg.isImageError
                   ? t.imageFailedRetry
-                  : msg.text;
+                  : trimmedAssistantText;
                 const showTypingBubble =
                   isLastAssistantLoading &&
-                  !msg.text &&
+                  !trimmedAssistantText &&
                   !msg.error &&
                   !msg.isGeneratingImage;
 
@@ -3842,7 +3855,7 @@ export default function App() {
                   !msg.isGeneratingImage &&
                   !msg.socialData &&
                   !(msg.imageUrl && activeConversation) &&
-                  !msg.text &&
+                  !trimmedAssistantText &&
                   !showTypingBubble
                 ) {
                   return null;
@@ -3859,8 +3872,8 @@ export default function App() {
 
                 return (
                   <React.Fragment key={msg.id}>
-                    <div className="flex items-end justify-end gap-2">
-                      <div className="min-w-0 max-w-[90%] sm:max-w-[82%] space-y-2">
+                    <div data-msg-id={msg.id} className="w-full flex items-end justify-end gap-2">
+                      <div className="min-w-0 max-w-[86%] sm:max-w-[78%] space-y-2">
                         {msg.error ? (
                           <div
                             className={`rounded-3xl rounded-es-md p-4 text-sm space-y-3 ${
@@ -3912,27 +3925,27 @@ export default function App() {
                               handleGeneratedImageFailed(activeConversation.id, msg.id)
                             }
                           />
-                        ) : msg.text ? (
-                          <div className="w-bubble-assistant rounded-3xl rounded-es-md px-4 py-3 shadow-sm space-y-1.5">
-                            <div dir="auto">
+                        ) : trimmedAssistantText ? (
+                          <div className="w-bubble-assistant text-[var(--w-assistant-text)] rounded-2xl rounded-es-md px-4 py-3 shadow-sm flex flex-col gap-2">
+                            <div dir="auto" className="w-full min-w-0 text-[15px] leading-[1.65] text-[var(--w-assistant-text)] break-words">
                               <MarkdownRenderer
-                                content={msg.text}
+                                content={trimmedAssistantText}
                                 language={language}
                                 copyLabel={t.copy}
                                 copiedLabel={t.copied}
                               />
                             </div>
                             {!isLastAssistantLoading && (
-                              <div className="flex items-center justify-end pt-0.5">
+                              <div className="flex items-center justify-end border-t border-[var(--w-border)]/50 pt-1">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     unlockSpeechSynthesis();
-                                    speakFromRobotFace(msg.text, prevUserPrompt);
+                                    speakFromRobotFace(trimmedAssistantText, prevUserPrompt);
                                   }}
                                   aria-label={language === "ar" ? "تشغيل الصوت" : "Play voice"}
                                   title={language === "ar" ? "تشغيل الصوت" : "Play voice"}
-                                  className="w-muted hover:text-[#a855f7] inline-flex items-center justify-center w-8 h-8 rounded-full cursor-pointer transition-colors touch-manipulation"
+                                  className="w-muted hover:text-[var(--w-text)] inline-flex items-center justify-center w-8 h-8 rounded-full cursor-pointer transition-colors touch-manipulation"
                                 >
                                   <Volume2 className="w-4 h-4" />
                                 </button>
@@ -3945,7 +3958,7 @@ export default function App() {
                       <img
                         src={VEXSA_AVATAR_SRC}
                         alt="Vexsa"
-                        className="w-7 h-7 rounded-full object-cover object-[50%_28%] border border-[#a855f7]/40 shrink-0 mb-1 select-none"
+                        className="w-7 h-7 rounded-full object-cover object-[50%_28%] border border-[var(--w-border)] shrink-0 mb-1 select-none"
                       />
                     </div>
                   </React.Fragment>
@@ -3955,12 +3968,12 @@ export default function App() {
           )}
         </main>
 
-        {/* Bottom Docked Chat Composer (always anchored at bottom like ChatGPT mobile) */}
+        {/* BLOCK 3 - BOTTOM: Standalone Input Bar fixed at bottom of vertical stack, never overlapping messages */}
         <footer
           dir={isRtl ? "rtl" : "ltr"}
-          className={`w-header shrink-0 w-full border-t px-1.5 sm:px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${
-            messages.length === 0 ? "max-h-[50dvh] overflow-y-auto" : ""
-          } ${sidebarOpen ? "pointer-events-none select-none" : ""}`}
+          className={`shrink-0 w-full bg-white text-[#111111] border-t border-[#E2E5E9] px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [--w-bg:#FFFFFF] [--w-text:#111111] [--w-text-muted:#555555] [--w-card:#F0F2F5] [--w-card-alt:#E6E9ED] [--w-border:#E2E5E9] [--w-btn:#111111] [--w-btn-text:#FFFFFF] ${
+            sidebarOpen ? "pointer-events-none select-none" : ""
+          }`}
         >
           <OfflineIndicator language={language} />
 
@@ -4009,8 +4022,6 @@ export default function App() {
               onToggleCall={handleToggleCall}
               onToggleRecording={() => void handleToggleRecording()}
             />
-
-            {messages.length === 0 && <ShopWithMyCodes />}
 
             {messages.length > 0 && (
               <div className="text-center pt-0.5">

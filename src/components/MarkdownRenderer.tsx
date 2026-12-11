@@ -546,7 +546,7 @@ function renderInlineFormatting(
         <code
           key={idx}
           dir="ltr"
-          className="w-surface inline-block rounded-md border border-[#E5E5E5] dark:border-[#2A2A2A] px-1.5 py-0.5 text-[13px] text-[#000000] dark:text-[#FFFFFF] font-mono mx-0.5"
+          className="w-surface inline-block rounded-md border border-[#E5E5E5] dark:border-[#2A2A2A] px-1.5 py-0.5 text-[13px] text-[var(--w-text)] font-mono mx-0.5"
         >
           {part.slice(1, -1)}
         </code>
@@ -554,7 +554,7 @@ function renderInlineFormatting(
     }
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={idx} className="font-bold text-[#000000] dark:text-[#FFFFFF]">
+        <strong key={idx} className="font-bold text-[var(--w-text)]">
           {part.slice(2, -2)}
         </strong>
       );
@@ -599,11 +599,11 @@ function TemuProductCard({
           </span>
         </div>
 
-        <h4 className="font-bold text-[15px] leading-snug text-[#000000] dark:text-[#FFFFFF]">
+        <h4 className="font-bold text-[15px] leading-snug text-[var(--w-text)]">
           {strings.temu.titleSuffix(name)}
         </h4>
 
-        <div className="text-sm leading-relaxed text-[#000000] dark:text-[#FFFFFF]">
+        <div className="text-sm leading-relaxed text-[var(--w-text)]">
           <span className="font-bold">{price}</span>
           <span className="block text-xs w-muted mt-0.5">
             {strings.priceMayChange}
@@ -618,7 +618,7 @@ function TemuProductCard({
           <span className="w-muted font-medium">{strings.codeLabel}</span>
           <code
             dir="ltr"
-            className="rounded-md border border-[#E5E5E5] dark:border-[#2A2A2A] px-2 py-0.5 font-mono font-bold text-[#000000] dark:text-[#FFFFFF] select-all"
+            className="rounded-md border border-[#E5E5E5] dark:border-[#2A2A2A] px-2 py-0.5 font-mono font-bold text-[var(--w-text)] select-all"
           >
             {TEMU_COUPON_CODE}
           </code>
@@ -661,11 +661,11 @@ function AliExpressProductCard({
           </span>
         </div>
 
-        <h4 className="font-bold text-[15px] leading-snug text-[#000000] dark:text-[#FFFFFF]">
+        <h4 className="font-bold text-[15px] leading-snug text-[var(--w-text)]">
           {strings.ali.titleSuffix(name)}
         </h4>
 
-        <div className="text-sm leading-relaxed text-[#000000] dark:text-[#FFFFFF]">
+        <div className="text-sm leading-relaxed text-[var(--w-text)]">
           <span className="font-bold">{price}</span>
           <span className="block text-xs w-muted mt-0.5">
             {strings.priceMayChange}
@@ -713,11 +713,11 @@ function NoonProductCard({
           </span>
         </div>
 
-        <h4 className="font-bold text-[15px] leading-snug text-[#000000] dark:text-[#FFFFFF]">
+        <h4 className="font-bold text-[15px] leading-snug text-[var(--w-text)]">
           {strings.noon.titleSuffix(name)}
         </h4>
 
-        <div className="text-sm leading-relaxed text-[#000000] dark:text-[#FFFFFF]">
+        <div className="text-sm leading-relaxed text-[var(--w-text)]">
           <span className="font-bold">{price}</span>
           <span className="block text-xs w-muted mt-0.5">
             {strings.priceMayChange}
@@ -761,7 +761,7 @@ function renderTextWithBuyButtons(
       const strings = CARD_STRINGS[buyLang];
       return (
         <div key={`buy-${idx}`} className="my-2 flex flex-col items-start gap-2">
-          <div dir="auto" className="leading-[1.75] text-[#000000] dark:text-[#FFFFFF]">
+          <div dir="auto" className="leading-[1.75] text-[var(--w-text)]">
             {renderInlineFormatting(productText, uiLang, messageHasArabic)}
           </div>
           <a
@@ -812,7 +812,7 @@ function CodeBlock({
   return (
     <div dir="ltr" className="w-surface my-3 overflow-hidden rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A]">
       <div className="w-card w-divider flex items-center justify-between border-b px-3 py-1.5 text-xs">
-        <span className="font-mono font-semibold text-[#000000] dark:text-[#FFFFFF]">{language || "code"}</span>
+        <span className="font-mono font-semibold text-[var(--w-text)]">{language || "code"}</span>
         <button
           type="button"
           onClick={handleCopy}
@@ -822,7 +822,7 @@ function CodeBlock({
           <span>{copied ? copiedLabel : copyLabel}</span>
         </button>
       </div>
-      <pre className="w-surface overflow-x-auto p-3.5 text-[13px] leading-relaxed text-[#000000] dark:text-[#FFFFFF] font-mono">
+      <pre className="w-surface overflow-x-auto p-3.5 text-[13px] leading-relaxed text-[var(--w-text)] font-mono">
         <code>{code}</code>
       </pre>
     </div>
@@ -836,7 +836,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
     const segments = content.split(/(```[\s\S]*?```)/g);
 
     return (
-      <div className="space-y-2.5 text-[15px] leading-[1.75] text-[#000000] dark:text-[#FFFFFF] break-words">
+      <div className="space-y-2.5 text-[15px] leading-[1.75] text-[var(--w-text)] break-words">
         {segments.map((segment, segIdx) => {
           if (segment.startsWith("```") && segment.endsWith("```")) {
             const inner = segment.slice(3, -3);
@@ -934,7 +934,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
             if (!listItems) return;
             if (listItems.ordered) {
               elements.push(
-                <ol key={`${keyPrefix}-ol`} className="list-decimal list-inside space-y-1.5 ps-1 text-[#000000] dark:text-[#FFFFFF]">
+                <ol key={`${keyPrefix}-ol`} className="list-decimal list-inside space-y-1.5 ps-1 text-[var(--w-text)]">
                   {listItems.items.map((item, i) => (
                     <li key={i} dir="auto" className="leading-[1.7]">
                       {renderTextWithBuyButtons(item, language, messageHasArabic)}
@@ -944,10 +944,10 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
               );
             } else {
               elements.push(
-                <ul key={`${keyPrefix}-ul`} className="space-y-1.5 ps-1 text-[#000000] dark:text-[#FFFFFF]">
+                <ul key={`${keyPrefix}-ul`} className="space-y-1.5 ps-1 text-[var(--w-text)]">
                   {listItems.items.map((item, i) => (
                     <li key={i} dir="auto" className="flex items-start gap-2 leading-[1.7]">
-                      <span className="mt-2.5 h-1.5 w-1.5 rounded-full bg-[#000000] dark:bg-[#FFFFFF] shrink-0" aria-hidden="true" />
+                      <span className="mt-2.5 h-1.5 w-1.5 rounded-full bg-[var(--w-text)] shrink-0" aria-hidden="true" />
                       <span className="min-w-0 flex-1">
                         {renderTextWithBuyButtons(item, language, messageHasArabic)}
                       </span>
@@ -994,7 +994,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
             if (line.startsWith("### ")) {
               flushList(key);
               elements.push(
-                <h4 key={key} dir="auto" className="font-display text-base font-bold text-[#000000] dark:text-[#FFFFFF] pt-1">
+                <h4 key={key} dir="auto" className="font-display text-base font-bold text-[var(--w-text)] pt-1">
                   {renderTextWithBuyButtons(line.slice(4), language, messageHasArabic)}
                 </h4>
               );
@@ -1005,7 +1005,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
               flushList(key);
               const headingText = line.replace(/^#{1,2}\s+/, "");
               elements.push(
-                <h3 key={key} dir="auto" className="font-display text-[17px] font-bold text-[#000000] dark:text-[#FFFFFF] pt-1.5">
+                <h3 key={key} dir="auto" className="font-display text-[17px] font-bold text-[var(--w-text)] pt-1.5">
                   {renderTextWithBuyButtons(headingText, language, messageHasArabic)}
                 </h3>
               );

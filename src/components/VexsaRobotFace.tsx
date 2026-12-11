@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Volume2, VolumeX } from "lucide-react";
+import React, { useEffect, useRef } from "react";
 import { Language } from "../types";
 import { subscribeRobotMouthLevel } from "../lib/voiceCall";
 
@@ -873,7 +872,6 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = React.memo(
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const targetMouthRef = useRef(0);
     const isSpeakingRef = useRef(isSpeaking);
-    const [avatarReady, setAvatarReady] = useState(() => Boolean(cachedAvatarBase));
 
     useEffect(() => {
       isSpeakingRef.current = isSpeaking;
@@ -931,9 +929,8 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = React.memo(
           }
         };
 
-        // Paint locked base frame synchronously before revealing canvas so there is zero flash
+        // Paint locked base frame immediately so the portrait appears cleanly without flicker
         paintIfChanged(0, 0);
-        setAvatarReady(true);
 
         const renderFrame = (now: number) => {
           if (disposed) return;
@@ -1000,7 +997,6 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = React.memo(
     }, []);
 
     const canInteract = isSpeaking || hasReply;
-    const actionLabel = getActionLabel(language, isSpeaking, speechBlocked);
     const faceAriaLabel = getFaceAriaLabel(
       language,
       isSpeaking,
@@ -1011,69 +1007,24 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = React.memo(
     return (
       <section
         aria-label="Vexsa avatar"
-        className="w-surface relative shrink-0 grow-0 w-full h-[290px] min-h-[290px] max-h-[290px] sm:h-[330px] sm:min-h-[330px] sm:max-h-[330px] md:h-[360px] md:min-h-[360px] md:max-h-[360px] p-0 m-0 overflow-hidden border-b w-divider [contain:layout_paint_size]"
+        className="block shrink-0 grow-0 w-full h-[280px] min-h-[280px] max-h-[280px] mb-4 p-0 overflow-hidden bg-[#cfc5b9]"
       >
         <button
           type="button"
           onClick={canInteract ? onPressFace : undefined}
           disabled={!canInteract}
           aria-label={faceAriaLabel}
-          className={`relative block w-full h-full p-0 m-0 border-0 overflow-hidden bg-[#cfc5b9] select-none touch-manipulation focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#a67c52] ${
+          className={`block w-full h-full p-0 m-0 border-0 overflow-hidden bg-[#cfc5b9] select-none touch-manipulation ${
             canInteract ? "cursor-pointer" : "cursor-default"
           }`}
         >
-          {/* Bright seamless room extension visible only on wider tablet/desktop viewports */}
-          <img
-            src={VEXSA_AVATAR_SRC}
-            alt=""
-            aria-hidden="true"
-            className="hidden sm:block absolute inset-0 w-full h-full object-cover object-center scale-115 blur-xl pointer-events-none select-none"
-          />
-
-          {/* Instant fallback frame before canvas initializes — 100% fixed full-width cover */}
-          {!avatarReady && (
-            <img
-              src={VEXSA_AVATAR_SRC}
-              alt="Vexsa"
-              className="relative z-10 block w-full h-full object-cover object-[50%_40%] sm:w-auto sm:h-full sm:aspect-square sm:mx-auto sm:object-cover vexsa-avatar-edge-mask pointer-events-none select-none"
-            />
-          )}
-
-          {/* GPU-locked 30fps static-frame canvas (only eyes and lips update; zero zoom/shake/flicker) */}
           <canvas
             ref={canvasRef}
             width={CANVAS_SIZE}
             height={CANVAS_SIZE}
-            className={`relative z-10 block w-full h-full object-cover object-[50%_40%] sm:w-auto sm:h-full sm:aspect-square sm:mx-auto sm:object-cover vexsa-avatar-edge-mask transform-gpu pointer-events-none select-none ${
-              avatarReady ? "opacity-100" : "opacity-0 absolute inset-0"
-            }`}
+            className="block w-full h-full object-cover object-[50%_38%] pointer-events-none select-none"
           />
         </button>
-
-        {/* Overlay controls stay inside the fixed-height frame so speaking never causes layout shift */}
-        {speechBlocked && !isSpeaking && hasReply ? (
-          <div className="absolute bottom-2.5 inset-x-0 z-20 flex items-center justify-center pointer-events-none">
-            <button
-              type="button"
-              onClick={onPressFace}
-              className="pointer-events-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-black/50 hover:bg-black/65 backdrop-blur-sm text-white px-3.5 min-h-[30px] text-xs font-medium cursor-pointer touch-manipulation whitespace-nowrap shadow-sm"
-            >
-              <Volume2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{actionLabel}</span>
-            </button>
-          </div>
-        ) : isSpeaking ? (
-          <div className="absolute bottom-2.5 inset-x-0 z-20 flex items-center justify-center pointer-events-none">
-            <button
-              type="button"
-              onClick={onPressFace}
-              className="pointer-events-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-black/45 hover:bg-black/60 backdrop-blur-sm text-white px-3 min-h-[28px] text-xs font-medium cursor-pointer touch-manipulation whitespace-nowrap shadow-sm"
-            >
-              <VolumeX className="w-3.5 h-3.5 shrink-0" />
-              <span>{actionLabel}</span>
-            </button>
-          </div>
-        ) : null}
       </section>
     );
   }
