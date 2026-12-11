@@ -954,6 +954,7 @@ export interface RobotSpeechOptions {
   userText?: string;
   pitch?: number;
   rate?: number;
+  onLoadingChange?: (loading: boolean) => void;
   onStart?: () => void;
   onBoundary?: () => void;
   onAmplitude?: (level: number) => void;
@@ -1079,8 +1080,8 @@ function playWavViaHtmlAudio(
     }
     const durMs =
       Number.isFinite(audio.duration) && audio.duration > 0
-        ? Math.ceil((audio.duration / Math.max(0.5, rate)) * 1000) + 2500
-        : 90_000;
+        ? Math.ceil((audio.duration / Math.max(0.5, rate)) * 1000) + 5000
+        : 120_000;
     if (safetyTimer !== null) window.clearTimeout(safetyTimer);
     safetyTimer = window.setTimeout(() => finish(true), durMs);
     robotSpeechTimers.push(safetyTimer);
@@ -1228,7 +1229,9 @@ function playDecodedClipWithLipSync(
         options.onWordProgress?.(0, words);
       }
 
-      const durMs = Math.ceil((duration / safeRate) * 1000) + 1800;
+      // Generous hardware-drain safety margin so the ending syllable is never cut off;
+      // source.onended is the primary completion trigger.
+      const durMs = Math.ceil((duration / safeRate) * 1000) + 5000;
       safetyTimer = window.setTimeout(() => finish(true), durMs);
       robotSpeechTimers.push(safetyTimer);
 
@@ -1237,9 +1240,14 @@ function playDecodedClipWithLipSync(
           emitMouthLevel(0);
           return;
         }
+        if (ctx.state === "suspended") {
+          void ctx.resume().catch(() => {});
+        }
         const elapsed = Math.max(0, (ctx.currentTime - startedAt) * safeRate);
-        if (elapsed >= duration + 0.15) {
-          finish(true);
+        if (elapsed >= duration) {
+          emitMouthLevel(0);
+          options.onAmplitude?.(0);
+          activeLipSyncRaf = window.requestAnimationFrame(tick);
           return;
         }
         const now = performance.now();
@@ -1328,8 +1336,9 @@ export function speakWithRobotVoice(
   const rate = options.rate ?? ROBOT_VOICE_RATE;
   const clipKey = `${FIXED_MULTILINGUAL_VOICE}|${targetLocale}|${pitch}|${rate}|${cleanText}`;
 
-  // Instant playback on mobile tap-to-listen / replay when this clip is already cached
+  // Instant playback on mobile tap-to-listen / replay when this Zephyr clip is already cached
   if (cachedSpeechKey === clipKey && cachedSpeechBuffer && cachedSpeechBlobUrl) {
+    options.onLoadingChange?.(false);
     playDecodedClipWithLipSync(
       cachedSpeechBuffer,
       cachedSpeechMimeType,
@@ -1343,22 +1352,18 @@ export function speakWithRobotVoice(
     return;
   }
 
+  options.onLoadingChange?.(true);
+
   void (async () => {
-    const retryDelays = [600, 1400];
-    let lastError = "Could not load voice audio.";
+    const retryDelays = [1200, 2500, 4500, 8000, 12_000, 15_000];
+    let attempt = 0;
 
-    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
-      if (myGeneration !== speakGeneration) {
-        emitMouthLevel(0);
-        options.onAmplitude?.(0);
-        options.onEnd?.(false);
-        return;
-      }
-
+    while (myGeneration === speakGeneration) {
       const controller = new AbortController();
       activeAbortController = controller;
-      const fetchTimeout = window.setTimeout(() => controller.abort(), 24_000);
+      const fetchTimeout = window.setTimeout(() => controller.abort(), 45_000);
       robotSpeechTimers.push(fetchTimeout);
+      let serverRetryMs = 0;
 
       try {
         const res = await fetch("/api/tts", {
@@ -1380,6 +1385,7 @@ export function speakWithRobotVoice(
         }
 
         if (myGeneration !== speakGeneration) {
+          options.onLoadingChange?.(false);
           emitMouthLevel(0);
           options.onAmplitude?.(0);
           options.onEnd?.(false);
@@ -1387,25 +1393,47 @@ export function speakWithRobotVoice(
         }
 
         if (!res.ok) {
-          let serverError = `Voice error (${res.status})`;
           try {
-            const payload = (await res.json()) as { error?: string };
-            if (payload?.error) serverError = payload.error;
+            const payload = (await res.json()) as { error?: string; retryAfterSec?: number };
+            if (typeof payload?.retryAfterSec === "number" && payload.retryAfterSec > 0) {
+              serverRetryMs = Math.min(15_000, Math.round(payload.retryAfterSec * 1000));
+            }
           } catch {
-            // Keep default status message
+            // Keep default backoff
           }
-          lastError = serverError;
-          if (attempt < retryDelays.length && isRetryableTtsStatus(res.status)) {
-            const stillActive = await waitCancelable(retryDelays[attempt], myGeneration);
-            if (!stillActive) return;
-            continue;
+          if (res.status === 400 || res.status === 403) {
+            break;
           }
-          break;
+          const delayMs = Math.max(
+            serverRetryMs,
+            retryDelays[Math.min(attempt, retryDelays.length - 1)]
+          );
+          attempt += 1;
+          const stillActive = await waitCancelable(delayMs, myGeneration);
+          if (!stillActive) {
+            options.onLoadingChange?.(false);
+            return;
+          }
+          continue;
+        }
+
+        // Enforce strict Gemini Zephyr lock — never play audio from any other voice
+        const returnedVoice = (res.headers.get("X-TTS-Voice") || "").trim();
+        if (returnedVoice && returnedVoice.toLowerCase() !== FIXED_MULTILINGUAL_VOICE.toLowerCase()) {
+          const delayMs = retryDelays[Math.min(attempt, retryDelays.length - 1)];
+          attempt += 1;
+          const stillActive = await waitCancelable(delayMs, myGeneration);
+          if (!stillActive) {
+            options.onLoadingChange?.(false);
+            return;
+          }
+          continue;
         }
 
         const contentType = res.headers.get("Content-Type") || "audio/wav";
         const arrayBuffer = await res.arrayBuffer();
         if (myGeneration !== speakGeneration) {
+          options.onLoadingChange?.(false);
           emitMouthLevel(0);
           options.onAmplitude?.(0);
           options.onEnd?.(false);
@@ -1413,13 +1441,14 @@ export function speakWithRobotVoice(
         }
 
         if (arrayBuffer.byteLength === 0) {
-          lastError = "Empty voice audio received.";
-          if (attempt < retryDelays.length) {
-            const stillActive = await waitCancelable(retryDelays[attempt], myGeneration);
-            if (!stillActive) return;
-            continue;
+          const delayMs = retryDelays[Math.min(attempt, retryDelays.length - 1)];
+          attempt += 1;
+          const stillActive = await waitCancelable(delayMs, myGeneration);
+          if (!stillActive) {
+            options.onLoadingChange?.(false);
+            return;
           }
-          break;
+          continue;
         }
 
         const envelope = extractWavAmplitudeEnvelope(arrayBuffer, 24);
@@ -1427,6 +1456,7 @@ export function speakWithRobotVoice(
         const blobUrl = URL.createObjectURL(audioBlob);
         setCachedSpeechClip(clipKey, arrayBuffer, contentType, blobUrl, envelope);
 
+        options.onLoadingChange?.(false);
         playDecodedClipWithLipSync(
           arrayBuffer,
           contentType,
@@ -1438,31 +1468,32 @@ export function speakWithRobotVoice(
           options
         );
         return;
-      } catch (err) {
+      } catch {
         window.clearTimeout(fetchTimeout);
         if (activeAbortController === controller) {
           activeAbortController = null;
         }
         if (myGeneration !== speakGeneration) {
+          options.onLoadingChange?.(false);
           emitMouthLevel(0);
           options.onAmplitude?.(0);
           options.onEnd?.(false);
           return;
         }
-        const isAbort = (err as { name?: string } | undefined)?.name === "AbortError";
-        lastError = isAbort ? "Voice request timed out." : "Could not load voice audio.";
-        if (attempt < retryDelays.length) {
-          const stillActive = await waitCancelable(retryDelays[attempt], myGeneration);
-          if (!stillActive) return;
-          continue;
+        const delayMs = retryDelays[Math.min(attempt, retryDelays.length - 1)];
+        attempt += 1;
+        const stillActive = await waitCancelable(delayMs, myGeneration);
+        if (!stillActive) {
+          options.onLoadingChange?.(false);
+          return;
         }
       }
     }
 
     if (myGeneration === speakGeneration) {
+      options.onLoadingChange?.(false);
       emitMouthLevel(0);
       options.onAmplitude?.(0);
-      options.onError?.(lastError);
       options.onEnd?.(false);
     }
   })();
@@ -1527,121 +1558,14 @@ function speakWithFemaleDeviceFallback(
 }
 
 /**
- * Speaks Vexsa's reply using a warm female cloud voice matching the reply language,
- * falling back to a matching female device voice if Cloud TTS fails.
+ * Speaks Vexsa's reply strictly locked to Google Gemini TTS voice "Zephyr".
+ * Never falls back to any browser SpeechSynthesis or alternate voice.
  */
 export function speakReply(text: string, onDone?: () => void): void {
-  if (typeof window === "undefined") {
-    onDone?.();
-    return;
-  }
-
-  const cleanText = stripMarkdownForSpeech(text);
-  if (!cleanText) {
-    onDone?.();
-    return;
-  }
-
-  stopSpeaking();
-  const myGeneration = speakGeneration;
-
-  const controller = new AbortController();
-  activeAbortController = controller;
-  const fetchTimeout = window.setTimeout(() => controller.abort(), 14_000);
-  const detectedLang = detectTextLangHint(cleanText);
-
-  void (async () => {
-    try {
-      const res = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: cleanText,
-          lang: detectedLang,
-          voice: FIXED_MULTILINGUAL_VOICE,
-          pitch: VOICE_PITCH,
-          rate: VOICE_RATE,
-        }),
-        signal: controller.signal,
-      });
-
-      window.clearTimeout(fetchTimeout);
-      if (activeAbortController === controller) {
-        activeAbortController = null;
-      }
-
-      if (myGeneration !== speakGeneration) {
-        onDone?.();
-        return;
-      }
-
-      if (!res.ok) {
-        throw new Error(`Cloud TTS HTTP ${res.status}`);
-      }
-
-      const audioBlob = await res.blob();
-      if (!audioBlob || audioBlob.size === 0 || myGeneration !== speakGeneration) {
-        throw new Error("Empty cloud TTS audio payload");
-      }
-
-      const audio = getOrCreateCloudAudio();
-      if (!audio) {
-        throw new Error("Audio playback unavailable");
-      }
-
-      revokeActiveBlobUrl();
-      const blobUrl = URL.createObjectURL(audioBlob);
-      activeBlobUrl = blobUrl;
-
-      let finished = false;
-      let playbackSafetyTimer: number | null = null;
-
-      const finishAudio = (fallbackOnErr = false) => {
-        if (finished) return;
-        finished = true;
-        if (playbackSafetyTimer !== null) {
-          window.clearTimeout(playbackSafetyTimer);
-          playbackSafetyTimer = null;
-        }
-        audio.onended = null;
-        audio.onerror = null;
-        if (activeBlobUrl === blobUrl) {
-          revokeActiveBlobUrl();
-        } else {
-          try {
-            URL.revokeObjectURL(blobUrl);
-          } catch {
-            // Ignore revoke error
-          }
-        }
-        if (fallbackOnErr && myGeneration === speakGeneration) {
-          speakWithFemaleDeviceFallback(cleanText, myGeneration, onDone);
-        } else {
-          onDone?.();
-        }
-      };
-
-      audio.onended = () => finishAudio(false);
-      audio.onerror = () => finishAudio(true);
-
-      const estimatedMs = Math.min(60_000, Math.max(8_000, cleanText.length * 100));
-      playbackSafetyTimer = window.setTimeout(() => finishAudio(false), estimatedMs);
-
-      audio.muted = false;
-      audio.volume = 1;
-      audio.playbackRate = 1;
-      audio.src = blobUrl;
-      await audio.play();
-    } catch {
-      window.clearTimeout(fetchTimeout);
-      if (activeAbortController === controller) {
-        activeAbortController = null;
-      }
-      if (myGeneration !== speakGeneration) {
-        onDone?.();
-        return;
-      }
-      speakWithFemaleDeviceFallback(cleanText, myGeneration, onDone);
-    }
-  })();
+  speakWithRobotVoice(text, {
+    lang: detectTextLangHint(text),
+    pitch: VOICE_PITCH,
+    rate: VOICE_RATE,
+    onEnd: () => onDone?.(),
+  });
 }

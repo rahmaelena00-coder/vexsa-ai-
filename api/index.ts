@@ -6,14 +6,13 @@ import path from "path";
 import fs from "fs/promises";
 import { existsSync, readFileSync } from "fs";
 import { type FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
-import { EdgeTTS } from "@andresaya/edge-tts";
 
 const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-lite-tts",
   "gemini-3.8-flash-tts",
 ] as const;
 const GEMINI_TTS_VOICE = "Zephyr";
-const TTS_CACHE_MAX = 40;
+const TTS_CACHE_MAX = 60;
 const GEMINI_TTS_QUOTA_COOLDOWN_MS = 5 * 60 * 1000;
 const ttsAudioCache = new Map<
   string,
@@ -42,7 +41,7 @@ const ttsAi = process.env.GEMINI_API_KEY?.trim()
       apiKey: process.env.GEMINI_API_KEY.trim(),
       apiVersion: "v1beta",
       httpOptions: {
-        timeout: 24_000,
+        timeout: 45_000,
         headers: {
           "User-Agent": "aistudio-build",
         },
@@ -61,7 +60,7 @@ function getGeminiTtsClient(apiKey: string): GoogleGenAI {
     apiKey: trimmed,
     apiVersion: "v1beta",
     httpOptions: {
-      timeout: 24_000,
+      timeout: 45_000,
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -4511,7 +4510,7 @@ export function createApiApp(): express.Express {
     const langHint = req.body?.lang;
     const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.1;
     const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 1.0;
-    const cleanText = rawText
+    const normalizedText = rawText
       .replace(/\[\/?(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)\]/gi, " ")
       .replace(/```[\s\S]*?```/g, " ")
       .replace(/`([^`]+)`/g, "$1")
@@ -4521,8 +4520,19 @@ export function createApiApp(): express.Express {
       .replace(/[#*_~>]+/g, " ")
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
       .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 1600);
+      .trim();
+    const cleanText = (() => {
+      if (normalizedText.length <= 2600) return normalizedText;
+      const slice = normalizedText.slice(0, 2600);
+      const lastStop = Math.max(
+        slice.lastIndexOf("."),
+        slice.lastIndexOf("!"),
+        slice.lastIndexOf("?"),
+        slice.lastIndexOf("؟"),
+        slice.lastIndexOf("\n")
+      );
+      return lastStop >= 1200 ? slice.slice(0, lastStop + 1).trim() : slice.trim();
+    })();
 
     if (!cleanText) {
       res.status(400).json({ error: "Missing text for speech synthesis." });
@@ -4651,43 +4661,14 @@ export function createApiApp(): express.Express {
       }
     }
 
-    // 2. Seamless natural female neural cloud TTS continuity backup when Gemini free-tier daily TTS quota is exhausted
-    const neuralVoices = resolveFemaleTtsVoices(cleanText, targetLocale);
-    const pitchHz = Math.round(Math.max(-15, Math.min(20, (requestedPitch - 1.0) * 60 + 2)));
-    const ratePct = Math.round(Math.max(-25, Math.min(25, (requestedRate - 1.0) * 100)));
-    const edgeOptions = {
-      pitch: `${pitchHz >= 0 ? "+" : ""}${pitchHz}Hz`,
-      rate: `${ratePct >= 0 ? "+" : ""}${ratePct}%`,
-    };
-
-    for (const voiceName of neuralVoices) {
-      try {
-        const edgeTts = new EdgeTTS();
-        await edgeTts.synthesize(cleanText, voiceName, edgeOptions);
-        const mp3Buffer = edgeTts.toBuffer();
-        if (mp3Buffer && mp3Buffer.length > 0) {
-          putTtsAudioCache(cacheKey, {
-            buffer: mp3Buffer,
-            mimeType: "audio/mpeg",
-            provider: "neural-fallback",
-            model: "edge-neural-tts",
-            voice: voiceName,
-          });
-          res.setHeader("Content-Type", "audio/mpeg");
-          res.setHeader("Cache-Control", "no-store");
-          res.setHeader("X-TTS-Provider", "neural-fallback");
-          res.setHeader("X-TTS-Voice", voiceName);
-          res.setHeader("X-TTS-Lang", targetLocale);
-          res.send(mp3Buffer);
-          return;
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.warn(`[tts] Neural backup voice ${voiceName} failed:`, msg);
-      }
-    }
-
-    res.status(lastStatus).json({ error: lastErrorMessage });
+    // Strictly locked to Google Gemini TTS voice "Zephyr" — never substitute another voice
+    const retryAfterSec = lastStatus === 429 ? 10 : 3;
+    res.setHeader("Retry-After", String(retryAfterSec));
+    res.status(lastStatus).json({
+      error: lastErrorMessage,
+      voice: GEMINI_TTS_VOICE,
+      retryAfterSec,
+    });
   });
 
   app.use(

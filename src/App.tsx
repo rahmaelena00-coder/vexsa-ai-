@@ -662,6 +662,7 @@ export default function App() {
   const [callTranscript, setCallTranscript] = useState("");
   const [lastVoiceReply, setLastVoiceReply] = useState("");
   const [isRobotSpeaking, setIsRobotSpeaking] = useState(false);
+  const [isVoiceLoading, setIsVoiceLoading] = useState(false);
   const [speechBlocked, setSpeechBlocked] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const lastUserPromptForSpeechRef = useRef<string>("");
@@ -1411,6 +1412,7 @@ export default function App() {
   const stopRobotSpeech = useCallback(() => {
     stopSpeaking();
     isSpeakingRef.current = false;
+    setIsVoiceLoading(false);
     setIsRobotSpeaking(false);
     setIsCallSpeaking(false);
     setSpeechBlocked(false);
@@ -1435,24 +1437,31 @@ export default function App() {
         userText: userPromptText,
         pitch: ROBOT_VOICE_PITCH,
         rate: ROBOT_VOICE_RATE,
+        onLoadingChange: (loading) => {
+          setIsVoiceLoading(loading);
+        },
         onStart: () => {
           isSpeakingRef.current = true;
+          setIsVoiceLoading(false);
           setSpeechBlocked(false);
           setSpeechError(null);
           setIsRobotSpeaking(true);
         },
         onBlocked: () => {
           isSpeakingRef.current = false;
+          setIsVoiceLoading(false);
           setIsRobotSpeaking(false);
           setSpeechBlocked(true);
         },
         onError: (message) => {
           isSpeakingRef.current = false;
+          setIsVoiceLoading(false);
           setIsRobotSpeaking(false);
           setSpeechError(message);
         },
         onEnd: () => {
           isSpeakingRef.current = false;
+          setIsVoiceLoading(false);
           setIsRobotSpeaking(false);
           onComplete?.();
         },
@@ -3936,7 +3945,17 @@ export default function App() {
                               />
                             </div>
                             {!isLastAssistantLoading && (
-                              <div className="flex items-center justify-end border-t border-[var(--w-border)]/50 pt-1">
+                              <div className="flex items-center justify-end gap-2 border-t border-[var(--w-border)]/50 pt-1">
+                                {isVoiceLoading && lastVoiceReply === trimmedAssistantText && (
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#555555]">
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                    <span>
+                                      {language === "ar"
+                                        ? "جاري تحميل صوت فيكسا..."
+                                        : "Loading voice..."}
+                                    </span>
+                                  </span>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
