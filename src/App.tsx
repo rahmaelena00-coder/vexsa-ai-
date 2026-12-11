@@ -72,10 +72,11 @@ import {
   ROBOT_VOICE_PITCH,
   ROBOT_VOICE_RATE,
   speakWithRobotVoice,
+  speakWithSulafat,
   stopSpeaking,
   unlockSpeechSynthesis,
   VoiceOrbMood,
-  warmupZephyrVoice,
+  warmupSulafatVoice,
 } from "./lib/voiceCall";
 
 function extractApiErrorMessage(err: unknown): string {
@@ -1473,7 +1474,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    warmupZephyrVoice();
+    warmupSulafatVoice();
     return installGlobalAudioUnlock();
   }, []);
 
@@ -1498,7 +1499,7 @@ export default function App() {
 
   const handleTestVexsaVoice = useCallback(() => {
     unlockSpeechSynthesis();
-    const testGreeting = "هاي، أنا فيكسا";
+    const testGreeting = "هاي يا روحي، أنا فيكسا، وحشتيني أوي، عاملة إيه النهاردة؟";
     speakFromRobotFace(testGreeting, testGreeting);
   }, [speakFromRobotFace]);
 
@@ -3075,14 +3076,6 @@ export default function App() {
         window.setTimeout(() => {
           speakFromRobotFace(replySnapshot, promptSnapshot);
         }, 50);
-      } else if (!controller.signal.aborted) {
-        const lastModelMsg = messages.filter((m) => m.role === "model").slice(-1)[0];
-        const lastText = lastModelMsg?.text?.trim();
-        if (lastText) {
-          window.setTimeout(() => {
-            speakFromRobotFace(lastText, trimmed);
-          }, 50);
-        }
       }
     }
   };
@@ -3669,7 +3662,7 @@ export default function App() {
                 type="button"
                 onClick={handleTestVexsaVoice}
                 aria-label="Enable and test Vexsa voice"
-                title="هاي، أنا فيكسا"
+                title="هاي يا روحي، أنا فيكسا، وحشتيني أوي، عاملة إيه النهاردة؟"
                 className="w-btn-secondary inline-flex items-center justify-center gap-1 rounded-full font-bold text-[10px] sm:text-xs px-2.5 sm:px-3 min-h-[34px] sm:min-h-[38px] text-[#111111] cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation"
               >
                 {isVoiceLoading ? (

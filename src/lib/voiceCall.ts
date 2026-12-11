@@ -48,10 +48,10 @@ export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecogni
 
 export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export const FIXED_MULTILINGUAL_VOICE = "Zephyr";
-export const VOICE_PITCH = 1.1;
+export const FIXED_MULTILINGUAL_VOICE = "Sulafat";
+export const VOICE_PITCH = 1.0;
 export const VOICE_RATE = 1.0;
-export const ROBOT_VOICE_PITCH = 1.1;
+export const ROBOT_VOICE_PITCH = 1.0;
 export const ROBOT_VOICE_RATE = 1.0;
 
 export const SPEECH_LANG_STORAGE_KEY = "vexsa_speech_language_v1";
@@ -90,19 +90,6 @@ export const WORLD_SPEECH_LANGUAGES: WorldSpeechLanguage[] = [
 // Minimal silent WAV for unlocking mobile HTMLAudioElement on user gesture
 const SILENT_UNLOCK_WAV =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-
-const FEMALE_FALLBACK_CUE_RE =
-  /salma|zari|zariyah|fatima|fatma|amina|laila|layla|leila|rana|hoda|mariam|amira|nour|noura|noor|jamila|sara|hana|yasmin|yasmeen|maha|nada|samira|reem|dalia|dina|salwa|mona|zeina|hala|iman|farah|yara|aya|heba|samar|suha|zahra|khadija|aisha|esraa|سلمى|مريم|ليلى|فاطمة|زارية|هدى|رنا|أمينة|نور|سارة|حلا|ياسمين|ar-xa-x-(?:arz|arc|arf)|aria|jenny|sonia|libby|samantha|victoria|karen|moira|tessa|fiona|ava|allison|susan|zira|eva|nicky|shelley|sandy|flo|kathy|catherine|claire|amelie|amélie|audrey|aurelie|aurélie|denise|julie|hortense|celine|céline|virginie|marie|lea|léa|elena|helena|monica|mónica|paulina|laura|elvira|lucia|lucía|conchita|marisol|sofia|sofía|carmen|sabine|anna|petra|katja|amala|hedda|marlene|vicki|steffi|claudia|linda|hazel|emma|olivia|michelle|natasha|female|woman|girl|أنثى/i;
-const MALE_EXCLUSION_RE =
-  /andrew|christopher|brian|guy|david|mark|daniel|george|alex|aaron|arthur|thomas|ryan|liam|james|fred|ralph|albert|bruce|junior|hamed|shakir|maged|majed|tarik|tariq|naayf|omar|rami|khaled|hassan|bassel|fahd|fahed|faizal|jamal|laith|moaz|abdullah|salman|hamdan|youssef|karim|waleed|samir|mahmoud|شاكر|حامد|ماجد|طارق|نايف|عمر|خالد|ar-xa-x-(?:ard|are)|henri|nicolas|paul|pierre|jacques|alvaro|álvaro|jorge|diego|carlos|juan|pablo|enrique|conrad|stefan|markus|martin|hans|klaus|yannick|florian|reed|rocko|eddy|grandpa|\bmale\b|ذكر/i;
-const GOOGLE_VOICE_RE = /\bgoogle\b/i;
-const GOOGLE_ARABIC_VOICE_RE = /google.*(?:arabic|العربية|\bar\b)/i;
-const TOP_NATURAL_ARABIC_FEMALE_RE =
-  /salma|zariyah|mariam|laila|layla|rana|amira|fatima|amina|noura|sara|hoda|zeina|dalia|farah|سلمى|مريم|ليلى/i;
-const NEURAL_NATURAL_RE = /\b(?:natural|neural|wavenet|chirp|studio)\b/i;
-const HIGH_QUALITY_VOICE_RE = /\b(?:online|enhanced|premium|siri|hd)\b/i;
-const NETWORK_VOICE_RE = /[-_\s]network\b/i;
-const LOW_QUALITY_VOICE_RE = /\b(?:espeak|festival|compact|pico|flite|mbrola|eloquence)\b/i;
 
 let sharedAudioCtx: AudioContext | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
@@ -569,10 +556,10 @@ function stopActiveBufferSource(): void {
 }
 
 /**
- * Warms up the reusable audio player and server-side singleton Gemini Zephyr TTS client
+ * Warms up the reusable audio player and server-side singleton Gemini Sulafat TTS client
  * once when the page opens (plays no sound and consumes zero TTS quota).
  */
-export function warmupZephyrVoice(): void {
+export function warmupSulafatVoice(): void {
   if (typeof window === "undefined" || voiceWarmupStarted) return;
   voiceWarmupStarted = true;
   getOrCreateCloudAudio();
@@ -581,6 +568,8 @@ export function warmupZephyrVoice(): void {
     voiceWarmupStarted = false;
   });
 }
+
+export const warmupZephyrVoice = warmupSulafatVoice;
 
 export function unlockSpeechSynthesis(): void {
   if (typeof window === "undefined") return;
@@ -722,152 +711,6 @@ export function stopSpeaking(): void {
 
   revokeActiveBlobUrl();
 
-  if (typeof window !== "undefined" && "speechSynthesis" in window) {
-    try {
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-        window.speechSynthesis.cancel();
-      }
-    } catch {
-      // Ignore cancel errors
-    }
-  }
-}
-
-function waitForDeviceVoicesFallback(timeoutMs = 1000): Promise<SpeechSynthesisVoice[]> {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return Promise.resolve([]);
-  }
-  const immediate = window.speechSynthesis.getVoices();
-  if (immediate && immediate.length > 0) {
-    return Promise.resolve(immediate);
-  }
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      window.clearTimeout(timer);
-      window.speechSynthesis.removeEventListener?.("voiceschanged", onChanged);
-      resolve(window.speechSynthesis.getVoices() || []);
-    };
-    const onChanged = () => {
-      if ((window.speechSynthesis.getVoices() || []).length > 0) finish();
-    };
-    window.speechSynthesis.addEventListener?.("voiceschanged", onChanged);
-    const timer = window.setTimeout(finish, timeoutMs);
-  });
-}
-
-function normalizeVoiceLang(lang: string): string {
-  return (lang || "").trim().replace(/_/g, "-").toLowerCase();
-}
-
-function scoreFemaleSpeechVoice(
-  voice: SpeechSynthesisVoice,
-  normalizedHint: string,
-  baseLang: string
-): number {
-  const voiceLang = normalizeVoiceLang(voice.lang);
-  const voiceBase = voiceLang.split("-")[0] || "";
-  const descriptor = `${voice.name || ""} ${voice.voiceURI || ""}`;
-
-  let score = 0;
-
-  if (voiceLang === normalizedHint) {
-    score += 55;
-  } else if (baseLang === "ar" && (voiceLang === "ar-xa" || voiceLang === "ar")) {
-    score += 50;
-  } else if (voiceBase === baseLang) {
-    score += 42;
-  } else {
-    score -= 220;
-  }
-
-  const isMale = MALE_EXCLUSION_RE.test(descriptor);
-  const isFemale = FEMALE_FALLBACK_CUE_RE.test(descriptor);
-  const isGoogle = GOOGLE_VOICE_RE.test(descriptor);
-  const isGoogleArabic = baseLang === "ar" && (GOOGLE_ARABIC_VOICE_RE.test(descriptor) || (isGoogle && voiceBase === "ar"));
-
-  if (isMale) {
-    score -= 180;
-  }
-
-  if (isGoogleArabic && !isMale) {
-    // Prefer Google Arabic female natural voice whenever available
-    score += 115;
-    if (isFemale) score += 25;
-  } else if (isGoogle && !isMale) {
-    score += 75;
-  }
-
-  if (NEURAL_NATURAL_RE.test(descriptor)) {
-    score += 100;
-  } else if (HIGH_QUALITY_VOICE_RE.test(descriptor)) {
-    score += 65;
-  }
-
-  if (NETWORK_VOICE_RE.test(descriptor)) {
-    score += 40;
-  }
-
-  if (!voice.localService) {
-    score += 35;
-  }
-
-  if (baseLang === "ar" && TOP_NATURAL_ARABIC_FEMALE_RE.test(descriptor)) {
-    score += 70;
-    if (/salma|سلمى/i.test(descriptor) || voiceLang === "ar-eg") {
-      score += 20;
-    }
-  } else if (isFemale) {
-    score += 55;
-  }
-
-  if (LOW_QUALITY_VOICE_RE.test(descriptor)) {
-    score -= 130;
-  }
-
-  if (voice.default && voiceBase === baseLang && !isMale) {
-    score += 8;
-  }
-
-  return score;
-}
-
-export function pickBestFemaleSpeechVoice(
-  voices: SpeechSynthesisVoice[],
-  langHint: string
-): SpeechSynthesisVoice | null {
-  if (voices.length === 0) return null;
-  const normalizedHint = normalizeVoiceLang(langHint || "en-US");
-  const baseLang = normalizedHint.split("-")[0] || "en";
-
-  const matchingLang = voices.filter(
-    (v) => normalizeVoiceLang(v.lang).split("-")[0] === baseLang
-  );
-  const pool = matchingLang.length > 0 ? matchingLang : voices;
-  const nonMalePool = pool.filter(
-    (v) => !MALE_EXCLUSION_RE.test(`${v.name || ""} ${v.voiceURI || ""}`)
-  );
-  const candidates = nonMalePool.length > 0 ? nonMalePool : pool;
-
-  let best: SpeechSynthesisVoice | null = null;
-  let bestScore = -Infinity;
-  for (const voice of candidates) {
-    const score = scoreFemaleSpeechVoice(voice, normalizedHint, baseLang);
-    if (score > bestScore) {
-      bestScore = score;
-      best = voice;
-    }
-  }
-  return best;
-}
-
-function pickFemaleDeviceFallbackVoice(
-  voices: SpeechSynthesisVoice[],
-  langHint: string
-): SpeechSynthesisVoice | null {
-  return pickBestFemaleSpeechVoice(voices, langHint);
 }
 
 function detectCoreSpeechLocale(raw: string): string | null {
@@ -1361,7 +1204,7 @@ function playDecodedClipWithLipSync(
   };
 
   // Primary playback via native HTMLAudioElement so mobile speakers, Bluetooth, and iOS silent mode
-  // all output full audible Gemini Zephyr audio; fall back to Web AudioContext if needed.
+  // all output full audible Gemini Sulafat audio; fall back to Web AudioContext if needed.
   playWavViaHtmlAudio(
     blobUrl,
     envelope,
@@ -1460,7 +1303,7 @@ function makeClipKey(
   return `${FIXED_MULTILINGUAL_VOICE}|${targetLocale}|${pitch}|${rate}|${sentence}`;
 }
 
-function fetchZephyrSentenceOnce(
+function fetchSulafatSentenceOnce(
   sentence: string,
   targetLocale: string,
   pitch: number,
@@ -1477,7 +1320,7 @@ function fetchZephyrSentenceOnce(
     const timeoutController = new AbortController();
     const onParentAbort = () => timeoutController.abort();
     signal?.addEventListener("abort", onParentAbort, { once: true });
-    const fetchTimeout = window.setTimeout(() => timeoutController.abort(), 20_000);
+    const fetchTimeout = window.setTimeout(() => timeoutController.abort(), 2500);
     robotSpeechTimers.push(fetchTimeout);
 
     try {
@@ -1502,7 +1345,7 @@ function fetchZephyrSentenceOnce(
         try {
           const payload = (await res.json()) as { retryAfterSec?: number };
           if (typeof payload?.retryAfterSec === "number" && payload.retryAfterSec > 0) {
-            retryAfterMs = Math.min(15_000, Math.round(payload.retryAfterSec * 1000));
+            retryAfterMs = Math.min(5_000, Math.round(payload.retryAfterSec * 1000));
           }
         } catch {
           // Keep default backoff
@@ -1514,16 +1357,16 @@ function fetchZephyrSentenceOnce(
         };
       }
 
-      // Enforce strict Gemini Zephyr lock — never play audio from any other voice
+      // Enforce strict Gemini Sulafat lock — never play audio from any other voice
       const returnedVoice = (res.headers.get("X-TTS-Voice") || "").trim();
       if (returnedVoice && returnedVoice.toLowerCase() !== FIXED_MULTILINGUAL_VOICE.toLowerCase()) {
-        return { clip: null, retryAfterMs: 1200, fatal: false };
+        return { clip: null, retryAfterMs: 600, fatal: false };
       }
 
       const contentType = res.headers.get("Content-Type") || "audio/wav";
       const arrayBuffer = await res.arrayBuffer();
       if (arrayBuffer.byteLength === 0) {
-        return { clip: null, retryAfterMs: 1200, fatal: false };
+        return { clip: null, retryAfterMs: 600, fatal: false };
       }
 
       const envelope = extractWavAmplitudeEnvelope(arrayBuffer, 24);
@@ -1540,10 +1383,12 @@ function fetchZephyrSentenceOnce(
     } catch {
       window.clearTimeout(fetchTimeout);
       signal?.removeEventListener("abort", onParentAbort);
-      return { clip: null, retryAfterMs: 1200, fatal: false };
+      return { clip: null, retryAfterMs: 600, fatal: false };
     }
   })();
 }
+
+const fetchZephyrSentenceOnce = fetchSulafatSentenceOnce;
 
 function prefetchSentenceClip(
   sentence: string,
@@ -1559,7 +1404,7 @@ function prefetchSentenceClip(
   const existingFlight = inFlightClipFetches.get(clipKey);
   if (existingFlight) return existingFlight;
 
-  const promise = fetchZephyrSentenceOnce(sentence, targetLocale, pitch, rate, signal)
+  const promise = fetchSulafatSentenceOnce(sentence, targetLocale, pitch, rate, signal)
     .then((result) => result.clip)
     .finally(() => {
       inFlightClipFetches.delete(clipKey);
@@ -1675,7 +1520,7 @@ async function ensureRunningAudioContext(timeoutMs = 180): Promise<AudioContext 
  * each chunk gaplessly onto the reused AudioContext the moment it arrives.
  * Also stores the finished clip as WAV in cachedSpeechClips for instant 0ms replay.
  */
-async function streamZephyrSentenceAndPlay(
+async function streamSulafatSentenceAndPlay(
   sentence: string,
   targetLocale: string,
   pitch: number,
@@ -1702,7 +1547,7 @@ async function streamZephyrSentenceAndPlay(
       firstByteTimer = null;
     }
   };
-  let firstByteTimer: number | null = window.setTimeout(() => timeoutController.abort(), 20_000);
+  let firstByteTimer: number | null = window.setTimeout(() => timeoutController.abort(), 2500);
   robotSpeechTimers.push(firstByteTimer);
 
   try {
@@ -1926,10 +1771,10 @@ async function streamZephyrSentenceAndPlay(
 }
 
 /**
- * Speaks Vexsa's reply strictly locked to Google Gemini TTS voice "Zephyr".
+ * Speaks Vexsa's reply strictly locked to Google Gemini TTS voice "Sulafat".
  * Streams raw PCM chunks immediately on the reused AudioContext for fastest first-word playback,
  * pipelines subsequent short sentences in parallel, stops any prior audio to prevent overlap,
- * retries automatically once after 1 second on failure, and cleanly leaves the replay button ready.
+ * retries automatically once on failure, and cleanly leaves the replay button ready.
  */
 export function speakWithRobotVoice(
   text: string,
@@ -2066,7 +1911,7 @@ export function speakWithRobotVoice(
         if (!hasNotifiedStart.value) {
           options.onLoadingChange?.(true);
         }
-        const streamOutcome = await streamZephyrSentenceAndPlay(
+        const streamOutcome = await streamSulafatSentenceAndPlay(
           sentence,
           targetLocale,
           pitch,
@@ -2089,7 +1934,7 @@ export function speakWithRobotVoice(
 
         // 3. Fall back to unary HTMLAudioElement playback when AudioContext isn't running or stream unavailable
         if (streamOutcome === "use-html-audio" || attempt === 1) {
-          const unary = await fetchZephyrSentenceOnce(
+          const unary = await fetchSulafatSentenceOnce(
             sentence,
             targetLocale,
             pitch,
@@ -2130,9 +1975,9 @@ export function speakWithRobotVoice(
           }
         }
 
-        // Retry automatically once after 1 second; after 2 failures stop cleanly with speaker button available
+        // Retry automatically once after 350ms; after 2 attempts stop cleanly without robot fallback
         if (attempt + 1 < MAX_ATTEMPTS) {
-          const stillActive = await waitCancelable(RETRY_DELAY_MS, myGeneration);
+          const stillActive = await waitCancelable(350, myGeneration);
           if (!stillActive) {
             options.onLoadingChange?.(false);
             return;
@@ -2147,11 +1992,8 @@ export function speakWithRobotVoice(
         options.onLoadingChange?.(false);
         emitMouthLevel(0);
         options.onAmplitude?.(0);
-        speakWithFemaleDeviceFallback(sentence, myGeneration, () => {
-          if (myGeneration === speakGeneration) {
-            options.onEnd?.(true);
-          }
-        });
+        options.onError?.("تعذر تشغيل صوت فيكسا");
+        options.onEnd?.(false);
         return;
       }
     }
@@ -2168,70 +2010,21 @@ export function speakWithRobotVoice(
   })();
 }
 
-function speakWithFemaleDeviceFallback(
-  cleanText: string,
-  generation: number,
-  onDone?: () => void
+/**
+ * Speaks Vexsa's reply strictly locked to Google Gemini TTS voice "Sulafat".
+ * Never falls back to any browser SpeechSynthesis, Google robot voice, or alternate voice.
+ */
+export function speakWithSulafat(
+  text: string,
+  options: RobotSpeechOptions = {}
 ): void {
-  if (
-    typeof window === "undefined" ||
-    !("speechSynthesis" in window) ||
-    generation !== speakGeneration
-  ) {
-    onDone?.();
-    return;
-  }
-
-  void waitForDeviceVoicesFallback().then((voices) => {
-    if (generation !== speakGeneration) {
-      onDone?.();
-      return;
-    }
-
-    window.speechSynthesis.cancel();
-
-    const speech = new SpeechSynthesisUtterance(cleanText);
-    const langHint = detectTextLangHint(cleanText);
-    const femaleVoice = pickFemaleDeviceFallbackVoice(voices, langHint);
-    if (femaleVoice) {
-      speech.voice = femaleVoice;
-      speech.lang = femaleVoice.lang;
-    } else {
-      speech.lang = langHint;
-    }
-
-    speech.pitch = VOICE_PITCH;
-    speech.rate = VOICE_RATE;
-    speech.volume = 1;
-
-    let finished = false;
-    let safetyTimer: number | null = null;
-    const handleComplete = () => {
-      if (finished) return;
-      finished = true;
-      if (safetyTimer !== null) {
-        window.clearTimeout(safetyTimer);
-        safetyTimer = null;
-      }
-      onDone?.();
-    };
-
-    speech.onend = handleComplete;
-    speech.onerror = handleComplete;
-
-    const estimatedMs = Math.min(45000, Math.max(6000, cleanText.length * 95));
-    safetyTimer = window.setTimeout(handleComplete, estimatedMs);
-
-    window.speechSynthesis.speak(speech);
-  });
+  speakWithRobotVoice(text, options);
 }
 
-/**
- * Speaks Vexsa's reply strictly locked to Google Gemini TTS voice "Zephyr".
- * Never falls back to any browser SpeechSynthesis or alternate voice.
- */
+export const speakWithZephyr = speakWithSulafat;
+
 export function speakReply(text: string, onDone?: () => void): void {
-  speakWithRobotVoice(text, {
+  speakWithSulafat(text, {
     lang: detectTextLangHint(text),
     pitch: VOICE_PITCH,
     rate: VOICE_RATE,

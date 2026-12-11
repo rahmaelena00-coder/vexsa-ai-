@@ -11,7 +11,7 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-lite-tts",
   "gemini-3.8-flash-tts",
 ] as const;
-const GEMINI_TTS_VOICE = "Zephyr";
+const GEMINI_TTS_VOICE = "Sulafat";
 const TTS_CACHE_MAX = 80;
 const GEMINI_TTS_QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
 const GEMINI_TTS_SAMPLE_RATE = 24000;
@@ -135,7 +135,7 @@ function getGeminiTtsClient(apiKey: string): GoogleGenAI {
   return created;
 }
 
-function normalizeZephyrLocale(rawLang: unknown, text: string): "ar-EG" | "en-US" | "fr-FR" | "es-ES" | "de-DE" {
+function normalizeSulafatLocale(rawLang: unknown, text: string): "ar-EG" | "en-US" | "fr-FR" | "es-ES" | "de-DE" {
   const hint = typeof rawLang === "string" ? rawLang.trim().replace(/_/g, "-").toLowerCase() : "";
   if (hint.startsWith("ar")) return "ar-EG";
   if (hint.startsWith("fr")) return "fr-FR";
@@ -143,10 +143,10 @@ function normalizeZephyrLocale(rawLang: unknown, text: string): "ar-EG" | "en-US
   if (hint.startsWith("de")) return "de-DE";
   if (hint.startsWith("en")) return "en-US";
   if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text)) return "ar-EG";
-  return "en-US";
+  return "ar-EG";
 }
 
-function buildZephyrStylePrompt(
+function buildSulafatStylePrompt(
   locale: "ar-EG" | "en-US" | "fr-FR" | "es-ES" | "de-DE",
   pitch: number,
   rate: number
@@ -158,9 +158,9 @@ function buildZephyrStylePrompt(
     "es-ES": "natural Spanish (es-ES)",
     "de-DE": "natural German (de-DE)",
   };
-  const safePitch = Number.isFinite(pitch) ? Math.min(1.35, Math.max(0.85, pitch)) : 1.1;
-  const safeRate = Number.isFinite(rate) ? Math.min(1.25, Math.max(0.8, rate)) : 1.0;
-  return `Speak in ${languageLabelMap[locale]} with a soft, girly, warm, gentle, expressive, natural human-like young female voice (pitch around ${safePitch.toFixed(1)}x, steady natural pace around ${safeRate.toFixed(1)}x). Read only the message naturally without sounding robotic.`;
+  const safePitch = Number.isFinite(pitch) ? Math.min(1.25, Math.max(0.9, pitch)) : 1.0;
+  const safeRate = Number.isFinite(rate) ? Math.min(1.2, Math.max(0.85, rate)) : 1.0;
+  return `Speak in ${languageLabelMap[locale]} with Google Gemini TTS voice Sulafat: warm, soft, natural, Egyptian girly voice, speaking like a warm, friendly best friend at a steady natural pace around ${safeRate.toFixed(1)}x and natural pitch around ${safePitch.toFixed(1)}x. Read only the message text naturally without sounding robotic.`;
 }
 
 const IS_SERVERLESS = Boolean(
@@ -4622,7 +4622,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const targetLocale = normalizeZephyrLocale(langHint, cleanText);
+    const targetLocale = normalizeSulafatLocale(langHint, cleanText);
     const cacheKey = `${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
@@ -4649,7 +4649,7 @@ export function createApiApp(): express.Express {
     });
 
     const candidates = getGeminiKeyCandidates();
-    const style = buildZephyrStylePrompt(targetLocale, requestedPitch, requestedRate);
+    const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate);
     let lastErrorMessage = "Gemini voice streaming failed.";
     let lastStatus = 502;
     const now = Date.now();
@@ -4775,7 +4775,7 @@ export function createApiApp(): express.Express {
             continue;
           }
           lastStatus = 502;
-          console.error(`[tts:stream] Gemini ${modelName} Zephyr failed (${candidate.source}):`, detail);
+          console.error(`[tts:stream] Gemini ${modelName} Sulafat failed (${candidate.source}):`, detail);
         }
       }
     }
@@ -4802,7 +4802,7 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const targetLocale = normalizeZephyrLocale(langHint, cleanText);
+    const targetLocale = normalizeSulafatLocale(langHint, cleanText);
     const cacheKey = `${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
@@ -4818,12 +4818,12 @@ export function createApiApp(): express.Express {
     }
 
     const candidates = getGeminiKeyCandidates();
-    const style = buildZephyrStylePrompt(targetLocale, requestedPitch, requestedRate);
+    const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate);
     let lastErrorMessage = "Gemini voice synthesis failed.";
     let lastStatus = 502;
     const now = Date.now();
 
-    // 1. Primary: Google Gemini TTS prebuilt voice "Zephyr"
+    // 1. Primary: Google Gemini TTS prebuilt voice "Sulafat"
     for (const candidate of candidates) {
       const client = getGeminiTtsClient(candidate.apiKey);
       let keyInvalid = false;
@@ -4915,7 +4915,7 @@ export function createApiApp(): express.Express {
               break;
             }
             lastStatus = 502;
-            console.error(`[tts] Gemini ${modelName} Zephyr attempt ${attempt + 1} failed (${candidate.source}):`, detail);
+            console.error(`[tts] Gemini ${modelName} Sulafat attempt ${attempt + 1} failed (${candidate.source}):`, detail);
             if (attempt === 0) {
               await new Promise((resolve) => setTimeout(resolve, 350));
             }
@@ -4924,7 +4924,7 @@ export function createApiApp(): express.Express {
       }
     }
 
-    // Strictly locked to Google Gemini TTS voice "Zephyr" — never substitute another voice
+    // Strictly locked to Google Gemini TTS voice "Sulafat" — never substitute another voice
     const retryAfterSec = lastStatus === 429 ? 10 : 3;
     res.setHeader("Retry-After", String(retryAfterSec));
     res.status(lastStatus).json({
