@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
-  Copy,
   Globe,
   Images,
   Loader2,
@@ -34,7 +33,6 @@ import {
   UI_TRANSLATIONS,
   UiStrings,
 } from "./i18n";
-import { MarkdownRenderer } from "./components/MarkdownRenderer";
 import { SocialCaptionsView } from "./components/SocialCaptionsView";
 import { GeneratedImageCard } from "./components/GeneratedImageCard";
 import { VoiceMessagePlayer } from "./components/VoiceMessagePlayer";
@@ -43,7 +41,9 @@ import { OfflineIndicator } from "./components/OfflineIndicator";
 import { LoginView } from "./components/LoginView";
 import { SplashCoverView } from "./components/SplashCoverView";
 import { ChatComposer } from "./components/ChatComposer";
+import { MarkdownRenderer } from "./components/MarkdownRenderer";
 import { ShopWithMyCodes } from "./components/ShopWithMyCodes";
+import { VEXSA_AVATAR_SRC, VexsaRobotFace } from "./components/VexsaRobotFace";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { ThemeToggleButton } from "./components/ThemeToggleButton";
@@ -63,10 +63,14 @@ import { loadVexsaMemory, recordVexsaMemoryTurn } from "./lib/vexsaMemory";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
   BrowserSpeechRecognition,
+  detectUserMessageSpeechLocale,
   getSpeechRecognitionConstructor,
   getVoiceLanguagePromptLabel,
+  installGlobalAudioUnlock,
   resolveSpeechRecognitionLocale,
-  speakReply,
+  ROBOT_VOICE_PITCH,
+  ROBOT_VOICE_RATE,
+  speakWithRobotVoice,
   stopSpeaking,
   unlockSpeechSynthesis,
   VoiceOrbMood,
@@ -607,7 +611,6 @@ export default function App() {
   const [headerHeight, setHeaderHeight] = useState(0);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
-  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<
     | "home"
     | "about"
@@ -658,6 +661,10 @@ export default function App() {
   const [isCallSpeaking, setIsCallSpeaking] = useState(false);
   const [callTranscript, setCallTranscript] = useState("");
   const [lastVoiceReply, setLastVoiceReply] = useState("");
+  const [isRobotSpeaking, setIsRobotSpeaking] = useState(false);
+  const [speechBlocked, setSpeechBlocked] = useState(false);
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const lastUserPromptForSpeechRef = useRef<string>("");
 
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -1381,6 +1388,102 @@ export default function App() {
   const messages = activeConversation?.messages ?? [];
   const modeMeta = t.modes[activeMode];
 
+  const latestAssistantReply = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role === "model" && !m.error && m.text.trim().length > 0) {
+        return m;
+      }
+    }
+    return null;
+  }, [messages]);
+
+  const latestUserMessageText = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role === "user" && m.text.trim().length > 0) {
+        return m.text;
+      }
+    }
+    return "";
+  }, [messages]);
+
+  const stopRobotSpeech = useCallback(() => {
+    stopSpeaking();
+    isSpeakingRef.current = false;
+    setIsRobotSpeaking(false);
+    setIsCallSpeaking(false);
+    setSpeechBlocked(false);
+    setSpeechError(null);
+  }, []);
+
+  const speakFromRobotFace = useCallback(
+    (replyText: string, userPromptText: string, onComplete?: () => void) => {
+      const clean = replyText.trim();
+      if (!clean) {
+        onComplete?.();
+        return;
+      }
+      const targetLocale = detectUserMessageSpeechLocale(userPromptText, clean);
+      lastUserPromptForSpeechRef.current = userPromptText;
+      setSpeechBlocked(false);
+      setSpeechError(null);
+      setLastVoiceReply(clean);
+
+      speakWithRobotVoice(clean, {
+        lang: targetLocale,
+        userText: userPromptText,
+        pitch: ROBOT_VOICE_PITCH,
+        rate: ROBOT_VOICE_RATE,
+        onStart: () => {
+          isSpeakingRef.current = true;
+          setSpeechBlocked(false);
+          setSpeechError(null);
+          setIsRobotSpeaking(true);
+        },
+        onBlocked: () => {
+          isSpeakingRef.current = false;
+          setIsRobotSpeaking(false);
+          setSpeechBlocked(true);
+        },
+        onError: (message) => {
+          isSpeakingRef.current = false;
+          setIsRobotSpeaking(false);
+          setSpeechError(message);
+        },
+        onEnd: () => {
+          isSpeakingRef.current = false;
+          setIsRobotSpeaking(false);
+          onComplete?.();
+        },
+      });
+    },
+    []
+  );
+
+  useEffect(() => {
+    return installGlobalAudioUnlock();
+  }, []);
+
+  const handlePressRobotFace = useCallback(() => {
+    if (isRobotSpeaking) {
+      stopRobotSpeech();
+      return;
+    }
+    const replyText = latestAssistantReply?.text?.trim();
+    if (!replyText) return;
+    unlockSpeechSynthesis();
+    const promptForLang =
+      latestUserMessageText || lastUserPromptForSpeechRef.current;
+    speakFromRobotFace(replyText, promptForLang);
+  }, [
+    isRobotSpeaking,
+    latestAssistantReply?.text,
+    latestUserMessageText,
+    speakFromRobotFace,
+    stopRobotSpeech,
+  ]);
+
   // Scroll to bottom only when a new message is added or user is already near bottom
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -1825,6 +1928,7 @@ export default function App() {
   );
 
   const handleLogout = useCallback(() => {
+    stopRobotSpeech();
     endCall();
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       try {
@@ -1936,21 +2040,25 @@ export default function App() {
 
   const handleNewChat = useCallback(
     (targetMode: ChatMode = activeMode) => {
+      stopRobotSpeech();
       if (isLoading) {
         abortControllerRef.current?.abort();
         setIsLoading(false);
       }
+      lastUserPromptForSpeechRef.current = "";
       setActiveMode(targetMode);
       setActiveIdsByMode((prev) => ({ ...prev, [targetMode]: null }));
       setAttachedImages([]);
       setAttachError(null);
     },
-    [activeMode, isLoading]
+    [activeMode, isLoading, stopRobotSpeech]
   );
 
   const handleSelectConversation = useCallback(
     (id: string) => {
       if (isLoading) return;
+      stopRobotSpeech();
+      lastUserPromptForSpeechRef.current = "";
       setConversations((prev) => {
         const conv = prev.find((c) => c.id === id);
         if (conv) {
@@ -1960,37 +2068,28 @@ export default function App() {
         return prev;
       });
     },
-    [isLoading]
+    [isLoading, stopRobotSpeech]
   );
 
-  const handleDeleteConversation = useCallback((id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setConversations((prev) => {
-      const target = prev.find((c) => c.id === id);
-      if (target) {
-        setActiveIdsByMode((ids) =>
-          ids[target.mode] === id ? { ...ids, [target.mode]: null } : ids
-        );
-      }
-      return prev.filter((c) => c.id !== id);
-    });
-  }, []);
-
-  const handleCopyMessage = async (msgId: string, text: string) => {
-    try {
-      const cleanText = text
-        .replace(/\[TEMU_CARD\]\s*([\s\S]*?)\s*\[\/TEMU_CARD\]/gi, "TEMU 🔥: $1 — الكود: rfb666817 | https://temu.to/k/efbdtum2x")
-        .replace(/\[ALI_CARD\]\s*([\s\S]*?)\s*\[\/ALI_CARD\]/gi, "AliExpress ❤️: $1 — خصم يصل لـ 70% + شحن مجاني | https://rzekl.com/g/1e8d11449424f4b3f18616525dc3e8/")
-        .replace(/\[NOON_CARD\]\s*([\s\S]*?)\s*\[\/NOON_CARD\]/gi, "Noon Egypt 🇪🇬: $1 — توصيل سريع في مصر + الدفع عند الاستلام | https://s.noon.com/6hqcwsuWAmk")
-        .replace(/\[(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)\]\s*/gi, "")
-        .replace(/\s*\[\/(?:BUY|TEMU_CARD|ALI_CARD|NOON_CARD)\]/gi, "");
-      await navigator.clipboard.writeText(cleanText);
-      setCopiedMsgId(msgId);
-      setTimeout(() => setCopiedMsgId(null), 1800);
-    } catch {
-      // Ignore clipboard failures
-    }
-  };
+  const handleDeleteConversation = useCallback(
+    (id: string, e: React.MouseEvent) => {
+      e.stopPropagation();
+      setConversations((prev) => {
+        const target = prev.find((c) => c.id === id);
+        if (target) {
+          setActiveIdsByMode((ids) => {
+            if (ids[target.mode] === id) {
+              stopRobotSpeech();
+              return { ...ids, [target.mode]: null };
+            }
+            return ids;
+          });
+        }
+        return prev.filter((c) => c.id !== id);
+      });
+    },
+    [stopRobotSpeech]
+  );
 
   const handleAttachFiles = useCallback(
     async (files: File[]) => {
@@ -2342,9 +2441,12 @@ export default function App() {
     isLoadingRef.current = true;
     sendingVoiceTurnRef.current = false;
 
+    stopRobotSpeech();
+    if (trimmed) {
+      lastUserPromptForSpeechRef.current = trimmed;
+    }
     const controller = new AbortController();
     abortControllerRef.current = controller;
-    const shouldSpeakVoiceReply = inCallRef.current || Boolean(customAudio);
     let callReplyToSpeak = "";
 
     try {
@@ -2927,11 +3029,8 @@ export default function App() {
       if (inCallRef.current) {
         if (callReplyToSpeak) {
           stopCallRecognition();
-          isSpeakingRef.current = true;
           setIsCallSpeaking(true);
-          setLastVoiceReply(callReplyToSpeak);
-          speakReply(callReplyToSpeak, () => {
-            isSpeakingRef.current = false;
+          speakFromRobotFace(callReplyToSpeak, trimmed, () => {
             setIsCallSpeaking(false);
             if (inCallRef.current && !isLoadingRef.current) {
               startCallListening();
@@ -2940,8 +3039,8 @@ export default function App() {
         } else if (!controller.signal.aborted) {
           startCallListening();
         }
-      } else if (shouldSpeakVoiceReply && callReplyToSpeak && !controller.signal.aborted) {
-        speakReply(callReplyToSpeak);
+      } else if (callReplyToSpeak && !controller.signal.aborted) {
+        speakFromRobotFace(callReplyToSpeak, trimmed);
       }
     }
   };
@@ -3159,6 +3258,9 @@ export default function App() {
           )
         );
         void persistImageFinalReply(finalImgReply, convId);
+        if (!controller.signal.aborted) {
+          speakFromRobotFace(finalImgReply, trimmed);
+        }
       } else if (!controller.signal.aborted) {
         updateConversationMessages(convId, (msgs) =>
           msgs.map((m) =>
@@ -3366,7 +3468,7 @@ export default function App() {
   }
 
   return (
-    <div className="w-surface h-[100dvh] w-full flex overflow-hidden">
+    <div className="w-surface fixed inset-0 h-[100dvh] w-full flex overflow-hidden overscroll-none">
       {/* Hamburger Side Menu */}
       <Sidebar
         conversations={conversations}
@@ -3399,7 +3501,7 @@ export default function App() {
           dir="ltr"
           className="w-header relative z-[9995] shrink-0 border-b pt-safe"
         >
-          <div className="mx-auto max-w-6xl px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-3">
+          <div className="w-full max-w-none px-1.5 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-3">
             {/* Left Controls: Menu + Language + (New on md+) */}
             <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0">
               <button
@@ -3542,34 +3644,38 @@ export default function App() {
           </div>
         </header>
 
+        {/* Rectangular Robot Face at the top of the Vexsa page */}
+        <VexsaRobotFace
+          isSpeaking={isRobotSpeaking}
+          isThinking={isLoading && !isRobotSpeaking}
+          hasReply={Boolean(latestAssistantReply)}
+          speechBlocked={speechBlocked}
+          speechError={speechError}
+          language={language}
+          onPressFace={handlePressRobotFace}
+        />
+
         {/* Scrollable Chat Viewport */}
         <main
           ref={scrollContainerRef}
           dir={isRtl ? "rtl" : "ltr"}
-          className={`w-surface flex-1 min-h-0 overflow-y-auto ${
+          className={`w-surface flex-1 min-h-0 overflow-y-auto overscroll-contain [overflow-anchor:none] ${
             sidebarOpen ? "pointer-events-none select-none" : ""
           }`}
         >
           {messages.length === 0 ? (
-            <div className="min-h-full flex flex-col items-center justify-center px-4 py-6 sm:py-10">
-              <div className="w-full max-w-2xl mx-auto flex flex-col items-center text-center">
-                <div
-                  className="w-card w-14 h-14 rounded-full border flex items-center justify-center mb-4 select-none"
-                  aria-hidden="true"
-                >
-                  <span className="text-2xl leading-none">🔮</span>
-                </div>
-
-                <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-[#000000] dark:text-[#FFFFFF] tracking-tight text-balance leading-tight">
+            <div className="min-h-full w-full flex flex-col items-center justify-center px-2 sm:px-4 py-3 sm:py-6">
+              <div className="w-full max-w-none flex flex-col items-center text-center">
+                <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[#000000] dark:text-[#FFFFFF] tracking-tight text-balance leading-tight">
                   {t.welcomeTitle}
                 </h1>
 
-                <p className="w-muted mt-2.5 text-base sm:text-xl font-medium max-w-xl leading-relaxed">
+                <p className="w-muted mt-1.5 text-sm sm:text-lg font-medium w-full max-w-none leading-relaxed">
                   {t.brandTagline}
                 </p>
               </div>
 
-              <footer className="mt-6 w-full max-w-2xl mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs w-muted">
+              <footer className="mt-6 w-full max-w-none flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs w-muted">
                 <button
                   type="button"
                   onClick={openAboutPage}
@@ -3615,7 +3721,7 @@ export default function App() {
               </footer>
             </div>
           ) : (
-            <div className="mx-auto max-w-3xl w-full px-3 sm:px-6 py-5 sm:py-7 space-y-5">
+            <div className="w-full max-w-none px-1.5 sm:px-4 py-4 sm:py-6 space-y-4">
               {messages.map((msg, idx) => {
                 const isUser = msg.role === "user";
                 const isLastAssistantLoading =
@@ -3635,7 +3741,7 @@ export default function App() {
                   return (
                     <React.Fragment key={msg.id}>
                       <div className="flex justify-start">
-                        <div className="w-bubble-user max-w-[85%] sm:max-w-[75%] rounded-3xl rounded-se-md p-3 sm:p-3.5 text-base font-medium leading-[1.65] whitespace-pre-wrap break-words space-y-2 shadow-sm">
+                        <div className="w-bubble-user max-w-[94%] sm:max-w-[88%] rounded-3xl rounded-se-md p-3 sm:p-3.5 text-base font-medium leading-[1.65] whitespace-pre-wrap break-words space-y-2 shadow-sm">
                           {userImages.length === 1 && (
                             <button
                               type="button"
@@ -3722,25 +3828,42 @@ export default function App() {
                   );
                 }
 
-                const displayMarkdownText = msg.text;
                 const errorDisplayText = msg.isImageError
                   ? t.imageFailedRetry
                   : msg.text;
+                const showTypingBubble =
+                  isLastAssistantLoading &&
+                  !msg.text &&
+                  !msg.error &&
+                  !msg.isGeneratingImage;
+
+                if (
+                  !msg.error &&
+                  !msg.isGeneratingImage &&
+                  !msg.socialData &&
+                  !(msg.imageUrl && activeConversation) &&
+                  !msg.text &&
+                  !showTypingBubble
+                ) {
+                  return null;
+                }
+
+                const prevUserPrompt = (() => {
+                  for (let j = idx - 1; j >= 0; j--) {
+                    if (messages[j]?.role === "user" && messages[j]?.text?.trim()) {
+                      return messages[j].text.trim();
+                    }
+                  }
+                  return latestUserMessageText || lastUserPromptForSpeechRef.current;
+                })();
 
                 return (
                   <React.Fragment key={msg.id}>
-                    <div className="flex items-start gap-3">
-                      <div
-                        className="w-card w-8 h-8 rounded-full border text-[#000000] dark:text-[#FFFFFF] flex items-center justify-center text-sm shrink-0 mt-0.5 select-none"
-                        aria-hidden="true"
-                      >
-                        🔮
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-2.5">
+                    <div className="flex items-end justify-end gap-2">
+                      <div className="min-w-0 max-w-[90%] sm:max-w-[82%] space-y-2">
                         {msg.error ? (
                           <div
-                            className={`rounded-3xl p-4 text-sm space-y-3 ${
+                            className={`rounded-3xl rounded-es-md p-4 text-sm space-y-3 ${
                               msg.isImageError
                                 ? "w-danger-btn"
                                 : "w-card border"
@@ -3750,7 +3873,10 @@ export default function App() {
                             {msg.text !== t.monthlyImageLimitReached && (
                               <button
                                 type="button"
-                                onClick={() => handleRetryLast(msg.id)}
+                                onClick={() => {
+                                  unlockSpeechSynthesis();
+                                  handleRetryLast(msg.id);
+                                }}
                                 className="w-btn-primary inline-flex items-center gap-1.5 rounded-full font-bold text-xs px-4 py-2 min-h-[42px] cursor-pointer"
                               >
                                 <RotateCcw className="w-4 h-4" />
@@ -3758,87 +3884,69 @@ export default function App() {
                               </button>
                             )}
                           </div>
-                        ) : msg.isRetrying ? (
-                          <div className="w-bubble-assistant inline-flex items-center gap-2.5 rounded-3xl px-4 py-3 text-sm font-medium">
-                            <Loader2 className="w-4 h-4 animate-spin text-[#000000] dark:text-[#FFFFFF] shrink-0" />
-                            <span>{t.retryingThinking}</span>
-                          </div>
                         ) : msg.isGeneratingImage && !msg.imageUrl ? (
-                          <div className="w-bubble-assistant inline-flex items-center gap-2.5 rounded-3xl px-4 py-3 text-sm font-medium">
+                          <div className="w-bubble-assistant inline-flex items-center gap-2.5 rounded-3xl rounded-es-md px-4 py-3 text-sm font-medium">
                             <Loader2 className="w-4 h-4 animate-spin text-[#000000] dark:text-[#FFFFFF] shrink-0" />
                             <span>{t.generatingImageSimple}</span>
                           </div>
-                        ) : isLastAssistantLoading && !msg.text && !msg.imageUrl ? (
-                          <div className="w-bubble-assistant rounded-3xl px-4 py-3 inline-flex items-center gap-2.5 text-sm font-medium">
-                            <Loader2 className="w-4 h-4 animate-spin text-[#000000] dark:text-[#FFFFFF] shrink-0" />
-                            <span>{t.typing}</span>
+                        ) : showTypingBubble ? (
+                          <div className="w-bubble-assistant inline-flex items-center gap-2 rounded-3xl rounded-es-md px-4 py-3 text-sm font-medium shadow-sm">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#a855f7] shrink-0" />
+                            <span className="w-muted text-xs">
+                              {language === "ar" ? "فيكسا تكتب..." : "Vexsa is typing..."}
+                            </span>
                           </div>
                         ) : msg.socialData ? (
                           <SocialCaptionsView data={msg.socialData} language={language} />
-                        ) : (
-                          <>
-                            {displayMarkdownText && (
-                              <div className="w-bubble-assistant rounded-3xl px-4 sm:px-5 py-3.5">
-                                <MarkdownRenderer
-                                  content={displayMarkdownText}
-                                  language={language}
-                                  copyLabel={t.copy}
-                                  copiedLabel={t.copied}
-                                />
-                                {!isLastAssistantLoading && !msg.imageUrl && (
-                                  <div className="w-divider mt-2.5 pt-2 border-t flex items-center justify-end gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        unlockSpeechSynthesis();
-                                        speakReply(displayMarkdownText);
-                                      }}
-                                      aria-label={t.playVoiceMessage}
-                                      title={t.playVoiceMessage}
-                                      className="w-btn-secondary inline-flex items-center justify-center rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer min-h-[38px]"
-                                    >
-                                      <Volume2 className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCopyMessage(msg.id, displayMarkdownText)}
-                                      className="w-btn-secondary inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer min-h-[38px]"
-                                    >
-                                      {copiedMsgId === msg.id ? (
-                                        <>
-                                          <Check className="w-3.5 h-3.5 text-[#000000] dark:text-[#FFFFFF]" />
-                                          <span className="text-[#000000] dark:text-[#FFFFFF]">{t.copied}</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Copy className="w-3.5 h-3.5" />
-                                          <span>{t.copy}</span>
-                                        </>
-                                      )}
-                                    </button>
-                                  </div>
-                                )}
+                        ) : msg.imageUrl && activeConversation ? (
+                          <GeneratedImageCard
+                            imageUrl={msg.imageUrl}
+                            prompt={msg.imagePrompt}
+                            language={language}
+                            onImageLoaded={
+                              msg.imageCounted === false
+                                ? () => handleGeneratedImageAppeared(activeConversation.id, msg.id)
+                                : undefined
+                            }
+                            onImageError={() =>
+                              handleGeneratedImageFailed(activeConversation.id, msg.id)
+                            }
+                          />
+                        ) : msg.text ? (
+                          <div className="w-bubble-assistant rounded-3xl rounded-es-md px-4 py-3 shadow-sm space-y-1.5">
+                            <div dir="auto">
+                              <MarkdownRenderer
+                                content={msg.text}
+                                language={language}
+                                copyLabel={t.copy}
+                                copiedLabel={t.copied}
+                              />
+                            </div>
+                            {!isLastAssistantLoading && (
+                              <div className="flex items-center justify-end pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    unlockSpeechSynthesis();
+                                    speakFromRobotFace(msg.text, prevUserPrompt);
+                                  }}
+                                  aria-label={language === "ar" ? "تشغيل الصوت" : "Play voice"}
+                                  title={language === "ar" ? "تشغيل الصوت" : "Play voice"}
+                                  className="w-muted hover:text-[#a855f7] inline-flex items-center justify-center w-8 h-8 rounded-full cursor-pointer transition-colors touch-manipulation"
+                                >
+                                  <Volume2 className="w-4 h-4" />
+                                </button>
                               </div>
                             )}
-
-                            {msg.imageUrl && activeConversation && (
-                              <GeneratedImageCard
-                                imageUrl={msg.imageUrl}
-                                prompt={msg.imagePrompt}
-                                language={language}
-                                onImageLoaded={
-                                  msg.imageCounted === false
-                                    ? () => handleGeneratedImageAppeared(activeConversation.id, msg.id)
-                                    : undefined
-                                }
-                                onImageError={() =>
-                                  handleGeneratedImageFailed(activeConversation.id, msg.id)
-                                }
-                              />
-                            )}
-                          </>
-                        )}
+                          </div>
+                        ) : null}
                       </div>
+
+                      <img
+                        src={VEXSA_AVATAR_SRC}
+                        alt="Vexsa"
+                        className="w-7 h-7 rounded-full object-cover object-[50%_28%] border border-[#a855f7]/40 shrink-0 mb-1 select-none"
+                      />
                     </div>
                   </React.Fragment>
                 );
@@ -3850,17 +3958,17 @@ export default function App() {
         {/* Bottom Docked Chat Composer (always anchored at bottom like ChatGPT mobile) */}
         <footer
           dir={isRtl ? "rtl" : "ltr"}
-          className={`w-header shrink-0 border-t px-2.5 sm:px-6 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${
+          className={`w-header shrink-0 w-full border-t px-1.5 sm:px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${
             messages.length === 0 ? "max-h-[50dvh] overflow-y-auto" : ""
           } ${sidebarOpen ? "pointer-events-none select-none" : ""}`}
         >
           <OfflineIndicator language={language} />
 
-          <div className="space-y-2">
+          <div className="w-full space-y-2">
             {isMonthlyImageLimitReached && (
               <div
                 role="alert"
-                className="w-card mx-auto max-w-3xl rounded-2xl border px-4 py-2.5 flex items-center gap-2 text-xs sm:text-sm font-bold"
+                className="w-card w-full max-w-none rounded-2xl border px-3 sm:px-4 py-2.5 flex items-center gap-2 text-xs sm:text-sm font-bold"
               >
                 <AlertTriangle className="w-4 h-4 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
                 <span>{t.monthlyImageLimitReached}</span>
@@ -3883,9 +3991,18 @@ export default function App() {
               onRemoveAttachedImage={handleRemoveAttachedImage}
               onClearAttachedImages={handleClearAttachedImages}
               onDismissAttachError={handleDismissAttachError}
-              onSend={(text) => void sendMessage(text)}
-              onGenerateImage={(prompt) => void generateImage(prompt)}
-              onEnhancePhoto={() => void generateImage(t.enhancePhotoDefaultPrompt, attachedImages)}
+              onSend={(text) => {
+                unlockSpeechSynthesis();
+                void sendMessage(text);
+              }}
+              onGenerateImage={(prompt) => {
+                unlockSpeechSynthesis();
+                void generateImage(prompt);
+              }}
+              onEnhancePhoto={() => {
+                unlockSpeechSynthesis();
+                void generateImage(t.enhancePhotoDefaultPrompt, attachedImages);
+              }}
               onAskImageSubject={handleAskImageSubject}
               inCall={inCall}
               isRecording={isRecording}

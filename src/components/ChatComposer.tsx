@@ -2,9 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   Camera,
-  ImagePlus,
   Images,
-  Phone,
+  Mic,
+  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -60,9 +60,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
     onDismissAttachError,
     onSend,
     onEnhancePhoto,
-    inCall = false,
     isRecording = false,
-    onToggleCall,
     onToggleRecording,
   }) => {
     const [internalInput, setInternalInput] = useState("");
@@ -148,6 +146,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
         setGalleryModalOpen(false);
       }
     }, [attachedImages.length, galleryModalOpen]);
+
+    useEffect(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+    }, [input]);
 
     const hasText = input.trim().length > 0;
     const hasAttached = attachedImages.length > 0;
@@ -280,7 +285,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
             if (isDraggingOver) setIsDraggingOver(false);
           }}
           onDrop={handleDrop}
-          className="mx-auto w-full max-w-3xl space-y-2"
+          className="w-full max-w-none space-y-1.5"
         >
           <input
             ref={galleryInputRef}
@@ -311,202 +316,177 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
           />
 
           {attachError && (
-            <div className="w-danger-btn flex items-center justify-between gap-2 rounded-2xl px-4 py-2 text-xs font-semibold">
+            <div className="w-danger-btn flex items-center justify-between gap-2 rounded-2xl px-3 py-1.5 text-xs font-semibold">
               <span>{attachError}</span>
               <button
                 type="button"
                 onClick={onDismissAttachError}
                 aria-label={t.dismissError}
-                className="flex items-center justify-center min-h-[36px] min-w-[36px] text-current cursor-pointer"
+                className="flex items-center justify-center min-h-[32px] min-w-[32px] text-current cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           )}
 
-          <div
-            className={`w-card rounded-3xl border px-3.5 py-3 transition-colors shadow-lg ${
-              isDraggingOver
-                ? "w-card-alt border-[#000000] dark:border-[#FFFFFF]"
-                : "focus-within:border-[#000000] dark:focus-within:border-[#FFFFFF]"
-            }`}
-          >
-            {(hasAttached || isProcessingImage) && (
-              <div className="w-divider px-1 pb-2 space-y-1.5 border-b mb-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#000000] dark:text-[#FFFFFF] tabular-nums">
-                    {isProcessingImage
-                      ? t.preparingImage
-                      : attachedImages.length > 1
-                        ? t.imagesCountLabel(attachedImages.length)
-                        : t.imageReadyTitle}
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {hasAttached && !isMonthlyImageLimitReached && onEnhancePhoto && (
-                      <button
-                        type="button"
-                        onClick={onEnhancePhoto}
-                        disabled={isLoading || isProcessingImage}
-                        className="w-btn-primary inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        <span>{t.enhancePhotoBtn}</span>
-                      </button>
-                    )}
-                    {hiddenThumbCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setGalleryModalOpen(true)}
-                        className="text-xs font-bold text-[#000000] dark:text-[#FFFFFF] hover:underline cursor-pointer"
-                      >
-                        {t.viewAllImages}
-                      </button>
-                    )}
-                    {attachedImages.length > 1 && onClearAttachedImages && (
-                      <button
-                        type="button"
-                        onClick={onClearAttachedImages}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-[#525252] dark:text-[#A3A3A3] hover:text-[#000000] dark:hover:text-[#FFFFFF] cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>{t.clearAll}</span>
-                      </button>
-                    )}
-                  </div>
+          {(hasAttached || isProcessingImage) && (
+            <div className="w-card w-full rounded-2xl border px-3 py-2 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#000000] dark:text-[#FFFFFF] tabular-nums">
+                  {isProcessingImage
+                    ? t.preparingImage
+                    : attachedImages.length > 1
+                      ? t.imagesCountLabel(attachedImages.length)
+                      : t.imageReadyTitle}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasAttached && !isMonthlyImageLimitReached && onEnhancePhoto && (
+                    <button
+                      type="button"
+                      onClick={onEnhancePhoto}
+                      disabled={isLoading || isProcessingImage}
+                      className="w-btn-primary inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <span>{t.enhancePhotoBtn}</span>
+                    </button>
+                  )}
+                  {hiddenThumbCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setGalleryModalOpen(true)}
+                      className="text-xs font-bold text-[#000000] dark:text-[#FFFFFF] hover:underline cursor-pointer"
+                    >
+                      {t.viewAllImages}
+                    </button>
+                  )}
+                  {attachedImages.length > 1 && onClearAttachedImages && (
+                    <button
+                      type="button"
+                      onClick={onClearAttachedImages}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#525252] dark:text-[#A3A3A3] hover:text-[#000000] dark:hover:text-[#FFFFFF] cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>{t.clearAll}</span>
+                    </button>
+                  )}
                 </div>
+              </div>
 
-                {hasAttached && (
-                  <div className="flex items-center gap-2 overflow-x-auto py-0.5">
-                    {visibleThumbs.map((img, idx) => (
-                      <div
-                        key={`${idx}_${img.dataUrl.slice(0, 20)}`}
-                        className="w-surface relative shrink-0 rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] overflow-hidden"
-                      >
-                        <img
-                          src={img.dataUrl}
-                          alt={`${t.imageReadyTitle} ${idx + 1}`}
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="h-11 w-11 object-cover block"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => onRemoveAttachedImage(idx)}
-                          aria-label={t.removeImage}
-                          className="absolute top-0.5 end-0.5 flex items-center justify-center h-4 w-4 rounded-full bg-[#000000] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:text-[#000000] cursor-pointer"
-                        >
-                          <X className="w-2.5 h-2.5" />
-                        </button>
-                      </div>
-                    ))}
-                    {hiddenThumbCount > 0 && (
+              {hasAttached && (
+                <div className="flex items-center gap-2 overflow-x-auto py-0.5">
+                  {visibleThumbs.map((img, idx) => (
+                    <div
+                      key={`${idx}_${img.dataUrl.slice(0, 20)}`}
+                      className="w-surface relative shrink-0 rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] overflow-hidden"
+                    >
+                      <img
+                        src={img.dataUrl}
+                        alt={`${t.imageReadyTitle} ${idx + 1}`}
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="h-11 w-11 object-cover block"
+                      />
                       <button
                         type="button"
-                        onClick={() => setGalleryModalOpen(true)}
-                        aria-label={t.viewAllImages}
-                        className="w-btn-primary h-11 min-w-[44px] px-2 shrink-0 rounded-xl text-xs font-bold tabular-nums flex items-center justify-center cursor-pointer"
+                        onClick={() => onRemoveAttachedImage(idx)}
+                        aria-label={t.removeImage}
+                        className="absolute top-0.5 end-0.5 flex items-center justify-center h-4 w-4 rounded-full bg-[#000000] text-[#FFFFFF] dark:bg-[#FFFFFF] dark:text-[#000000] cursor-pointer"
                       >
-                        +{hiddenThumbCount}
+                        <X className="w-2.5 h-2.5" />
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  ))}
+                  {hiddenThumbCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setGalleryModalOpen(true)}
+                      aria-label={t.viewAllImages}
+                      className="w-btn-primary h-11 min-w-[44px] px-2 shrink-0 rounded-xl text-xs font-bold tabular-nums flex items-center justify-center cursor-pointer"
+                    >
+                      +{hiddenThumbCount}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Compact WhatsApp-style single-row composer */}
+          <div className="flex items-end gap-1.5 w-full">
+            <div
+              className={`w-card flex-1 min-w-0 flex items-end gap-1 rounded-[24px] border px-1.5 py-1 transition-colors shadow-sm ${
+                isDraggingOver
+                  ? "w-card-alt border-[#000000] dark:border-[#FFFFFF]"
+                  : "focus-within:border-[#000000] dark:focus-within:border-[#FFFFFF]"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={handleGalleryClick}
+                disabled={!canAttach}
+                aria-label={t.fromGallery}
+                title={t.fromGallery}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[#000000] dark:text-[#FFFFFF] cursor-pointer shrink-0 transition-colors touch-manipulation"
+              >
+                <Images className="w-[18px] h-[18px] shrink-0" />
+              </button>
+
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                placeholder={placeholder}
+                disabled={isMessageQuotaReached}
+                rows={1}
+                dir="auto"
+                aria-label={t.messageAria}
+                className="w-input flex-1 min-w-0 resize-none border-0 bg-transparent px-1.5 py-1.5 text-[15px] disabled:opacity-50 focus:outline-none min-h-[36px] max-h-24 overflow-y-auto leading-snug"
+              />
+
+              <button
+                type="button"
+                onClick={handleCameraClick}
+                disabled={!canAttach}
+                aria-label={t.takePhotoCamera}
+                title={t.takePhotoCamera}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[#000000] dark:text-[#FFFFFF] cursor-pointer shrink-0 transition-colors touch-manipulation"
+              >
+                <Camera className="w-[18px] h-[18px] shrink-0" />
+              </button>
+            </div>
+
+            {onToggleRecording && (
+              <button
+                id="record-btn"
+                type="button"
+                onClick={onToggleRecording}
+                aria-label={isRecording ? t.stopRecording : t.startRecording}
+                title={isRecording ? t.stopRecording : t.startRecording}
+                className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-sm touch-manipulation ${
+                  isRecording
+                    ? "bg-[#DC2626] text-[#FFFFFF] border-0 ring-4 ring-[#EF4444]/35 animate-pulse"
+                    : "w-btn-secondary text-[#000000] dark:text-[#FFFFFF]"
+                }`}
+              >
+                {isRecording ? (
+                  <Square className="w-3.5 h-3.5 fill-current shrink-0" />
+                ) : (
+                  <Mic className="w-[18px] h-[18px] shrink-0" />
                 )}
-              </div>
+              </button>
             )}
 
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
-              placeholder={placeholder}
-              disabled={isMessageQuotaReached}
-              rows={2}
-              dir="auto"
-              aria-label={t.messageAria}
-              className="w-input w-full resize-none rounded-2xl border-0 px-2 py-1.5 text-[16px] sm:text-base disabled:opacity-50 focus:outline-none min-h-[60px] sm:min-h-[68px] max-h-40 overflow-y-auto leading-relaxed"
-            />
-
-            <div className="mt-2 flex items-center justify-between gap-2 pt-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={handleGalleryClick}
-                  disabled={!canAttach}
-                  aria-label={t.fromGallery}
-                  title={t.fromGallery}
-                  className="w-surface inline-flex items-center justify-center gap-1.5 rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[#000000] dark:text-[#FFFFFF] text-xs font-semibold min-h-[42px] px-3 cursor-pointer whitespace-nowrap transition-colors"
-                >
-                  <Images className="w-4 h-4 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
-                  <span className="hidden sm:inline">{t.fromGallery}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleCameraClick}
-                  disabled={!canAttach}
-                  aria-label={t.takePhotoCamera}
-                  title={t.takePhotoCamera}
-                  className="w-surface inline-flex items-center justify-center gap-1.5 rounded-full border border-[#E5E5E5] dark:border-[#2A2A2A] hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[#000000] dark:text-[#FFFFFF] text-xs font-semibold min-h-[42px] px-3 cursor-pointer whitespace-nowrap transition-colors"
-                >
-                  <Camera className="w-4 h-4 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
-                  <span className="hidden sm:inline">{t.takePhotoCamera}</span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                {onToggleRecording && (
-                  <button
-                    id="record-btn"
-                    type="button"
-                    onClick={onToggleRecording}
-                    aria-label={isRecording ? t.stopRecording : t.startRecording}
-                    title={isRecording ? t.stopRecording : t.startRecording}
-                    className={`w-[42px] h-[42px] sm:w-[44px] sm:h-[44px] rounded-full border-0 cursor-pointer shrink-0 flex items-center justify-center transition-all active:scale-95 shadow-sm touch-manipulation ${
-                      isRecording
-                        ? "bg-[#DC2626] ring-4 ring-[#EF4444]/40 animate-pulse"
-                        : "bg-[#EF4444] hover:brightness-110"
-                    }`}
-                  >
-                    <span
-                      className={`block transition-all ${
-                        isRecording
-                          ? "w-3.5 h-3.5 rounded-sm bg-[#FFFFFF]"
-                          : "w-3.5 h-3.5 rounded-full bg-[#FFFFFF]"
-                      }`}
-                    />
-                  </button>
-                )}
-
-                {onToggleCall && (
-                  <button
-                    id="call-btn"
-                    type="button"
-                    onClick={onToggleCall}
-                    disabled={isMessageQuotaReached}
-                    aria-label={inCall ? t.endCall : t.startCall}
-                    title={inCall ? t.endCall : t.startCall}
-                    className={`w-[42px] h-[42px] sm:w-[44px] sm:h-[44px] rounded-full border-0 text-[#FFFFFF] cursor-pointer shrink-0 flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 disabled:pointer-events-none shadow-sm touch-manipulation ${
-                      inCall
-                        ? "bg-[#EF4444] animate-pulse"
-                        : "bg-[#4CAF50] hover:brightness-105"
-                    }`}
-                  >
-                    <Phone className="w-5 h-5 shrink-0" />
-                  </button>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={!canSend}
-                  aria-label={t.send}
-                  className="w-btn-primary inline-flex items-center justify-center gap-1.5 rounded-full active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none font-bold text-sm sm:text-base min-h-[44px] px-4 sm:px-5 cursor-pointer whitespace-nowrap transition-all shrink-0 shadow-sm"
-                >
-                  <span>{t.send}</span>
-                  <ArrowUp className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
-                </button>
-              </div>
-            </div>
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label={t.send}
+              title={t.send}
+              className="w-btn-primary inline-flex items-center justify-center w-10 h-10 rounded-full active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-all shrink-0 shadow-sm touch-manipulation"
+            >
+              <ArrowUp className="w-5 h-5 stroke-[2.5]" />
+            </button>
           </div>
         </form>
 

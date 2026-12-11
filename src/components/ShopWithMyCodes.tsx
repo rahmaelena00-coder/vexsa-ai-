@@ -84,7 +84,7 @@ export const ShopWithMyCodes: React.FC = () => {
     <section
       dir="ltr"
       aria-label="Shop With My Codes"
-      className="mx-auto w-full max-w-3xl pt-2 pb-1"
+      className="w-full max-w-none pt-2 pb-1"
     >
       <div className="flex items-center justify-between gap-2 px-1 mb-2.5">
         <h2 className="font-display text-sm sm:text-base font-extrabold text-[#000000] dark:text-[#FFFFFF] inline-flex items-center gap-1.5 tracking-tight">

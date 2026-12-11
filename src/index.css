@@ -294,6 +294,139 @@
   }
 }
 
+/* Vexsa Rectangular Robot Face Animations */
+.vexsa-robot-eye {
+  transform-origin: center center;
+  will-change: transform;
+  animation: vexsa-robot-blink 4s ease-in-out infinite;
+}
+
+.vexsa-robot-eye-thinking {
+  transform-origin: center center;
+  will-change: transform, opacity;
+  animation: vexsa-robot-blink 4s ease-in-out infinite, vexsa-robot-think 1.4s ease-in-out infinite;
+}
+
+.vexsa-robot-mouth {
+  transform-origin: center center;
+  will-change: transform, opacity;
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.vexsa-robot-mouth-thinking {
+  animation: vexsa-robot-think 1.2s ease-in-out infinite;
+}
+
+.vexsa-robot-mouth-speaking {
+  transition: transform 48ms linear, border-radius 48ms linear;
+}
+
+.vexsa-robot-mouth-speaking[data-mouth-level="0"] {
+  transform: scaleY(0.85) scaleX(1);
+}
+
+.vexsa-robot-mouth-speaking[data-mouth-level="1"] {
+  transform: scaleY(1.45) scaleX(0.95);
+}
+
+.vexsa-robot-mouth-speaking[data-mouth-level="2"] {
+  transform: scaleY(2.1) scaleX(0.9);
+}
+
+.vexsa-robot-mouth-speaking[data-mouth-level="3"] {
+  transform: scaleY(2.85) scaleX(0.84);
+}
+
+.vexsa-robot-mouth-speaking[data-mouth-level="4"] {
+  transform: scaleY(3.5) scaleX(0.78);
+}
+
+.vexsa-robot-mouth-speaking[data-mouth-level="5"] {
+  transform: scaleY(4.15) scaleX(0.74);
+}
+
+@keyframes vexsa-robot-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95.5% {
+    transform: scaleY(0.06);
+  }
+  98.5% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes vexsa-robot-talk {
+  0%,
+  100% {
+    transform: scaleY(0.75) scaleX(0.95);
+    border-radius: 9999px;
+  }
+  25% {
+    transform: scaleY(2.6) scaleX(0.84);
+    border-radius: 9999px;
+  }
+  50% {
+    transform: scaleY(1.2) scaleX(1.02);
+    border-radius: 9999px;
+  }
+  75% {
+    transform: scaleY(3.1) scaleX(0.78);
+    border-radius: 9999px;
+  }
+}
+
+@keyframes vexsa-robot-talk-alt {
+  0%,
+  100% {
+    transform: scaleY(0.9) scaleX(0.98);
+    border-radius: 9999px;
+  }
+  35% {
+    transform: scaleY(3.35) scaleX(0.76);
+    border-radius: 9999px;
+  }
+  68% {
+    transform: scaleY(1.35) scaleX(1.04);
+    border-radius: 9999px;
+  }
+}
+
+@keyframes vexsa-robot-think {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vexsa-robot-eye,
+  .vexsa-robot-eye-thinking,
+  .vexsa-robot-mouth-thinking,
+  .vexsa-robot-mouth-speaking,
+  .vexsa-robot-mouth-speaking[data-syllable="1"] {
+    animation: none;
+  }
+
+  .vexsa-robot-mouth-speaking {
+    transform: scaleY(2.1) scaleX(0.86);
+  }
+}
+
+/* Soft edge fade on wider tablet/desktop screens so Vexsa blends seamlessly into the full-width room backdrop */
+@media (min-width: 640px) {
+  .vexsa-avatar-edge-mask {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000000 14%, #000000 86%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000000 14%, #000000 86%, transparent 100%);
+  }
+}
+
 /* Block any injected floating video or Picture-in-Picture overlay from covering buttons */
 video:not([data-vexsa-camera="true"]),
 [class*="pip" i]:not(#root):not([data-vexsa-splash-cover="true"]),
