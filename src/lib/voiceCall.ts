@@ -2144,16 +2144,15 @@ export function speakWithRobotVoice(
         if (activeAbortController === controller) {
           activeAbortController = null;
         }
-        options.onLoadingChange?.(true);
-        // Retry automatically after 1s until Zephyr successfully loads and plays
-        const stillActive = await waitCancelable(1200, myGeneration);
-        if (!stillActive) {
-          options.onLoadingChange?.(false);
-          return;
-        }
-        // Decrement loop index to retry this sentence
-        i--;
-        continue;
+        options.onLoadingChange?.(false);
+        emitMouthLevel(0);
+        options.onAmplitude?.(0);
+        speakWithFemaleDeviceFallback(sentence, myGeneration, () => {
+          if (myGeneration === speakGeneration) {
+            options.onEnd?.(true);
+          }
+        });
+        return;
       }
     }
 
