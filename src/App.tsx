@@ -71,7 +71,6 @@ import {
   resolveSpeechRecognitionLocale,
   ROBOT_VOICE_PITCH,
   ROBOT_VOICE_RATE,
-  speakWithRobotVoice,
   speakWithSulafat,
   stopSpeaking,
   unlockSpeechSynthesis,
@@ -1435,7 +1434,7 @@ export default function App() {
       setSpeechError(null);
       setLastVoiceReply(clean);
 
-      speakWithRobotVoice(clean, {
+      speakWithSulafat(clean, {
         lang: targetLocale,
         userText: userPromptText,
         pitch: ROBOT_VOICE_PITCH,

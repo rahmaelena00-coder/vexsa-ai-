@@ -158,9 +158,9 @@ function buildSulafatStylePrompt(
     "es-ES": "natural Spanish (es-ES)",
     "de-DE": "natural German (de-DE)",
   };
-  const safePitch = Number.isFinite(pitch) ? Math.min(1.25, Math.max(0.9, pitch)) : 1.0;
-  const safeRate = Number.isFinite(rate) ? Math.min(1.2, Math.max(0.85, rate)) : 1.0;
-  return `Speak in ${languageLabelMap[locale]} with Google Gemini TTS voice Sulafat: warm, soft, natural, Egyptian girly voice, speaking like a warm, friendly best friend at a steady natural pace around ${safeRate.toFixed(1)}x and natural pitch around ${safePitch.toFixed(1)}x. Read only the message text naturally without sounding robotic.`;
+  const safePitch = Number.isFinite(pitch) ? Math.min(1.15, Math.max(0.95, pitch)) : 1.0;
+  const safeRate = Number.isFinite(rate) ? Math.min(0.95, Math.max(0.75, rate)) : 0.85;
+  return `Speak in ${languageLabelMap[locale]} using Google Gemini TTS voice Sulafat. Style: warm, soft, natural, Egyptian girly voice. Tone: friendly, sweet, gentle, and loving, just like a caring big sister talking to a little girl. Speed: slow, calm, unhurried, and super clear for kids (around ${safeRate.toFixed(2)}x slow pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word softly, warmly, and clearly with gentle pauses so a child can understand easily, never rushed or robotic.`;
 }
 
 const IS_SERVERLESS = Boolean(
@@ -4518,71 +4518,6 @@ export function createApiApp(): express.Express {
     }
   });
 
-  function resolveFemaleTtsVoices(text: string, langHint?: unknown): string[] {
-    const hint = typeof langHint === "string" ? langHint.toLowerCase().trim() : "";
-
-    if (/[\u0600-\u06FF]/.test(text)) {
-      return ["ar-EG-SalmaNeural", "ar-SA-ZariyahNeural", "ar-AE-FatimaNeural"];
-    }
-    if (/[\u0400-\u04FF]/.test(text) || hint.startsWith("ru")) {
-      return ["ru-RU-SvetlanaNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (/[\u0900-\u097F]/.test(text) || hint.startsWith("hi")) {
-      return ["hi-IN-SwaraNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (/[\u3040-\u30FF]/.test(text) || hint.startsWith("ja")) {
-      return ["ja-JP-NanamiNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (/[\uAC00-\uD7AF]/.test(text) || hint.startsWith("ko")) {
-      return ["ko-KR-SunHiNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (/[\u4E00-\u9FFF]/.test(text) || hint.startsWith("zh")) {
-      return ["zh-CN-XiaoxiaoNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (/[\u0370-\u03FF]/.test(text) || hint.startsWith("el")) {
-      return ["el-GR-AthinaNeural", "en-US-AvaMultilingualNeural"];
-    }
-
-    const detectedLatin = detectLanguageFromText(text, "en");
-    if (detectedLatin === "tr" || hint.startsWith("tr")) {
-      return ["tr-TR-EmelNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (detectedLatin === "fr" || hint.startsWith("fr")) {
-      return ["fr-FR-DeniseNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (detectedLatin === "es" || hint.startsWith("es")) {
-      return ["es-ES-ElviraNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (detectedLatin === "de" || hint.startsWith("de")) {
-      return ["de-DE-KatjaNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (detectedLatin === "pt" || hint.startsWith("pt")) {
-      return ["pt-BR-FranciscaNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (detectedLatin === "it" || hint.startsWith("it")) {
-      return ["it-IT-ElsaNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (hint.startsWith("ar")) {
-      return ["ar-EG-SalmaNeural", "ar-SA-ZariyahNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (hint.startsWith("ur")) {
-      return ["ur-PK-UzmaNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (hint.startsWith("id")) {
-      return ["id-ID-GadisNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (hint.startsWith("nl")) {
-      return ["nl-NL-ColetteNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (hint.startsWith("pl")) {
-      return ["pl-PL-ZofiaNeural", "en-US-AvaMultilingualNeural"];
-    }
-    if (hint.startsWith("sv")) {
-      return ["sv-SE-SofieNeural", "en-US-AvaMultilingualNeural"];
-    }
-
-    return ["en-US-AvaMultilingualNeural", "en-US-JennyNeural"];
-  }
 
   // Zero-quota singleton client warm-up called once when the page opens
   app.get("/api/tts/warmup", (_req, res) => {
@@ -4613,8 +4548,8 @@ export function createApiApp(): express.Express {
   app.post("/api/tts/stream", async (req, res) => {
     const rawText = typeof req.body?.text === "string" ? req.body.text : "";
     const langHint = req.body?.lang;
-    const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.1;
-    const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 1.0;
+    const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.0;
+    const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 0.85;
     const cleanText = sanitizeTtsText(rawText);
 
     if (!cleanText) {
@@ -4623,7 +4558,7 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cacheKey = `sulafat-kids-v2|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
       const pcm = stripWavHeader(cached.buffer);
@@ -4793,8 +4728,8 @@ export function createApiApp(): express.Express {
   app.post("/api/tts", async (req, res) => {
     const rawText = typeof req.body?.text === "string" ? req.body.text : "";
     const langHint = req.body?.lang;
-    const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.1;
-    const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 1.0;
+    const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.0;
+    const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 0.85;
     const cleanText = sanitizeTtsText(rawText);
 
     if (!cleanText) {
@@ -4803,7 +4738,7 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cacheKey = `sulafat-kids-v2|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
       res.setHeader("Content-Type", cached.mimeType);

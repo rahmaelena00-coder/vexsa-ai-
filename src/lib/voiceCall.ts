@@ -50,9 +50,9 @@ export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
 export const FIXED_MULTILINGUAL_VOICE = "Sulafat";
 export const VOICE_PITCH = 1.0;
-export const VOICE_RATE = 1.0;
+export const VOICE_RATE = 0.85;
 export const ROBOT_VOICE_PITCH = 1.0;
-export const ROBOT_VOICE_RATE = 1.0;
+export const ROBOT_VOICE_RATE = 0.85;
 
 export const SPEECH_LANG_STORAGE_KEY = "vexsa_speech_language_v1";
 export const VOICE_LANG_CHANGED_EVENT = "vexsa-speech-lang-changed";
@@ -569,8 +569,6 @@ export function warmupSulafatVoice(): void {
   });
 }
 
-export const warmupZephyrVoice = warmupSulafatVoice;
-
 export function unlockSpeechSynthesis(): void {
   if (typeof window === "undefined") return;
   userHasInteracted = true;
@@ -999,7 +997,7 @@ function playWavViaHtmlAudio(
     }
     const durMs =
       Number.isFinite(audio.duration) && audio.duration > 0
-        ? Math.ceil((audio.duration / Math.max(0.5, rate)) * 1000) + 5000
+        ? Math.ceil(audio.duration * 1000) + 5000
         : 120_000;
     if (safetyTimer !== null) window.clearTimeout(safetyTimer);
     safetyTimer = window.setTimeout(() => finish(true), durMs);
@@ -1015,7 +1013,7 @@ function playWavViaHtmlAudio(
 
   audio.muted = false;
   audio.volume = 1;
-  audio.playbackRate = Number.isFinite(rate) ? rate : ROBOT_VOICE_RATE;
+  audio.playbackRate = 1.0;
   audio.src = blobUrl;
 
   const playPromise = audio.play();
@@ -1098,7 +1096,7 @@ function playDecodedClipWithLipSync(
       stopActiveBufferSource();
       const source = ctx.createBufferSource();
       source.buffer = decoded;
-      source.playbackRate.value = safeRate;
+      source.playbackRate.value = 1.0;
       source.connect(ctx.destination);
       activeBufferSource = source;
 
@@ -1141,7 +1139,7 @@ function playDecodedClipWithLipSync(
 
       // Generous hardware-drain safety margin so the ending syllable is never cut off;
       // source.onended is the primary completion trigger.
-      const durMs = Math.ceil((duration / safeRate) * 1000) + 5000;
+      const durMs = Math.ceil(duration * 1000) + 5000;
       safetyTimer = window.setTimeout(() => finish(true), durMs);
       robotSpeechTimers.push(safetyTimer);
 
@@ -1153,7 +1151,7 @@ function playDecodedClipWithLipSync(
         if (ctx.state === "suspended") {
           void ctx.resume().catch(() => {});
         }
-        const elapsed = Math.max(0, (ctx.currentTime - startedAt) * safeRate);
+        const elapsed = Math.max(0, ctx.currentTime - startedAt);
         if (elapsed >= duration) {
           emitMouthLevel(0);
           options.onAmplitude?.(0);
@@ -1388,8 +1386,6 @@ function fetchSulafatSentenceOnce(
   })();
 }
 
-const fetchZephyrSentenceOnce = fetchSulafatSentenceOnce;
-
 function prefetchSentenceClip(
   sentence: string,
   targetLocale: string,
@@ -1611,7 +1607,7 @@ async function streamSulafatSentenceAndPlay(
           options.onAmplitude?.(0);
           return;
         }
-        const elapsed = Math.max(0, (ctx.currentTime - streamStartedAt) * safeRate);
+        const elapsed = Math.max(0, ctx.currentTime - streamStartedAt);
         const frameIdx = Math.floor(elapsed * ENVELOPE_FPS);
         const level = frameIdx >= 0 && frameIdx < liveEnvelope.length ? liveEnvelope[frameIdx] : 0;
         emitMouthLevel(level);
@@ -1688,7 +1684,7 @@ async function streamSulafatSentenceAndPlay(
 
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
-      source.playbackRate.value = safeRate;
+      source.playbackRate.value = 1.0;
       source.connect(ctx.destination);
       activeStreamSources.add(source);
       source.onended = () => {
@@ -1712,7 +1708,7 @@ async function streamSulafatSentenceAndPlay(
         startLiveLipSync();
       }
       source.start(startAt);
-      nextStartTime = startAt + audioBuffer.duration / safeRate;
+      nextStartTime = startAt + audioBuffer.duration;
       lastSource = source;
     }
 
@@ -2020,8 +2016,6 @@ export function speakWithSulafat(
 ): void {
   speakWithRobotVoice(text, options);
 }
-
-export const speakWithZephyr = speakWithSulafat;
 
 export function speakReply(text: string, onDone?: () => void): void {
   speakWithSulafat(text, {
