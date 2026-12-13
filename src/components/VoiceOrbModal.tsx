@@ -10,8 +10,7 @@ import {
   VoiceOrbMood,
   WORLD_SPEECH_LANGUAGES,
 } from "../lib/voiceCall";
-
-const VEXSA_CALL_AVATAR_SRC = "/assets/aistudio/elena_cafe_avatar.jpg";
+import { TalkingAvatarCanvas } from "./TalkingAvatarCanvas";
 
 interface VoiceOrbModalProps {
   open: boolean;
@@ -229,19 +228,16 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
 
       {/* Top Bar: Vexsa Identity + Live 00:00 Call Timer + Language Selector */}
       <div className="relative z-10 w-full max-w-md flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="inline-flex items-center justify-center w-2.5 h-2.5 rounded-full bg-[#2EFF9A] shadow-[0_0_10px_#2EFF9A] animate-pulse shrink-0" />
-          <div className="min-w-0">
-            <p className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#FFFFFF] truncate">
-              {t.brandName}
-            </p>
-            <p
-              data-testid="call-timer"
-              className="text-sm font-mono font-bold tabular-nums text-[#2EFF9A]"
-            >
-              {formatTimerSeconds(callSeconds)}
-            </p>
-          </div>
+        <div className="min-w-0">
+          <p className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#FFFFFF] truncate">
+            {t.brandName}
+          </p>
+          <p
+            data-testid="call-timer"
+            className="text-sm font-mono font-bold tabular-nums text-[#2EFF9A]"
+          >
+            {formatTimerSeconds(callSeconds)}
+          </p>
         </div>
 
         <div className="inline-flex items-center gap-1.5 rounded-full bg-[#18181B] border border-[#27272A] px-3 py-1.5 text-xs text-[#FFFFFF] shrink-0">
@@ -266,7 +262,7 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
         </div>
       </div>
 
-      {/* Center Stage: Big Vexsa Avatar + Animated Speaking Wave + Subtitles */}
+      {/* Center Stage: Big Live Talking Vexsa Avatar + Animated Speaking Wave + Subtitles */}
       <div className="relative z-10 flex flex-col items-center justify-center text-center max-w-md w-full space-y-5 my-auto">
         <button
           type="button"
@@ -275,12 +271,14 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
           className="group relative bg-transparent border-0 p-1 cursor-pointer focus:outline-none touch-manipulation"
         >
           <div
-            className={`w-44 h-44 sm:w-52 sm:h-52 rounded-full overflow-hidden bg-[#18181B] transition-all duration-300 ${avatarRingClass}`}
+            className={`w-48 h-48 sm:w-56 sm:h-56 rounded-full overflow-hidden bg-[#18181B] transition-all duration-300 ${avatarRingClass}`}
           >
-            <img
-              src={VEXSA_CALL_AVATAR_SRC}
+            <TalkingAvatarCanvas
+              variant="call"
+              isSpeaking={mood === "speaking"}
+              isThinking={mood === "thinking"}
+              isMuted={isSpeakerMuted}
               alt={t.brandName}
-              className="w-full h-full object-cover object-[50%_24%] select-none block"
             />
           </div>
         </button>

@@ -66,7 +66,6 @@ import {
   detectUserMessageSpeechLocale,
   getSpeechRecognitionConstructor,
   getVoiceLanguagePromptLabel,
-  hasUserInteracted,
   installGlobalAudioUnlock,
   resolveSpeechRecognitionLocale,
   ROBOT_VOICE_PITCH,
@@ -3737,30 +3736,6 @@ export default function App() {
             </div>
           </div>
         </header>
-
-        {/* Big prominent top audio unlock banner when user hasn't interacted yet */}
-        {!hasUserInteracted() && (
-          <div className="w-full bg-[#111111] text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0 shadow-md">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="text-xl shrink-0">🔊</span>
-              <p dir="auto" className="text-xs sm:text-sm font-bold tracking-wide truncate">
-                {language === "ar"
-                  ? "دوسي هنا عشان فيكسا تتكلم وتسمعي صوتها"
-                  : "Tap here to enable Vexsa's voice"}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                unlockSpeechSynthesis();
-                handleTestVexsaVoice();
-              }}
-              className="rounded-full bg-white text-[#111111] font-extrabold text-xs px-4 py-2 min-h-[36px] shadow hover:bg-[#EAECEF] cursor-pointer whitespace-nowrap shrink-0 transition-transform active:scale-95 touch-manipulation"
-            >
-              {language === "ar" ? "تفعيل الصوت" : "Enable Voice"}
-            </button>
-          </div>
-        )}
 
         {/* Rectangular Robot Face at the top of the Vexsa page */}
         <VexsaRobotFace

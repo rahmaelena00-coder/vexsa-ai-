@@ -102,11 +102,21 @@ let globalUnlockInstalled = false;
 let voiceWarmupStarted = false;
 let pendingBlockedResume: (() => void) | null = null;
 let activeBlobUrl: string | null = null;
+export interface AvatarViseme {
+  open: number;
+  spread: number;
+  round: number;
+  emphasis: number;
+}
+
+const ZERO_VISEME: AvatarViseme = { open: 0, spread: 0, round: 0, emphasis: 0 };
+
 interface CachedSpeechClip {
   buffer: ArrayBuffer;
   mimeType: string;
   blobUrl: string;
   envelope: number[];
+  visemes: AvatarViseme[];
 }
 const MAX_CLIENT_CLIP_CACHE = 30;
 const cachedSpeechClips = new Map<string, CachedSpeechClip>();
@@ -116,7 +126,9 @@ let activeLipSyncRaf: number | null = null;
 let robotSpeechTimers: number[] = [];
 let speakGeneration = 0;
 let currentMouthLevel = 0;
+let currentAvatarViseme: AvatarViseme = ZERO_VISEME;
 const mouthLevelListeners = new Set<(level: number) => void>();
+const visemeListeners = new Set<(viseme: AvatarViseme) => void>();
 
 function getOrCreateAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -137,11 +149,42 @@ function getOrCreateAudioContext(): AudioContext | null {
   }
 }
 
-function emitMouthLevel(level: number): void {
+function clampUnit(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function computeAcousticViseme(open: number, rms: number, diffRms: number, zcr: number): AvatarViseme {
+  if (open <= 0.008 || rms <= 0.002) {
+    return ZERO_VISEME;
+  }
+  const hfRatio = diffRms / Math.max(0.004, rms);
+  const bright = clampUnit((hfRatio - 0.22) * 1.4 + zcr * 0.55);
+  return {
+    open: clampUnit(open),
+    spread: clampUnit(open * (0.24 + 0.76 * bright)),
+    round: clampUnit(open * (1 - bright) * 0.92),
+    emphasis: clampUnit((open - 0.25) * 1.35),
+  };
+}
+
+function emitMouthLevel(level: number, viseme?: AvatarViseme): void {
   const clamped = level <= 0.005 ? 0 : Math.min(1, level);
   currentMouthLevel = clamped;
+  const resolvedViseme: AvatarViseme =
+    clamped === 0
+      ? ZERO_VISEME
+      : viseme ?? {
+          open: clamped,
+          spread: clampUnit(clamped * 0.58),
+          round: clampUnit(clamped * 0.28),
+          emphasis: clampUnit((clamped - 0.25) * 1.3),
+        };
+  currentAvatarViseme = resolvedViseme;
   for (const listener of mouthLevelListeners) {
     listener(clamped);
+  }
+  for (const listener of visemeListeners) {
+    listener(resolvedViseme);
   }
 }
 
@@ -150,6 +193,14 @@ export function subscribeRobotMouthLevel(listener: (level: number) => void): () 
   listener(currentMouthLevel);
   return () => {
     mouthLevelListeners.delete(listener);
+  };
+}
+
+export function subscribeAvatarViseme(listener: (viseme: AvatarViseme) => void): () => void {
+  visemeListeners.add(listener);
+  listener(currentAvatarViseme);
+  return () => {
+    visemeListeners.delete(listener);
   };
 }
 
@@ -235,14 +286,17 @@ function clearRobotSpeechTimers(): void {
   robotSpeechTimers = [];
 }
 
-function extractWavAmplitudeEnvelope(buffer: ArrayBuffer, fps = 24): number[] {
-  if (buffer.byteLength < 44) return [];
+function extractWavAcousticAnalysis(
+  buffer: ArrayBuffer,
+  fps = 24
+): { envelope: number[]; visemes: AvatarViseme[] } {
+  if (buffer.byteLength < 44) return { envelope: [], visemes: [] };
   const view = new DataView(buffer);
   const riff =
     String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
   const wave =
     String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11));
-  if (riff !== "RIFF" || wave !== "WAVE") return [];
+  if (riff !== "RIFF" || wave !== "WAVE") return { envelope: [], visemes: [] };
 
   let sampleRate = 24000;
   let numChannels = 1;
@@ -271,19 +325,26 @@ function extractWavAmplitudeEnvelope(buffer: ArrayBuffer, fps = 24): number[] {
     offset += 8 + chunkSize + (chunkSize % 2);
   }
 
-  if (dataOffset < 0 || dataSize <= 0 || bitsPerSample !== 16) return [];
+  if (dataOffset < 0 || dataSize <= 0 || bitsPerSample !== 16) {
+    return { envelope: [], visemes: [] };
+  }
 
   const bytesPerFrame = numChannels * 2;
   const totalSamples = Math.floor(dataSize / bytesPerFrame);
   const samplesPerBucket = Math.max(1, Math.floor(sampleRate / fps));
   const bucketCount = Math.ceil(totalSamples / samplesPerBucket);
   const rawLevels: number[] = new Array(bucketCount);
+  const rawDiffRms: number[] = new Array(bucketCount);
+  const rawZcr: number[] = new Array(bucketCount);
   let peak = 0.001;
 
   for (let b = 0; b < bucketCount; b++) {
     const startSample = b * samplesPerBucket;
     const endSample = Math.min(totalSamples, startSample + samplesPerBucket);
     let sumSq = 0;
+    let diffSq = 0;
+    let signFlips = 0;
+    let prev = 0;
     let count = 0;
     const step = Math.max(1, Math.floor((endSample - startSample) / 64));
     for (let s = startSample; s < endSample; s += step) {
@@ -291,30 +352,48 @@ function extractWavAmplitudeEnvelope(buffer: ArrayBuffer, fps = 24): number[] {
       if (bytePos + 1 >= buffer.byteLength) break;
       const sample = view.getInt16(bytePos, true) / 32768;
       sumSq += sample * sample;
+      if (count > 0) {
+        const d = sample - prev;
+        diffSq += d * d;
+        if ((sample >= 0) !== (prev >= 0)) signFlips += 1;
+      }
+      prev = sample;
       count += 1;
     }
     const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
     rawLevels[b] = rms;
+    rawDiffRms[b] = count > 1 ? Math.sqrt(diffSq / (count - 1)) : 0;
+    rawZcr[b] = count > 1 ? signFlips / (count - 1) : 0;
     if (rms > peak) peak = rms;
   }
 
-  // Soft-compress so everyday conversational syllables open Vexsa's mouth expressively
   const normBase = Math.max(peak * 0.78, 0.04);
-  return rawLevels.map((val) => {
-    const normalized = Math.min(1, val / normBase);
-    return normalized < 0.08 ? 0 : Math.pow(normalized, 0.72);
-  });
+  const envelope: number[] = new Array(bucketCount);
+  const visemes: AvatarViseme[] = new Array(bucketCount);
+  for (let i = 0; i < bucketCount; i++) {
+    const rms = rawLevels[i];
+    const normalized = Math.min(1, rms / normBase);
+    const open = normalized < 0.08 ? 0 : Math.pow(normalized, 0.72);
+    envelope[i] = open;
+    visemes[i] = computeAcousticViseme(open, rms, rawDiffRms[i], rawZcr[i]);
+  }
+  return { envelope, visemes };
 }
 
-function extractAudioBufferEnvelope(audioBuffer: AudioBuffer, fps = 24): number[] {
+function extractAudioBufferAcousticAnalysis(
+  audioBuffer: AudioBuffer,
+  fps = 24
+): { envelope: number[]; visemes: AvatarViseme[] } {
   if (!audioBuffer || audioBuffer.length === 0 || audioBuffer.numberOfChannels === 0) {
-    return [];
+    return { envelope: [], visemes: [] };
   }
   const channel = audioBuffer.getChannelData(0);
   const sampleRate = Math.max(8000, audioBuffer.sampleRate || 24000);
   const samplesPerBucket = Math.max(1, Math.floor(sampleRate / fps));
   const bucketCount = Math.ceil(channel.length / samplesPerBucket);
   const rawLevels: number[] = new Array(bucketCount);
+  const rawDiffRms: number[] = new Array(bucketCount);
+  const rawZcr: number[] = new Array(bucketCount);
   let peak = 0.001;
 
   for (let b = 0; b < bucketCount; b++) {
@@ -322,22 +401,39 @@ function extractAudioBufferEnvelope(audioBuffer: AudioBuffer, fps = 24): number[
     const endSample = Math.min(channel.length, startSample + samplesPerBucket);
     const step = Math.max(1, Math.floor((endSample - startSample) / 64));
     let sumSq = 0;
+    let diffSq = 0;
+    let signFlips = 0;
+    let prev = 0;
     let count = 0;
     for (let s = startSample; s < endSample; s += step) {
       const sample = channel[s];
       sumSq += sample * sample;
+      if (count > 0) {
+        const d = sample - prev;
+        diffSq += d * d;
+        if ((sample >= 0) !== (prev >= 0)) signFlips += 1;
+      }
+      prev = sample;
       count += 1;
     }
     const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
     rawLevels[b] = rms;
+    rawDiffRms[b] = count > 1 ? Math.sqrt(diffSq / (count - 1)) : 0;
+    rawZcr[b] = count > 1 ? signFlips / (count - 1) : 0;
     if (rms > peak) peak = rms;
   }
 
   const normBase = Math.max(peak * 0.78, 0.04);
-  return rawLevels.map((val) => {
-    const normalized = Math.min(1, val / normBase);
-    return normalized < 0.08 ? 0 : Math.pow(normalized, 0.72);
-  });
+  const envelope: number[] = new Array(bucketCount);
+  const visemes: AvatarViseme[] = new Array(bucketCount);
+  for (let i = 0; i < bucketCount; i++) {
+    const rms = rawLevels[i];
+    const normalized = Math.min(1, rms / normBase);
+    const open = normalized < 0.08 ? 0 : Math.pow(normalized, 0.72);
+    envelope[i] = open;
+    visemes[i] = computeAcousticViseme(open, rms, rawDiffRms[i], rawZcr[i]);
+  }
+  return { envelope, visemes };
 }
 
 function decodeAudioDataSafe(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
@@ -491,7 +587,8 @@ function setCachedSpeechClip(
   buffer: ArrayBuffer,
   mimeType: string,
   blobUrl: string,
-  envelope: number[]
+  envelope: number[],
+  visemes: AvatarViseme[]
 ): void {
   const existing = cachedSpeechClips.get(key);
   if (existing && existing.blobUrl !== blobUrl) {
@@ -502,7 +599,7 @@ function setCachedSpeechClip(
     }
     cachedSpeechClips.delete(key);
   }
-  cachedSpeechClips.set(key, { buffer, mimeType, blobUrl, envelope });
+  cachedSpeechClips.set(key, { buffer, mimeType, blobUrl, envelope, visemes });
   while (cachedSpeechClips.size > MAX_CLIENT_CLIP_CACHE) {
     const oldestKey = cachedSpeechClips.keys().next().value;
     if (oldestKey === undefined) break;
@@ -882,6 +979,7 @@ export interface RobotSpeechOptions {
 function playWavViaHtmlAudio(
   blobUrl: string,
   envelope: number[],
+  visemes: AvatarViseme[],
   words: string[],
   rate: number,
   myGeneration: number,
@@ -947,17 +1045,19 @@ function playWavViaHtmlAudio(
       }
       const now = performance.now();
       let level = 0;
+      let viseme: AvatarViseme | undefined;
       if (envelope.length > 0) {
         const frameIdx = Math.min(
           envelope.length - 1,
           Math.max(0, Math.floor(audio.currentTime * ENVELOPE_FPS))
         );
         level = envelope[frameIdx] ?? 0;
+        viseme = visemes[frameIdx];
       } else {
         const t = now * 0.015;
         level = Math.max(0, Math.min(1, 0.45 + 0.35 * Math.sin(t) + 0.2 * Math.sin(t * 2.3)));
       }
-      emitMouthLevel(level);
+      emitMouthLevel(level, viseme);
       options.onAmplitude?.(level);
 
       if (words.length > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
@@ -1035,6 +1135,7 @@ function playDecodedClipWithLipSync(
   mimeType: string,
   blobUrl: string,
   envelope: number[],
+  visemes: AvatarViseme[],
   words: string[],
   rate: number,
   myGeneration: number,
@@ -1050,6 +1151,7 @@ function playDecodedClipWithLipSync(
         mimeType,
         blobUrl,
         envelope,
+        visemes,
         words,
         safeRate,
         nextGen,
@@ -1090,8 +1192,12 @@ function playDecodedClipWithLipSync(
       const decoded = await decodeAudioDataSafe(ctx, arrayBuffer.slice(0));
       if (myGeneration !== speakGeneration) return;
 
-      const activeEnvelope =
-        envelope.length > 0 ? envelope : extractAudioBufferEnvelope(decoded, 24);
+      const fallbackAnalysis =
+        envelope.length > 0 && visemes.length > 0
+          ? { envelope, visemes }
+          : extractAudioBufferAcousticAnalysis(decoded, 24);
+      const activeEnvelope = fallbackAnalysis.envelope;
+      const activeVisemes = fallbackAnalysis.visemes;
 
       stopActiveBufferSource();
       const source = ctx.createBufferSource();
@@ -1160,17 +1266,19 @@ function playDecodedClipWithLipSync(
         }
         const now = performance.now();
         let level = 0;
+        let viseme: AvatarViseme | undefined;
         if (activeEnvelope.length > 0) {
           const frameIdx = Math.min(
             activeEnvelope.length - 1,
             Math.max(0, Math.floor(elapsed * ENVELOPE_FPS))
           );
           level = activeEnvelope[frameIdx] ?? 0;
+          viseme = activeVisemes[frameIdx];
         } else {
           const t = now * 0.015;
           level = Math.max(0, Math.min(1, 0.45 + 0.35 * Math.sin(t) + 0.2 * Math.sin(t * 2.3)));
         }
-        emitMouthLevel(level);
+        emitMouthLevel(level, viseme);
         options.onAmplitude?.(level);
 
         if (words.length > 0 && duration > 0) {
@@ -1206,6 +1314,7 @@ function playDecodedClipWithLipSync(
   playWavViaHtmlAudio(
     blobUrl,
     envelope,
+    visemes,
     words,
     safeRate,
     myGeneration,
@@ -1367,15 +1476,16 @@ function fetchSulafatSentenceOnce(
         return { clip: null, retryAfterMs: 600, fatal: false };
       }
 
-      const envelope = extractWavAmplitudeEnvelope(arrayBuffer, 24);
+      const { envelope, visemes } = extractWavAcousticAnalysis(arrayBuffer, 24);
       const audioBlob = new Blob([arrayBuffer], { type: contentType });
       const blobUrl = URL.createObjectURL(audioBlob);
-      setCachedSpeechClip(clipKey, arrayBuffer, contentType, blobUrl, envelope);
+      setCachedSpeechClip(clipKey, arrayBuffer, contentType, blobUrl, envelope, visemes);
       const saved = cachedSpeechClips.get(clipKey) ?? {
         buffer: arrayBuffer,
         mimeType: contentType,
         blobUrl,
         envelope,
+        visemes,
       };
       return { clip: saved, retryAfterMs: 0, fatal: false };
     } catch {
@@ -1435,6 +1545,7 @@ function playSingleClipPromise(
       clip.mimeType,
       clip.blobUrl,
       clip.envelope,
+      clip.visemes,
       words,
       rate,
       myGeneration,
@@ -1591,6 +1702,7 @@ async function streamSulafatSentenceAndPlay(
     const ENVELOPE_FPS = 24;
     const samplesPerBucket = Math.max(1, Math.floor(sampleRate / ENVELOPE_FPS));
     const liveEnvelope: number[] = [];
+    const liveVisemes: AvatarViseme[] = [];
     const rawPcmChunks: Uint8Array[] = [];
     let carryByte: number | null = null;
     let streamStartedAt = 0;
@@ -1610,7 +1722,8 @@ async function streamSulafatSentenceAndPlay(
         const elapsed = Math.max(0, ctx.currentTime - streamStartedAt);
         const frameIdx = Math.floor(elapsed * ENVELOPE_FPS);
         const level = frameIdx >= 0 && frameIdx < liveEnvelope.length ? liveEnvelope[frameIdx] : 0;
-        emitMouthLevel(level);
+        const viseme = frameIdx >= 0 && frameIdx < liveVisemes.length ? liveVisemes[frameIdx] : undefined;
+        emitMouthLevel(level, viseme);
         options.onAmplitude?.(level);
         const now = performance.now();
         if (level > 0.48 && now - lastSyllablePeak > 150) {
@@ -1667,19 +1780,33 @@ async function streamSulafatSentenceAndPlay(
         channel[i] = view.getInt16(i * 2, true) / 32768;
       }
 
-      // Append live RMS envelope buckets for smooth synced lip movement
+      // Append live RMS + spectral viseme buckets for realistic synced articulation
       for (let start = 0; start < sampleCount; start += samplesPerBucket) {
         const end = Math.min(sampleCount, start + samplesPerBucket);
         const step = Math.max(1, Math.floor((end - start) / 48));
         let sumSq = 0;
+        let diffSq = 0;
+        let signFlips = 0;
+        let prev = 0;
         let count = 0;
         for (let s = start; s < end; s += step) {
-          sumSq += channel[s] * channel[s];
+          const sample = channel[s];
+          sumSq += sample * sample;
+          if (count > 0) {
+            const d = sample - prev;
+            diffSq += d * d;
+            if ((sample >= 0) !== (prev >= 0)) signFlips += 1;
+          }
+          prev = sample;
           count += 1;
         }
         const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+        const diffRms = count > 1 ? Math.sqrt(diffSq / (count - 1)) : 0;
+        const zcr = count > 1 ? signFlips / (count - 1) : 0;
         const normalized = Math.min(1, rms / 0.16);
-        liveEnvelope.push(normalized < 0.08 ? 0 : Math.pow(normalized, 0.72));
+        const open = normalized < 0.08 ? 0 : Math.pow(normalized, 0.72);
+        liveEnvelope.push(open);
+        liveVisemes.push(computeAcousticViseme(open, rms, diffRms, zcr));
       }
 
       const source = ctx.createBufferSource();
@@ -1724,9 +1851,9 @@ async function streamSulafatSentenceAndPlay(
     try {
       const clipKey = makeClipKey(sentence, targetLocale, pitch, safeRate);
       const wavBuffer = encodePcmToWavBuffer(rawPcmChunks, sampleRate);
-      const envelope = extractWavAmplitudeEnvelope(wavBuffer, 24);
+      const { envelope, visemes } = extractWavAcousticAnalysis(wavBuffer, 24);
       const blobUrl = URL.createObjectURL(new Blob([wavBuffer], { type: "audio/wav" }));
-      setCachedSpeechClip(clipKey, wavBuffer, "audio/wav", blobUrl, envelope);
+      setCachedSpeechClip(clipKey, wavBuffer, "audio/wav", blobUrl, envelope, visemes);
     } catch {
       // Caching is best-effort
     }
