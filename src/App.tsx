@@ -659,6 +659,7 @@ export default function App() {
   const [inCall, setInCall] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
   const [isCallMuted, setIsCallMuted] = useState(false);
+  const [isSpeakerMuted, setIsSpeakerMuted] = useState(false);
   const [isCallListening, setIsCallListening] = useState(false);
   const [isCallSpeaking, setIsCallSpeaking] = useState(false);
   const [callTranscript, setCallTranscript] = useState("");
@@ -674,6 +675,7 @@ export default function App() {
 
   const inCallRef = useRef(false);
   const isCallMutedRef = useRef(false);
+  const isSpeakerMutedRef = useRef(false);
   const isSpeakingRef = useRef(false);
   const isLoadingRef = useRef(false);
   const sendingVoiceTurnRef = useRef(false);
@@ -700,6 +702,9 @@ export default function App() {
       customAudio?: MessageAudio
     ) => Promise<void>
   >(async () => {});
+  const speakFromRobotFaceRef = useRef<
+    (replyText: string, userPromptText: string, onComplete?: () => void) => void
+  >(() => {});
 
   useEffect(() => {
     languageRef.current = language;
@@ -758,10 +763,12 @@ export default function App() {
   const endCall = useCallback(() => {
     inCallRef.current = false;
     isCallMutedRef.current = false;
+    isSpeakerMutedRef.current = false;
     isSpeakingRef.current = false;
     sendingVoiceTurnRef.current = false;
     setInCall(false);
     setIsCallMuted(false);
+    setIsSpeakerMuted(false);
     setCallSeconds(0);
     setIsCallListening(false);
     setIsCallSpeaking(false);
@@ -783,7 +790,7 @@ export default function App() {
     }
     const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
     if (!SpeechRecognitionCtor) {
-      endCall();
+      setIsCallListening(false);
       return;
     }
 
@@ -865,9 +872,7 @@ export default function App() {
       setIsCallListening(true);
       recognition.start();
     } catch {
-      if (inCallRef.current) {
-        endCall();
-      }
+      setIsCallListening(false);
     }
   }, [endCall, stopCallRecognition]);
 
@@ -876,23 +881,31 @@ export default function App() {
       endCall();
       return;
     }
-    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
-    if (!SpeechRecognitionCtor) {
-      setAttachError(UI_TRANSLATIONS[languageRef.current].callUnsupported);
-      return;
-    }
     unlockSpeechSynthesis();
+    warmupSulafatVoice();
     inCallRef.current = true;
     isCallMutedRef.current = false;
+    isSpeakerMutedRef.current = false;
     isSpeakingRef.current = false;
     sendingVoiceTurnRef.current = false;
     setInCall(true);
     setIsCallMuted(false);
+    setIsSpeakerMuted(false);
     setCallSeconds(0);
-    setIsCallSpeaking(false);
+    setIsCallSpeaking(true);
     setCallTranscript("");
     setLastVoiceReply("");
-    startCallListening();
+
+    const callGreeting =
+      languageRef.current === "ar"
+        ? "أهلاً يا روحي، أنا معاكي، احكيلي!"
+        : "Hey sweetie, I'm listening! Tell me everything.";
+    speakFromRobotFaceRef.current(callGreeting, callGreeting, () => {
+      setIsCallSpeaking(false);
+      if (inCallRef.current && !isCallMutedRef.current && !isLoadingRef.current) {
+        startCallListening();
+      }
+    });
   }, [endCall, startCallListening]);
 
   const handleToggleCallMute = useCallback(() => {
@@ -907,6 +920,23 @@ export default function App() {
       startCallListening();
     }
   }, [startCallListening, stopCallRecognition]);
+
+  const handleToggleCallSpeaker = useCallback(() => {
+    if (!inCallRef.current) return;
+    const nextMuted = !isSpeakerMutedRef.current;
+    isSpeakerMutedRef.current = nextMuted;
+    setIsSpeakerMuted(nextMuted);
+    if (nextMuted) {
+      stopSpeaking();
+      isSpeakingRef.current = false;
+      setIsVoiceLoading(false);
+      setIsRobotSpeaking(false);
+      setIsCallSpeaking(false);
+      if (!isCallMutedRef.current && !isLoadingRef.current) {
+        startCallListening();
+      }
+    }
+  }, [startCallListening]);
 
   const handleTalkBtnClick = useCallback(() => {
     if (!inCallRef.current) {
@@ -1434,6 +1464,14 @@ export default function App() {
       setSpeechError(null);
       setLastVoiceReply(clean);
 
+      if (inCallRef.current && isSpeakerMutedRef.current) {
+        isSpeakingRef.current = false;
+        setIsVoiceLoading(false);
+        setIsRobotSpeaking(false);
+        onComplete?.();
+        return;
+      }
+
       speakWithSulafat(clean, {
         lang: targetLocale,
         userText: userPromptText,
@@ -1471,6 +1509,7 @@ export default function App() {
     },
     []
   );
+  speakFromRobotFaceRef.current = speakFromRobotFace;
 
   useEffect(() => {
     warmupSulafatVoice();
@@ -4260,14 +4299,14 @@ export default function App() {
         mood={orbMood}
         callSeconds={callSeconds}
         isMuted={isCallMuted}
-        isRecording={isRecording}
-        recordingSeconds={recordingSeconds}
+        isSpeakerMuted={isSpeakerMuted}
+        isSpeechSupported={Boolean(getSpeechRecognitionConstructor())}
         transcript={callTranscript}
         lastReply={lastVoiceReply}
         isRtl={isRtl}
         t={t}
         onToggleMute={handleToggleCallMute}
-        onToggleRecording={() => void handleToggleRecording()}
+        onToggleSpeaker={handleToggleCallSpeaker}
         onTalkClick={handleTalkBtnClick}
         onEndCall={endCall}
         onLanguagePreferenceChange={() => {

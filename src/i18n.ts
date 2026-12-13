@@ -169,6 +169,8 @@ export interface UiStrings {
   mute: string;
   unmute: string;
   callMuted: string;
+  speakerOn: string;
+  speakerOff: string;
   startRecording: string;
   stopRecording: string;
   recordingLabel: string;
@@ -338,6 +340,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     mute: "كتم الصوت",
     unmute: "إلغاء الكتم",
     callMuted: "الميكروفون مكتوم",
+    speakerOn: "السماعة مفتوحة",
+    speakerOff: "السماعة مكتومة",
     startRecording: "بدء التسجيل",
     stopRecording: "إيقاف التسجيل",
     recordingLabel: "جاري التسجيل",
@@ -529,6 +533,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     mute: "Mute",
     unmute: "Unmute",
     callMuted: "Microphone muted",
+    speakerOn: "Speaker",
+    speakerOff: "Speaker off",
     startRecording: "Record conversation",
     stopRecording: "Stop recording",
     recordingLabel: "Recording",
@@ -720,6 +726,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     mute: "Muet",
     unmute: "Réactiver",
     callMuted: "Microphone coupé",
+    speakerOn: "Haut-parleur",
+    speakerOff: "Son coupé",
     startRecording: "Enregistrer",
     stopRecording: "Arrêter l'enregistrement",
     recordingLabel: "Enregistrement",
@@ -911,6 +919,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     mute: "Silenciar",
     unmute: "Activar sonido",
     callMuted: "Micrófono silenciado",
+    speakerOn: "Altavoz",
+    speakerOff: "Altavoz apagado",
     startRecording: "Grabar audio",
     stopRecording: "Detener grabación",
     recordingLabel: "Grabando",
@@ -1101,6 +1111,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     mute: "Stumm",
     unmute: "Ton an",
     callMuted: "Mikrofon stumm",
+    speakerOn: "Lautsprecher",
+    speakerOff: "Ton aus",
     startRecording: "Aufnehmen",
     stopRecording: "Aufnahme stoppen",
     recordingLabel: "Aufnahme",
@@ -1291,6 +1303,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     mute: "Mudo",
     unmute: "Ativar som",
     callMuted: "Microfone mudo",
+    speakerOn: "Viva-voz",
+    speakerOff: "Som desligado",
     startRecording: "Gravar áudio",
     stopRecording: "Parar gravação",
     recordingLabel: "Gravando",
@@ -1481,6 +1495,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     mute: "Muto",
     unmute: "Attiva audio",
     callMuted: "Microfono disattivato",
+    speakerOn: "Altoparlante",
+    speakerOff: "Audio disattivato",
     startRecording: "Registra",
     stopRecording: "Ferma",
     recordingLabel: "Registrazione",
@@ -1671,6 +1687,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     mute: "Sessize al",
     unmute: "Sesi aç",
     callMuted: "Mikrofon sessiz",
+    speakerOn: "Hoparlör",
+    speakerOff: "Ses kapalı",
     startRecording: "Kaydet",
     stopRecording: "Durdur",
     recordingLabel: "Kaydediliyor",

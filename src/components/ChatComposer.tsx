@@ -4,6 +4,7 @@ import {
   Camera,
   Images,
   Mic,
+  Phone,
   Square,
   Trash2,
   X,
@@ -60,7 +61,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
     onDismissAttachError,
     onSend,
     onEnhancePhoto,
+    inCall = false,
     isRecording = false,
+    onToggleCall,
     onToggleRecording,
   }) => {
     const [internalInput, setInternalInput] = useState("");
@@ -475,6 +478,23 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 ) : (
                   <Mic className="w-[18px] h-[18px] shrink-0" />
                 )}
+              </button>
+            )}
+
+            {onToggleCall && (
+              <button
+                id="call-btn"
+                type="button"
+                onClick={onToggleCall}
+                aria-label={inCall ? t.endCall : t.startCall}
+                title={inCall ? t.endCall : t.startCall}
+                className={`w-11 h-11 rounded-full shrink-0 flex items-center justify-center cursor-pointer transition-all active:scale-95 touch-manipulation ${
+                  inCall
+                    ? "bg-[#EF4444] text-[#FFFFFF] ring-4 ring-[#F472B6]/45 shadow-[0_0_20px_rgba(239,68,68,0.65)]"
+                    : "bg-gradient-to-br from-[#10B981] via-[#22C55E] to-[#EC4899] text-[#FFFFFF] ring-2 ring-[#F472B6]/50 shadow-[0_0_16px_rgba(16,185,129,0.5),0_0_22px_rgba(236,72,153,0.45)] hover:scale-105 hover:brightness-110"
+                }`}
+              >
+                <Phone className="w-5 h-5 shrink-0 drop-shadow-sm" />
               </button>
             )}
 
