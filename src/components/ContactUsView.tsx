@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ArrowLeft, CheckCircle2, Loader2, Send } from "lucide-react";
 import { Theme } from "../hooks/useTheme";
+import { ThemeToggleButton } from "./ThemeToggleButton";
 
 interface ContactUsViewProps {
   theme?: Theme;
@@ -11,13 +12,15 @@ interface ContactUsViewProps {
 }
 
 export const ContactUsView: React.FC<ContactUsViewProps> = ({
+  theme = "dark",
+  onToggleTheme,
   onBackHome,
   defaultName = "",
   defaultPhone = "",
 }) => {
   const [name, setName] = useState(defaultName);
-  const [phone, setPhone] = useState(defaultPhone);
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState(defaultPhone);
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,19 +29,15 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = name.trim();
-    const trimmedPhone = phone.trim();
     const trimmedEmail = email.trim();
+    const trimmedPhone = phone.trim();
     const trimmedMessage = message.trim();
 
     if (!trimmedName) {
       setError("Please enter your name.");
       return;
     }
-    if (!trimmedPhone) {
-      setError("Please enter your phone number.");
-      return;
-    }
-    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError("Please enter a valid email address.");
       return;
     }
@@ -55,8 +54,8 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: trimmedName,
-          phone: trimmedPhone,
           email: trimmedEmail,
+          phone: trimmedPhone,
           message: trimmedMessage,
         }),
       });
@@ -68,8 +67,8 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
         throw new Error(data.error || "Could not send message. Please try again.");
       }
       setSubmitted(true);
-      setPhone("");
       setEmail("");
+      setPhone("");
       setMessage("");
     } catch (err) {
       setError(
@@ -103,50 +102,108 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={onBackHome}
-            className="w-btn-secondary rounded-full text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 min-h-[40px] px-4"
-          >
-            Back to Home
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onToggleTheme && (
+              <ThemeToggleButton
+                theme={theme}
+                onToggle={onToggleTheme}
+                language="en"
+              />
+            )}
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="w-btn-secondary rounded-full text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 min-h-[40px] px-4"
+            >
+              Back to Home
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Contact Content */}
       <main className="flex-1 w-full">
         <div className="mx-auto max-w-2xl px-5 sm:px-8 py-12 sm:py-16 space-y-8">
-          <div className="space-y-5">
+          <header className="space-y-4">
             <h1 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-[#000000] dark:text-[#FFFFFF] text-balance leading-[1.12]">
-              Contact Us
+              Contact Us - VexsaAI
             </h1>
 
             <p className="text-lg sm:text-xl font-semibold text-[#000000] dark:text-[#FFFFFF] leading-snug">
               We would love to hear from you!
             </p>
 
-            <p className="text-base sm:text-[17px] text-[#000000] dark:text-[#FFFFFF] leading-[1.8]">
-              If you have any questions, suggestions, or problems with Vexsa AI, please contact us. We will try to reply within 48 hours.
+            <p className="text-base sm:text-[17px] text-[#000000] dark:text-[#FFFFFF] leading-[1.8] max-w-[65ch]">
+              If you have a question, a suggestion, a correction, or you want to
+              report a problem on our website, please contact us. We read every
+              message and we will try to reply as soon as possible, usually
+              within 2 to 3 working days.
             </p>
+          </header>
 
-            <div className="w-card rounded-2xl border p-4 sm:p-5">
-              <p className="text-base sm:text-[17px] font-semibold text-[#000000] dark:text-[#FFFFFF]">
-                Email:{" "}
+          {/* How to Contact Us */}
+          <section className="w-card rounded-2xl border p-6 space-y-3">
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF]">
+              How to Contact Us:
+            </h2>
+            <div className="space-y-2 text-base text-[#000000] dark:text-[#FFFFFF] leading-[1.8]">
+              <p>
+                <span className="font-semibold">Email:</span>{" "}
                 <a
                   href="mailto:ra882169@gmail.com"
-                  className="underline underline-offset-4 break-all"
+                  className="underline underline-offset-4 font-semibold break-all"
                 >
                   ra882169@gmail.com
                 </a>
               </p>
+              <p>
+                <span className="font-semibold">Website:</span>{" "}
+                <a
+                  href="https://www.vexsaai.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4 font-semibold"
+                >
+                  www.vexsaai.com
+                </a>
+              </p>
+              <p>
+                <span className="font-semibold">Contact Form:</span> Please use
+                the contact form below this page to send us your message
+                directly.
+              </p>
             </div>
+          </section>
 
-            <p className="text-base sm:text-[17px] text-[#000000] dark:text-[#FFFFFF] leading-[1.8]">
-              You can also use the form below to send us a message directly.
+          {/* What Can You Contact Us About? */}
+          <section className="w-card rounded-2xl border p-6 space-y-3">
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF]">
+              What Can You Contact Us About?
+            </h2>
+            <ul className="list-disc ps-5 space-y-1.5 text-base text-[#000000] dark:text-[#FFFFFF] leading-[1.8] max-w-[65ch]">
+              <li>Questions about our articles</li>
+              <li>Suggestions for new topics you want us to write about</li>
+              <li>Reporting a broken link or a mistake in an article</li>
+              <li>Advertising and partnership inquiries</li>
+              <li>Privacy or content removal requests</li>
+              <li>General feedback about VexsaAI</li>
+            </ul>
+          </section>
+
+          {/* Before You Send Your Message */}
+          <section className="w-card rounded-2xl border p-6 space-y-2.5">
+            <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF]">
+              Before You Send Your Message:
+            </h2>
+            <p className="text-base text-[#000000] dark:text-[#FFFFFF] leading-[1.8] max-w-[65ch]">
+              Please write your name, your email address, and your message
+              clearly so we can help you faster. Please do not send sensitive
+              information like passwords, bank card numbers, or photos of
+              official documents. We will never ask you for your password.
             </p>
-          </div>
+          </section>
 
-          {/* Simple Contact Form Below */}
+          {/* Direct Contact Form */}
           <div className="w-card rounded-3xl border p-6 sm:p-8">
             {submitted ? (
               <div className="py-8 text-center space-y-4">
@@ -157,8 +214,9 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                   Message Sent
                 </h2>
                 <p className="w-muted text-sm sm:text-base max-w-sm mx-auto leading-relaxed">
-                  Thank you for reaching out. We received your message and will
-                  try to reply within 48 hours.
+                  Thank you for contacting VexsaAI. We received your message and
+                  will reply as soon as possible, usually within 2 to 3 working
+                  days.
                 </p>
                 <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                   <button
@@ -204,33 +262,10 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
 
                 <div className="space-y-1.5">
                   <label
-                    htmlFor="contact-phone"
-                    className="block text-xs font-semibold uppercase tracking-wide text-[#000000] dark:text-[#FFFFFF]"
-                  >
-                    Phone Number
-                  </label>
-                  <input
-                    id="contact-phone"
-                    type="tel"
-                    inputMode="tel"
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value);
-                      if (error) setError(null);
-                    }}
-                    placeholder="+20 100 000 0000"
-                    autoComplete="tel"
-                    required
-                    className="w-surface w-full min-h-[48px] rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] px-4 py-3 text-[16px] sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label
                     htmlFor="contact-email"
                     className="block text-xs font-semibold uppercase tracking-wide text-[#000000] dark:text-[#FFFFFF]"
                   >
-                    Email (Optional)
+                    Email Address
                   </label>
                   <input
                     id="contact-email"
@@ -243,6 +278,29 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                     }}
                     placeholder="you@example.com"
                     autoComplete="email"
+                    required
+                    className="w-surface w-full min-h-[48px] rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] px-4 py-3 text-[16px] sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="contact-phone"
+                    className="block text-xs font-semibold uppercase tracking-wide text-[#000000] dark:text-[#FFFFFF]"
+                  >
+                    Phone Number (Optional)
+                  </label>
+                  <input
+                    id="contact-phone"
+                    type="tel"
+                    inputMode="tel"
+                    value={phone}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="+20 100 000 0000"
+                    autoComplete="tel"
                     className="w-surface w-full min-h-[48px] rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] px-4 py-3 text-[16px] sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none"
                   />
                 </div>
@@ -262,7 +320,7 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                       setMessage(e.target.value);
                       if (error) setError(null);
                     }}
-                    placeholder="Write your message here..."
+                    placeholder="Write your message clearly..."
                     required
                     className="w-surface w-full rounded-2xl border border-[#E5E5E5] focus:border-[#000000] dark:border-[#2A2A2A] dark:focus:border-[#FFFFFF] px-4 py-3 text-[16px] sm:text-sm text-[#000000] dark:text-[#FFFFFF] placeholder:text-[#525252] dark:placeholder:text-[#A3A3A3] focus:outline-none resize-y min-h-[130px] leading-relaxed"
                   />
@@ -294,14 +352,20 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
           </div>
 
           <div className="w-divider pt-6 border-t flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <p className="text-base sm:text-[17px] font-semibold text-[#000000] dark:text-[#FFFFFF]">
-              Thank you for using Vexsa AI.
-            </p>
+            <div className="space-y-1">
+              <p className="text-base sm:text-[17px] font-semibold text-[#000000] dark:text-[#FFFFFF]">
+                Thank you for contacting VexsaAI. Your feedback helps us make
+                our website better for everyone.
+              </p>
+              <p className="w-muted text-sm sm:text-base">
+                We appreciate your visit and your trust.
+              </p>
+            </div>
 
             <button
               type="button"
               onClick={onBackHome}
-              className="w-btn-secondary inline-flex items-center justify-center gap-2 rounded-2xl font-semibold text-sm sm:text-base px-6 py-3 min-h-[48px] cursor-pointer whitespace-nowrap self-start sm:self-auto"
+              className="w-btn-secondary inline-flex items-center justify-center gap-2 rounded-2xl font-semibold text-sm sm:text-base px-6 py-3 min-h-[48px] cursor-pointer whitespace-nowrap self-start sm:self-auto shrink-0"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span>Back to Home</span>

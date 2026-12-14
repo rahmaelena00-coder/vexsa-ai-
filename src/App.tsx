@@ -3438,6 +3438,7 @@ export default function App() {
       <Suspense fallback={routeFallback}>
         <PrivacyPolicyView
           onBackHome={goHomePage}
+          onOpenContact={openContactPage}
           theme={theme}
           onToggleTheme={toggleTheme}
         />
@@ -3547,11 +3548,15 @@ export default function App() {
         activeId={activeConversationId}
         activeMode={activeMode}
         language={language}
+        userName={user?.name}
         isOpen={sidebarOpen}
         topOffset={headerHeight}
         onClose={handleCloseSidebar}
         onSelectConversation={handleSelectConversation}
         onNewChat={handleNewChat}
+        onSelectSuggestion={(promptText) => {
+          void sendMessage(promptText);
+        }}
         onDeleteConversation={handleDeleteConversation}
         onLogout={handleLogout}
         onOpenAbout={openAboutPage}

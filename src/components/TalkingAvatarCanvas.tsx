@@ -40,16 +40,16 @@ function ensureScratchBuffers(
   const portraitCtx = portrait.getContext("2d");
   if (!portraitCtx) return null;
 
-  const jawW = Math.max(96, Math.ceil((0.32 / CROP_SIZE) * size));
-  const jawH = Math.max(72, Math.ceil((0.155 / CROP_SIZE) * size));
+  const jawW = Math.max(96, Math.ceil((0.26 / CROP_SIZE) * size));
+  const jawH = Math.max(56, Math.ceil((0.095 / CROP_SIZE) * size));
   const jaw = document.createElement("canvas");
   jaw.width = jawW;
   jaw.height = jawH;
   const jawCtx = jaw.getContext("2d");
   if (!jawCtx) return null;
 
-  const ulW = Math.max(64, Math.ceil((0.18 / CROP_SIZE) * size));
-  const ulH = Math.max(32, Math.ceil((0.048 / CROP_SIZE) * size));
+  const ulW = Math.max(64, Math.ceil((0.16 / CROP_SIZE) * size));
+  const ulH = Math.max(28, Math.ceil((0.042 / CROP_SIZE) * size));
   const upperLip = document.createElement("canvas");
   upperLip.width = ulW;
   upperLip.height = ulH;
@@ -84,6 +84,9 @@ interface RenderPose {
   emphasis: number;
   blink: number;
   breathePhase: number;
+  headTilt: number;
+  headX: number;
+  headY: number;
 }
 
 function drawHeyGenPortraitStage(
@@ -107,22 +110,24 @@ function drawHeyGenPortraitStage(
 
   pCtx.clearRect(0, 0, size, size);
 
-  // Ultra-calm studio breathing presence (zero trembling or shaking)
-  const breatheScale = 1 + 0.0028 * (0.5 + 0.5 * Math.sin(pose.breathePhase));
-  const breatheY = Math.sin(pose.breathePhase) * 0.0012 * scaleSize;
+  // Ultra-calm organic breathing & small graceful head poise (never jittery, zero edge gaps)
+  const breatheScale = 1.0085 + 0.002 * (0.5 + 0.5 * Math.sin(pose.breathePhase * 0.9));
+  const pivotX = size * 0.5;
+  const pivotY = size * 0.58;
 
   pCtx.save();
-  pCtx.translate(size * 0.5, size * 0.5 + breatheY);
+  pCtx.translate(pivotX + pose.headX * scaleSize, pivotY + pose.headY * scaleSize);
+  pCtx.rotate(pose.headTilt);
   pCtx.scale(breatheScale, breatheScale);
-  pCtx.translate(-size * 0.5, -size * 0.5);
+  pCtx.translate(-pivotX, -pivotY);
 
-  // 1. Base untouched high-res portrait
+  // 1. Base untouched high-res portrait (naturally closed soft smile when silent)
   pCtx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
 
-  // 2. Subtle eyebrow micro-expression during speech emphasis or thinking
+  // 2. Subtle eyebrow micro-expression during speech emphasis or attentive listening
   const browAmt = clamp01(pose.emphasis);
-  if (browAmt > 0.015) {
-    const browLiftPx = browAmt * 0.0036 * scaleSize;
+  if (browAmt > 0.02) {
+    const browLiftPx = browAmt * 0.0028 * scaleSize;
     const brows = [
       { leftN: 0.322, topN: 0.388, wN: 0.145, hN: 0.048 },
       { leftN: 0.542, topN: 0.391, wN: 0.148, hN: 0.048 },
@@ -171,143 +176,114 @@ function drawHeyGenPortraitStage(
     }
   }
 
-  // 3. D-ID / HeyGen multi-strip viseme jaw & lip articulation
+  // 3. Natural, subtle Egyptian Arabic lip articulation (strictly closed soft smile at rest)
   const openAmt = clamp01(pose.open);
-  const spreadAmt = clamp01(pose.spread);
-  const roundAmt = clamp01(pose.round);
+  const spreadAmt = openAmt > 0.014 ? clamp01(pose.spread) : 0;
+  const roundAmt = openAmt > 0.014 ? clamp01(pose.round) : 0;
 
-  if (openAmt > 0.008 || spreadAmt > 0.02 || roundAmt > 0.02) {
-    // Dynamic horizontal width modulation: "ee"/"eh" widens corners, "oo"/"oh" narrows corners
-    const cornerShiftN = spreadAmt * 0.0042 - roundAmt * 0.0058;
-    const mouthLeftN = 0.454 - cornerShiftN;
-    const mouthRightN = 0.558 + cornerShiftN;
+  if (openAmt > 0.014) {
+    // Keep outer smile corners softly anchored; modulate only the inner lip parting
+    const cornerShiftN = spreadAmt * 0.0013 - roundAmt * 0.0017;
+    const mouthLeftN = 0.464 - cornerShiftN;
+    const mouthRightN = 0.548 + cornerShiftN;
     const mouthCenterXN = 0.506;
 
-    const jawDropN = openAmt * (0.0215 + roundAmt * 0.0045);
+    // Restrained natural human mouth opening (approx. half of previous wide jaw drop)
+    const jawDropN = openAmt * (0.0095 + roundAmt * 0.0014);
     const jawDropPx = jawDropN * scaleSize;
-    const upperLiftN = spreadAmt * 0.0022 + openAmt * 0.0018;
-    const cornerLiftN = spreadAmt * 0.0018;
+    const upperLiftN = openAmt * 0.0008 + spreadAmt * 0.0005;
+    const cornerLiftN = spreadAmt * 0.0006;
 
     const seamCenterYN = 0.6515;
-    const cornerYN = 0.644 - cornerLiftN;
+    const cornerYN = 0.6465 - cornerLiftN;
 
     const mxLeft = toX(mouthLeftN);
     const mxRight = toX(mouthRightN);
     const mxCenter = toX(mouthCenterXN);
     const myCorner = toY(cornerYN);
     const myUpperArch = toY(seamCenterYN - upperLiftN);
-    const myLowerArch = toY(seamCenterYN + jawDropN * 1.15);
+    const myLowerArch = toY(seamCenterYN + jawDropN * 1.06);
 
-    if (openAmt > 0.012) {
-      // 3a. Anatomical oral cavity & realistic shaded teeth strictly clipped inside lip contour
-      pCtx.save();
+    // 3a. Soft shaded inner oral cavity & gentle upper-teeth hint clipped strictly inside lip arch
+    pCtx.save();
+    pCtx.beginPath();
+    pCtx.moveTo(mxLeft, myCorner);
+    pCtx.quadraticCurveTo(mxCenter, myUpperArch, mxRight, myCorner);
+    pCtx.quadraticCurveTo(mxCenter, myLowerArch, mxLeft, myCorner);
+    pCtx.closePath();
+    pCtx.clip();
+
+    const cavityW = Math.max(6, mxRight - mxLeft);
+    const cavityH = Math.max(2, myLowerArch - myUpperArch);
+
+    const mouthGrad = pCtx.createRadialGradient(
+      mxCenter,
+      myUpperArch + cavityH * 0.54,
+      1,
+      mxCenter,
+      myUpperArch + cavityH * 0.5,
+      cavityW * 0.56
+    );
+    mouthGrad.addColorStop(0, "#311318");
+    mouthGrad.addColorStop(0.58, "#210a0e");
+    mouthGrad.addColorStop(1, "#140507");
+    pCtx.fillStyle = mouthGrad;
+    pCtx.fillRect(mxLeft - 2, myUpperArch - 2, cavityW + 4, cavityH + 6);
+
+    // Subtle recessed upper teeth glimpse only on mid/open vowels (soft warm ivory, never harsh white)
+    if (openAmt > 0.24) {
+      const teethAlpha = clamp01((openAmt - 0.24) * 1.35) * 0.62;
+      const teethH = Math.min(cavityH * 0.42, 0.0044 * scaleSize);
+      const teethW = cavityW * 0.32;
+
+      const teethGrad = pCtx.createLinearGradient(0, myUpperArch, 0, myUpperArch + teethH * 1.3);
+      teethGrad.addColorStop(0, `rgba(176, 152, 150, ${teethAlpha * 0.65})`);
+      teethGrad.addColorStop(0.42, `rgba(232, 224, 221, ${teethAlpha})`);
+      teethGrad.addColorStop(1, `rgba(210, 198, 196, ${teethAlpha * 0.78})`);
+      pCtx.fillStyle = teethGrad;
+
       pCtx.beginPath();
-      pCtx.moveTo(mxLeft, myCorner);
-      pCtx.quadraticCurveTo(mxCenter, myUpperArch, mxRight, myCorner);
-      pCtx.quadraticCurveTo(mxCenter, myLowerArch, mxLeft, myCorner);
-      pCtx.closePath();
-      pCtx.clip();
-
-      const cavityW = Math.max(8, mxRight - mxLeft);
-      const cavityH = Math.max(4, myLowerArch - myUpperArch);
-
-      const mouthGrad = pCtx.createRadialGradient(
+      pCtx.moveTo(mxCenter - teethW, myUpperArch);
+      pCtx.quadraticCurveTo(mxCenter, myUpperArch + teethH * 0.16, mxCenter + teethW, myUpperArch);
+      pCtx.quadraticCurveTo(
+        mxCenter + teethW * 0.84,
+        myUpperArch + teethH * 1.15,
         mxCenter,
-        myUpperArch + cavityH * 0.56,
-        1,
-        mxCenter,
-        myUpperArch + cavityH * 0.52,
-        cavityW * 0.58
+        myUpperArch + teethH * 1.22
       );
-      mouthGrad.addColorStop(0, "#46151c");
-      mouthGrad.addColorStop(0.55, "#2b0a0f");
-      mouthGrad.addColorStop(1, "#120305");
-      pCtx.fillStyle = mouthGrad;
-      pCtx.fillRect(mxLeft - 3, myUpperArch - 4, cavityW + 6, cavityH + 10);
+      pCtx.quadraticCurveTo(
+        mxCenter - teethW * 0.84,
+        myUpperArch + teethH * 1.15,
+        mxCenter - teethW,
+        myUpperArch
+      );
+      pCtx.closePath();
+      pCtx.fill();
 
-      // Subtle warm tongue silhouette at bottom of deep open vowels
-      if (openAmt > 0.34) {
-        const tongueAlpha = clamp01((openAmt - 0.34) * 1.35) * 0.68;
-        const tongueGrad = pCtx.createRadialGradient(
-          mxCenter,
-          myLowerArch - cavityH * 0.14,
-          1,
-          mxCenter,
-          myLowerArch - cavityH * 0.14,
-          cavityW * 0.34
-        );
-        tongueGrad.addColorStop(0, `rgba(155, 76, 82, ${tongueAlpha})`);
-        tongueGrad.addColorStop(1, `rgba(88, 30, 38, 0)`);
-        pCtx.fillStyle = tongueGrad;
-        pCtx.beginPath();
-        pCtx.ellipse(
-          mxCenter,
-          myLowerArch - cavityH * 0.08,
-          cavityW * 0.3,
-          cavityH * 0.28,
-          0,
-          0,
-          Math.PI * 2
-        );
-        pCtx.fill();
-      }
-
-      // Natural curved upper teeth row (recessed under upper lip shadow)
-      if (openAmt > 0.14) {
-        const teethAlpha = clamp01((openAmt - 0.14) * 1.45) * 0.88;
-        const teethH = Math.min(cavityH * 0.44, 0.0072 * scaleSize);
-        const teethW = cavityW * 0.35;
-
-        const teethGrad = pCtx.createLinearGradient(0, myUpperArch, 0, myUpperArch + teethH * 1.4);
-        teethGrad.addColorStop(0, `rgba(195, 174, 172, ${teethAlpha * 0.72})`);
-        teethGrad.addColorStop(0.35, `rgba(246, 240, 237, ${teethAlpha})`);
-        teethGrad.addColorStop(1, `rgba(229, 218, 216, ${teethAlpha * 0.92})`);
-        pCtx.fillStyle = teethGrad;
-
-        pCtx.beginPath();
-        pCtx.moveTo(mxCenter - teethW, myUpperArch);
-        pCtx.quadraticCurveTo(mxCenter, myUpperArch + teethH * 0.2, mxCenter + teethW, myUpperArch);
-        pCtx.quadraticCurveTo(
-          mxCenter + teethW * 0.85,
-          myUpperArch + teethH * 1.25,
-          mxCenter,
-          myUpperArch + teethH * 1.32
-        );
-        pCtx.quadraticCurveTo(
-          mxCenter - teethW * 0.85,
-          myUpperArch + teethH * 1.25,
-          mxCenter - teethW,
-          myUpperArch
-        );
-        pCtx.closePath();
-        pCtx.fill();
-
-        // Corner tooth depth falloff so outer teeth blend softly into mouth corners
-        const sideShade = pCtx.createLinearGradient(mxLeft, 0, mxRight, 0);
-        sideShade.addColorStop(0, "rgba(22, 5, 8, 0.78)");
-        sideShade.addColorStop(0.24, "rgba(22, 5, 8, 0.08)");
-        sideShade.addColorStop(0.5, "rgba(22, 5, 8, 0)");
-        sideShade.addColorStop(0.76, "rgba(22, 5, 8, 0.08)");
-        sideShade.addColorStop(1, "rgba(22, 5, 8, 0.78)");
-        pCtx.fillStyle = sideShade;
-        pCtx.fillRect(mxLeft - 2, myUpperArch - 2, cavityW + 4, teethH * 2.2);
-      }
-
-      // Upper-lip cast shadow onto teeth & oral interior for genuine 3D depth
-      const upperShadow = pCtx.createLinearGradient(0, myUpperArch, 0, myUpperArch + cavityH * 0.42);
-      upperShadow.addColorStop(0, "rgba(18, 3, 6, 0.56)");
-      upperShadow.addColorStop(1, "rgba(18, 3, 6, 0)");
-      pCtx.fillStyle = upperShadow;
-      pCtx.fillRect(mxLeft - 2, myUpperArch - 2, cavityW + 4, cavityH * 0.44);
-
-      pCtx.restore();
+      const sideShade = pCtx.createLinearGradient(mxLeft, 0, mxRight, 0);
+      sideShade.addColorStop(0, "rgba(24, 7, 10, 0.85)");
+      sideShade.addColorStop(0.26, "rgba(24, 7, 10, 0.14)");
+      sideShade.addColorStop(0.5, "rgba(24, 7, 10, 0)");
+      sideShade.addColorStop(0.74, "rgba(24, 7, 10, 0.14)");
+      sideShade.addColorStop(1, "rgba(24, 7, 10, 0.85)");
+      pCtx.fillStyle = sideShade;
+      pCtx.fillRect(mxLeft - 2, myUpperArch - 2, cavityW + 4, teethH * 1.9);
     }
 
-    // 3b. Smooth 14-column tapered jaw + lower-lip + chin mesh warp (zero seams!)
-    const jawLeftN = 0.356;
+    // Natural upper-lip cast shadow inside cavity for soft photorealistic depth
+    const upperShadow = pCtx.createLinearGradient(0, myUpperArch, 0, myUpperArch + cavityH * 0.48);
+    upperShadow.addColorStop(0, "rgba(20, 5, 8, 0.52)");
+    upperShadow.addColorStop(1, "rgba(20, 5, 8, 0)");
+    pCtx.fillStyle = upperShadow;
+    pCtx.fillRect(mxLeft - 2, myUpperArch - 2, cavityW + 4, cavityH * 0.5);
+
+    pCtx.restore();
+
+    // 3b. Smooth 16-column feathered lower-lip + upper-chin warp (stops cleanly above gold chin accent & neck)
+    const jawLeftN = 0.382;
     const jawTopN = 0.648;
-    const jawWN = 0.300;
-    const jawHN = 0.145;
+    const jawWN = 0.248;
+    const jawHN = 0.084;
     const jCanvas = scratch.jaw;
     const jCtx = scratch.jawCtx;
     const jW = jCanvas.width;
@@ -317,25 +293,24 @@ function drawHeyGenPortraitStage(
     jCtx.globalCompositeOperation = "source-over";
     jCtx.clearRect(0, 0, jW, jH);
 
-    const cols = 14;
+    const cols = 16;
     const srcColW = (jawWN * imgW) / cols;
     const dstColW = jW / cols;
     const lipCenterColRatio = (mouthCenterXN - jawLeftN) / jawWN;
-    const horizWarp = spreadAmt * 0.042 - roundAmt * 0.056;
+    // Ultra-subtle horizontal shaping so lips never stretch or deform
+    const horizWarp = spreadAmt * 0.009 - roundAmt * 0.013;
 
     for (let c = 0; c < cols; c++) {
       const colCenterRatio = (c + 0.5) / cols;
-      const distNorm = Math.min(1, Math.abs(colCenterRatio - lipCenterColRatio) / 0.48);
-      // Raised cosine bell tapers cleanly to 0 at cheekbones so cheeks & jawline stay locked
+      const distNorm = Math.min(1, Math.abs(colCenterRatio - lipCenterColRatio) / 0.46);
       const colBell = 0.5 * (1 + Math.cos(Math.PI * distNorm));
 
       const colDropPx = jawDropPx * colBell;
-      const colH = Math.max(6, jH - colDropPx * 0.68);
+      const colH = Math.max(6, jH - colDropPx * 0.45);
       const colShiftX = (colCenterRatio - lipCenterColRatio) * horizWarp * jW * colBell;
 
       const sxCol = jawLeftN * imgW + c * srcColW;
       const dxCol = c * dstColW + colShiftX;
-      // 1.4px strip overlap guarantees silky sub-pixel blending without seams
       jCtx.drawImage(
         img,
         sxCol,
@@ -349,19 +324,19 @@ function drawHeyGenPortraitStage(
       );
     }
 
-    // Elliptical feather mask blends jaw seamlessly into chin, cheeks, and neck
+    // Feathered elliptical mask preserves cheeks, gold chin detail, and neck seamlessly
     jCtx.globalCompositeOperation = "destination-in";
     const jawMask = jCtx.createRadialGradient(
       jW * 0.5,
-      jH * 0.44,
-      jW * 0.14,
+      jH * 0.36,
+      jW * 0.12,
       jW * 0.5,
-      jH * 0.46,
-      jW * 0.5
+      jH * 0.4,
+      jW * 0.48
     );
     jawMask.addColorStop(0, "rgba(0,0,0,1)");
-    jawMask.addColorStop(0.58, "rgba(0,0,0,0.94)");
-    jawMask.addColorStop(0.84, "rgba(0,0,0,0.52)");
+    jawMask.addColorStop(0.55, "rgba(0,0,0,0.9)");
+    jawMask.addColorStop(0.82, "rgba(0,0,0,0.42)");
     jawMask.addColorStop(1, "rgba(0,0,0,0)");
     jCtx.fillStyle = jawMask;
     jCtx.fillRect(0, 0, jW, jH);
@@ -375,11 +350,11 @@ function drawHeyGenPortraitStage(
       (jawHN / CROP_SIZE) * size
     );
 
-    // 3c. Feathered upper lip bow lift & pursing shaping
-    const ulLeftN = 0.422;
-    const ulTopN = 0.619;
-    const ulWN = 0.168;
-    const ulHN = 0.036;
+    // 3c. Gentle feathered upper-lip lift without wide stretching
+    const ulLeftN = 0.43;
+    const ulTopN = 0.622;
+    const ulWN = 0.152;
+    const ulHN = 0.032;
     const ulCanvas = scratch.upperLip;
     const ulCtx = scratch.upperLipCtx;
     const ulW = ulCanvas.width;
@@ -389,7 +364,7 @@ function drawHeyGenPortraitStage(
     ulCtx.globalCompositeOperation = "source-over";
     ulCtx.clearRect(0, 0, ulW, ulH);
     const ulLiftPx = upperLiftN * scaleSize;
-    const ulScaleX = 1 + spreadAmt * 0.045 - roundAmt * 0.06;
+    const ulScaleX = 1 + spreadAmt * 0.01 - roundAmt * 0.014;
     const drawUlW = ulW * ulScaleX;
     const drawUlX = (ulW - drawUlW) * 0.5;
     ulCtx.drawImage(
@@ -399,7 +374,7 @@ function drawHeyGenPortraitStage(
       ulWN * imgW,
       ulHN * imgH,
       drawUlX,
-      Math.max(0, 2 - ulLiftPx),
+      Math.max(0, 1.5 - ulLiftPx),
       drawUlW,
       ulH
     );
@@ -407,14 +382,14 @@ function drawHeyGenPortraitStage(
     ulCtx.globalCompositeOperation = "destination-in";
     const ulMask = ulCtx.createRadialGradient(
       ulW * 0.5,
-      ulH * 0.56,
-      ulW * 0.16,
-      ulW * 0.5,
       ulH * 0.54,
-      ulW * 0.5
+      ulW * 0.15,
+      ulW * 0.5,
+      ulH * 0.52,
+      ulW * 0.48
     );
-    ulMask.addColorStop(0, "rgba(0,0,0,0.96)");
-    ulMask.addColorStop(0.68, "rgba(0,0,0,0.72)");
+    ulMask.addColorStop(0, "rgba(0,0,0,0.95)");
+    ulMask.addColorStop(0.65, "rgba(0,0,0,0.68)");
     ulMask.addColorStop(1, "rgba(0,0,0,0)");
     ulCtx.fillStyle = ulMask;
     ulCtx.fillRect(0, 0, ulW, ulH);
@@ -423,23 +398,10 @@ function drawHeyGenPortraitStage(
     pCtx.drawImage(
       ulCanvas,
       toX(ulLeftN),
-      toY(ulTopN) - ulLiftPx * 0.65,
+      toY(ulTopN) - ulLiftPx * 0.5,
       (ulWN / CROP_SIZE) * size,
       (ulHN / CROP_SIZE) * size
     );
-
-    // Soft lip seam contour when opening
-    if (openAmt > 0.015) {
-      pCtx.save();
-      pCtx.strokeStyle = `rgba(92, 24, 30, ${0.32 * openAmt})`;
-      pCtx.lineWidth = Math.max(1, 0.0017 * scaleSize);
-      pCtx.lineCap = "round";
-      pCtx.beginPath();
-      pCtx.moveTo(mxLeft, myCorner);
-      pCtx.quadraticCurveTo(mxCenter, myUpperArch, mxRight, myCorner);
-      pCtx.stroke();
-      pCtx.restore();
-    }
   }
 
   // 4. Calm, soft natural blinking using authentic eyelid skin
@@ -582,7 +544,7 @@ function drawScene(
   const portraitY = (canvasH - portraitSize) * 0.5;
 
   if (canvasW > portraitSize) {
-    const overlap = Math.max(16, portraitSize * 0.14);
+    const overlap = Math.max(16, portraitSize * 0.16);
     const leftDestW = Math.max(1, portraitX + overlap);
     const rightDestX = Math.max(0, portraitX + portraitSize - overlap);
     const rightDestW = Math.max(1, canvasW - rightDestX);
@@ -604,8 +566,8 @@ function drawScene(
     scratch.portraitCtx.globalCompositeOperation = "destination-in";
     const edgeGrad = scratch.portraitCtx.createLinearGradient(0, 0, scratch.size, 0);
     edgeGrad.addColorStop(0, "rgba(0,0,0,0)");
-    edgeGrad.addColorStop(0.11, "rgba(0,0,0,1)");
-    edgeGrad.addColorStop(0.89, "rgba(0,0,0,1)");
+    edgeGrad.addColorStop(0.08, "rgba(0,0,0,1)");
+    edgeGrad.addColorStop(0.92, "rgba(0,0,0,1)");
     edgeGrad.addColorStop(1, "rgba(0,0,0,0)");
     scratch.portraitCtx.fillStyle = edgeGrad;
     scratch.portraitCtx.fillRect(0, 0, scratch.size, scratch.size);
@@ -665,6 +627,7 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
     round: 0,
     emphasis: 0,
   });
+  const headActivityRef = useRef(0);
   const stageSizeRef = useRef<{ w: number; h: number }>(
     variant === "call" ? { w: 224, h: 224 } : { w: 390, h: 256 }
   );
@@ -688,7 +651,7 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
   useEffect(() => {
     return subscribeAvatarViseme((viseme) => {
       targetVisemeRef.current = viseme;
-      if (viseme.open > 0.01) {
+      if (viseme.open > 0.012) {
         ensureLoopRef.current?.();
       }
     });
@@ -737,9 +700,9 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
     let disposed = false;
 
     let blinkStartTime = -1;
-    const BLINK_CLOSE_MS = 140;
-    const BLINK_HOLD_MS = 50;
-    const BLINK_OPEN_MS = 180;
+    const BLINK_CLOSE_MS = 135;
+    const BLINK_HOLD_MS = 45;
+    const BLINK_OPEN_MS = 175;
     const BLINK_TOTAL_MS = BLINK_CLOSE_MS + BLINK_HOLD_MS + BLINK_OPEN_MS;
 
     const triggerBlink = () => {
@@ -748,12 +711,13 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
         blinkStartTime = performance.now();
         ensureLoopRunning();
       }
-      const nextDelay = 3500 + Math.random() * 1100;
+      const nextDelay = 3200 + Math.random() * 1400;
       blinkTimerId = window.setTimeout(triggerBlink, nextDelay);
     };
 
     let lastDrawnSignature = "";
     let lastTs = performance.now();
+    let lastIdleDraw = 0;
 
     const step = (now: number) => {
       if (disposed) return;
@@ -795,23 +759,27 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
       }
 
       const activeAudio = isSpeakingRef.current && !isMutedRef.current;
-      const tgt = activeAudio
+      const rawTgt = activeAudio
         ? targetVisemeRef.current
-        : { open: 0, spread: 0, round: 0, emphasis: isThinkingRef.current ? 0.28 : 0 };
+        : { open: 0, spread: 0, round: 0, emphasis: isThinkingRef.current ? 0.22 : 0 };
 
-      const cur = currentVisemeRef.current;
       const smoothProp = (current: number, target: number, attack: number, release: number) => {
         const speed = target > current ? attack : release;
         const alpha = 1 - Math.exp(-dt * speed);
         const next = current + (target - current) * alpha;
-        return next < 0.008 && target === 0 ? 0 : next;
+        return next < 0.014 && target === 0 ? 0 : next;
       };
 
-      const clampedOpen = tgt.open < 0.025 ? 0 : Math.min(0.92, tgt.open);
-      const nextOpen = smoothProp(cur.open, clampedOpen, 14.5, 9.5);
-      const nextSpread = smoothProp(cur.spread, tgt.spread, 12.0, 8.5);
-      const nextRound = smoothProp(cur.round, tgt.round, 12.0, 8.5);
-      const nextEmphasis = smoothProp(cur.emphasis, tgt.emphasis, 4.5, 3.2);
+      const cur = currentVisemeRef.current;
+      // Strict audio gate: mouth closes cleanly when audio is silent or paused
+      const clampedOpen = !activeAudio || rawTgt.open < 0.03 ? 0 : Math.min(0.75, rawTgt.open);
+      const tgtSpread = clampedOpen === 0 ? 0 : rawTgt.spread;
+      const tgtRound = clampedOpen === 0 ? 0 : rawTgt.round;
+
+      const nextOpen = smoothProp(cur.open, clampedOpen, 16.5, 15.5);
+      const nextSpread = smoothProp(cur.spread, tgtSpread, 14.0, 14.0);
+      const nextRound = smoothProp(cur.round, tgtRound, 14.0, 14.0);
+      const nextEmphasis = smoothProp(cur.emphasis, rawTgt.emphasis, 4.2, 3.0);
 
       currentVisemeRef.current = {
         open: nextOpen,
@@ -820,37 +788,59 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
         emphasis: nextEmphasis,
       };
 
-      const breathePhase = reducedMotion ? 0 : now * 0.001 * 1.0;
+      const targetHeadActivity = activeAudio && nextOpen > 0.02 ? 1 : isThinkingRef.current ? 0.65 : 0.35;
+      headActivityRef.current +=
+        (targetHeadActivity - headActivityRef.current) * (1 - Math.exp(-dt * 2.4));
 
-      const sig = `${backingW}x${backingH}|${Math.round(nextOpen * 130)}|${Math.round(
-        nextSpread * 70
-      )}|${Math.round(nextRound * 70)}|${Math.round(nextEmphasis * 50)}|${Math.round(
-        blinkVal * 90
-      )}|${Math.round(Math.sin(breathePhase) * 18)}`;
+      const breathePhase = reducedMotion ? 0 : now * 0.001;
+      const motionAmp = reducedMotion ? 0 : headActivityRef.current;
+      // Ultra-calm organic head tilt & tiny poise (stays smooth, keeps mouth calm)
+      const headTilt =
+        motionAmp *
+        (0.0044 * Math.sin(breathePhase * 0.58) + 0.0024 * Math.sin(breathePhase * 0.24 + 1.1));
+      const headX = motionAmp * (0.0012 * Math.sin(breathePhase * 0.42 + 0.7));
+      const headY =
+        motionAmp *
+        (0.0011 * Math.sin(breathePhase * 0.9) + 0.0007 * Math.sin(breathePhase * 0.32));
 
-      if (sig !== lastDrawnSignature) {
-        lastDrawnSignature = sig;
-        drawScene(ctx, scratch, img, backingW, backingH, variant, {
-          open: nextOpen,
-          spread: nextSpread,
-          round: nextRound,
-          emphasis: nextEmphasis,
-          blink: blinkVal,
-          breathePhase,
-        });
+      const isActiveAnimation =
+        activeAudio ||
+        isThinkingRef.current ||
+        nextOpen > 0.014 ||
+        nextEmphasis > 0.015 ||
+        blinkStartTime >= 0;
+
+      // Run idle poise at a gentle 28fps when calm; full 60fps when speaking or blinking
+      const shouldDraw = isActiveAnimation || now - lastIdleDraw >= 35 || lastDrawnSignature === "";
+
+      if (shouldDraw) {
+        if (!isActiveAnimation) lastIdleDraw = now;
+        const sig = `${backingW}x${backingH}|${Math.round(nextOpen * 160)}|${Math.round(
+          nextSpread * 80
+        )}|${Math.round(nextRound * 80)}|${Math.round(nextEmphasis * 50)}|${Math.round(
+          blinkVal * 90
+        )}|${Math.round(headTilt * 1600)}|${Math.round(headX * 2000)}|${Math.round(
+          headY * 2000
+        )}`;
+
+        if (sig !== lastDrawnSignature) {
+          lastDrawnSignature = sig;
+          drawScene(ctx, scratch, img, backingW, backingH, variant, {
+            open: nextOpen,
+            spread: nextSpread,
+            round: nextRound,
+            emphasis: nextEmphasis,
+            blink: blinkVal,
+            breathePhase,
+            headTilt,
+            headX,
+            headY,
+          });
+        }
       }
 
-      const hasMotion =
-        !reducedMotion &&
-        (activeAudio ||
-          isThinkingRef.current ||
-          nextOpen > 0.008 ||
-          nextSpread > 0.008 ||
-          nextRound > 0.008 ||
-          nextEmphasis > 0.01 ||
-          blinkStartTime >= 0);
-
-      if (hasMotion) {
+      const pageVisible = typeof document === "undefined" || document.visibilityState === "visible";
+      if (!reducedMotion && (isActiveAnimation || pageVisible)) {
         rafId = window.requestAnimationFrame(step);
       } else {
         rafId = 0;
@@ -865,12 +855,20 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
     };
     ensureLoopRef.current = ensureLoopRunning;
 
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        ensureLoopRunning();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
     ensureLoopRunning();
     blinkTimerId = window.setTimeout(triggerBlink, 1800);
 
     return () => {
       disposed = true;
       ensureLoopRef.current = null;
+      document.removeEventListener("visibilitychange", handleVisibility);
       if (rafId) window.cancelAnimationFrame(rafId);
       if (blinkTimerId) window.clearTimeout(blinkTimerId);
     };

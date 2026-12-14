@@ -87,7 +87,7 @@ const LazyBlogCard: React.FC<LazyBlogCardProps> = React.memo(
               </h2>
 
               <p className="w-muted text-sm leading-relaxed line-clamp-3">
-                {post.content}
+                {post.content.replace(/\*\*/g, "")}
               </p>
             </div>
 
@@ -299,8 +299,42 @@ export const BlogView: React.FC<BlogViewProps> = ({
 
                 <hr className="w-divider my-8" />
 
-                <div className="max-w-[65ch] text-base sm:text-lg text-[#000000] dark:text-[#FFFFFF] leading-[1.9] whitespace-pre-line">
-                  {selectedPost.content}
+                <div className="max-w-[65ch] space-y-5 text-base sm:text-lg text-[#000000] dark:text-[#FFFFFF] leading-[1.85]">
+                  {selectedPost.content.split(/\n\n+/).map((block, idx) => {
+                    const trimmed = block.trim();
+                    if (
+                      trimmed.startsWith("**") &&
+                      trimmed.endsWith("**") &&
+                      trimmed.length > 4 &&
+                      !trimmed.slice(2, -2).includes("**") &&
+                      !trimmed.includes("\n")
+                    ) {
+                      return (
+                        <h2
+                          key={idx}
+                          className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF] pt-3"
+                        >
+                          {trimmed.slice(2, -2)}
+                        </h2>
+                      );
+                    }
+                    const parts = trimmed.split(/(\*\*[^*]+\*\*)/g);
+                    return (
+                      <p key={idx} className="whitespace-pre-line">
+                        {parts.map((part, pIdx) =>
+                          part.startsWith("**") &&
+                          part.endsWith("**") &&
+                          part.length > 4 ? (
+                            <strong key={pIdx} className="font-bold">
+                              {part.slice(2, -2)}
+                            </strong>
+                          ) : (
+                            <React.Fragment key={pIdx}>{part}</React.Fragment>
+                          )
+                        )}
+                      </p>
+                    );
+                  })}
                 </div>
 
                 <hr className="w-divider my-10" />
@@ -415,8 +449,8 @@ export const BlogView: React.FC<BlogViewProps> = ({
               </h1>
               <p className="w-muted text-base sm:text-lg max-w-2xl leading-relaxed">
                 Ask Vexsa AI anything. Explore all {BLOG_POSTS.length}{" "}
-                articles about AI companions, mental wellness, study tips, and
-                staying safe online.
+                step-by-step guides on English, study skills, career &amp; money,
+                AI prompts, healthy habits, and everyday life.
               </p>
             </header>
 
