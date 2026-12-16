@@ -78,7 +78,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/ads\.txt$/, /^\/sitemap\.xml$/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/ads\.txt$/, /^\/app-ads\.txt$/, /^\/sitemap\.xml$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
