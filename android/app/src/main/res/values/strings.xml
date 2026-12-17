@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vexsa AI</string>
+    <string name="wake_channel_id">vexsa_always_on_channel</string>
+    <string name="wake_channel_name">Vexsa Always-On Voice</string>
+    <string name="wake_trigger_channel_id">vexsa_wake_screen_channel</string>
+    <string name="wake_trigger_channel_name">Ya Vexa Wake Alerts</string>
+    <string name="wake_notification_title">فيكسا صاحية وسامعاكي 🔮</string>
+    <string name="wake_notification_text">قولي "يا فيكسا" أو "Ya Vexa" في أي وقت</string>
+    <string name="wake_stop_action">إيقاف</string>
+    <string name="keep_always_on_label">Keep Vexsa Always On</string>
+    <string name="always_on_active_label">Active • Say "Ya Vexa"</string>
+    <string name="battery_opt_action">Battery Optimization</string>
+    <string name="offline_banner_text">فيكسا مستنياكي ترجعي أونلاين يا قمر</string>
+</resources>

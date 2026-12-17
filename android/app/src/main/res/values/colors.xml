@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vexsa_bg">#0B0B10</color>
+    <color name="vexsa_surface">#161621</color>
+    <color name="vexsa_accent">#A855F7</color>
+    <color name="vexsa_accent_glow">#C084FC</color>
+    <color name="vexsa_emerald">#10B981</color>
+    <color name="vexsa_text">#FFFFFF</color>
+    <color name="vexsa_text_muted">#A1A1AA</color>
+</resources>

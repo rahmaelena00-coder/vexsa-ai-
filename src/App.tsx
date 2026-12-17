@@ -1574,6 +1574,13 @@ export default function App() {
 
       // Release Android microphone focus from background wake-word recognition before TTS audio plays
       wakeControllerRef.current?.pauseNow();
+      const nativeBridge = (window as unknown as {
+        VexsaAndroid?: {
+          pauseWakeMicForSpeech?: () => void;
+          resumeWakeMic?: () => void;
+        };
+      }).VexsaAndroid;
+      nativeBridge?.pauseWakeMicForSpeech?.();
 
       speakWithSulafat(clean, {
         lang: targetLocale,
@@ -1600,6 +1607,7 @@ export default function App() {
           setIsRobotSpeaking(false);
           setSpeechBlocked(true);
           wakeControllerRef.current?.nudgeResume();
+          nativeBridge?.resumeWakeMic?.();
         },
         onError: (message) => {
           isSpeakingRef.current = false;
@@ -1609,6 +1617,7 @@ export default function App() {
           setIsRobotSpeaking(false);
           setSpeechError(message);
           wakeControllerRef.current?.nudgeResume();
+          nativeBridge?.resumeWakeMic?.();
         },
         onEnd: () => {
           isSpeakingRef.current = false;
@@ -1618,6 +1627,7 @@ export default function App() {
           setIsRobotSpeaking(false);
           onComplete?.();
           wakeControllerRef.current?.nudgeResume();
+          nativeBridge?.resumeWakeMic?.();
         },
       });
     },
@@ -2230,6 +2240,48 @@ export default function App() {
   }, [handleWakeTriggered]);
 
   useEffect(() => {
+    const win = window as unknown as {
+      VexsaAndroid?: {
+        isNativeAndroid?: () => boolean;
+        isAlwaysOnRunning?: () => boolean;
+      };
+      __vexsaNativeWake?: (trailingCommand?: string) => void;
+      __vexsaNativeAlwaysOnChanged?: (running: boolean) => void;
+    };
+
+    if (win.VexsaAndroid?.isNativeAndroid?.()) {
+      const nativeRunning = Boolean(win.VexsaAndroid.isAlwaysOnRunning?.());
+      alwaysOnEnabledRef.current = nativeRunning;
+      saveAlwaysOnPreference(nativeRunning);
+      setAlwaysOnEnabled(nativeRunning);
+      wakeControllerRef.current?.stop();
+    }
+
+    win.__vexsaNativeWake = (trailingCommand?: string) => {
+      if (!userRef.current) return;
+      handleWakeTriggered(typeof trailingCommand === "string" ? trailingCommand : "");
+    };
+    win.__vexsaNativeAlwaysOnChanged = (running: boolean) => {
+      const next = Boolean(running);
+      alwaysOnEnabledRef.current = next;
+      saveAlwaysOnPreference(next);
+      setAlwaysOnEnabled(next);
+    };
+
+    return () => {
+      delete win.__vexsaNativeWake;
+      delete win.__vexsaNativeAlwaysOnChanged;
+    };
+  }, [handleWakeTriggered]);
+
+  useEffect(() => {
+    const nativeBridge = (window as unknown as {
+      VexsaAndroid?: { isNativeAndroid?: () => boolean };
+    }).VexsaAndroid;
+    if (nativeBridge?.isNativeAndroid?.()) {
+      wakeControllerRef.current?.stop();
+      return;
+    }
     if (!user || !alwaysOnEnabled) {
       wakeControllerRef.current?.stop();
       return;
@@ -2263,6 +2315,33 @@ export default function App() {
   }, [alwaysOnEnabled, inCall, isLoading, isRecording, isRobotSpeaking, isVoiceLoading, user]);
 
   const handleToggleAlwaysOn = useCallback(() => {
+    const nativeBridge = (window as unknown as {
+      VexsaAndroid?: {
+        isNativeAndroid?: () => boolean;
+        startAlwaysOn?: () => void;
+        stopAlwaysOn?: () => void;
+      };
+    }).VexsaAndroid;
+
+    if (nativeBridge?.isNativeAndroid?.()) {
+      if (alwaysOnEnabledRef.current) {
+        alwaysOnEnabledRef.current = false;
+        saveAlwaysOnPreference(false);
+        setAlwaysOnEnabled(false);
+        nativeBridge.stopAlwaysOn?.();
+      } else {
+        stopCallRecognition();
+        stopRobotSpeech();
+        unlockSpeechSynthesis(true);
+        warmupSulafatVoice();
+        alwaysOnEnabledRef.current = true;
+        saveAlwaysOnPreference(true);
+        setAlwaysOnEnabled(true);
+        nativeBridge.startAlwaysOn?.();
+      }
+      return;
+    }
+
     if (alwaysOnEnabledRef.current) {
       alwaysOnEnabledRef.current = false;
       saveAlwaysOnPreference(false);
