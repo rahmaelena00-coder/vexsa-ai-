@@ -197,7 +197,8 @@ const AUTH_TOKEN_STORAGE_KEY = "wameed_auth_token_v1";
 const IMAGE_COUNT_STORAGE_KEY = "wameed_image_count";
 const IMAGE_MONTH_STORAGE_KEY = "wameed_image_month";
 const VISITOR_ID_STORAGE_KEY = "wameed_visitor_id";
-const VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v1";
+const VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v2";
+const LEGACY_VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v1";
 const MAX_MONTHLY_IMAGES = 50;
 const MAX_ATTACHED_IMAGES = MAX_MONTHLY_IMAGES;
 const MAX_IMAGE_DIMENSION = 800;
@@ -217,6 +218,7 @@ const VOICE_GREETING_BY_LANG: Record<Language, string> = {
 function loadVoiceReplyEnabled(): boolean {
   if (typeof window === "undefined") return true;
   try {
+    localStorage.removeItem(LEGACY_VOICE_REPLY_STORAGE_KEY);
     const saved = localStorage.getItem(VOICE_REPLY_STORAGE_KEY);
     if (saved === "false") return false;
     return true;
@@ -1570,6 +1572,9 @@ export default function App() {
         return;
       }
 
+      // Release Android microphone focus from background wake-word recognition before TTS audio plays
+      wakeControllerRef.current?.pauseNow();
+
       speakWithSulafat(clean, {
         lang: targetLocale,
         userText: userPromptText,
@@ -1658,6 +1663,8 @@ export default function App() {
     }
     voiceReplyEnabledRef.current = true;
     setVoiceReplyEnabled(true);
+    stopRobotSpeech();
+    wakeControllerRef.current?.pauseNow();
     unlockSpeechSynthesis(true);
     warmupSulafatVoice();
     const replyText = latestAssistantReply?.text?.trim();
@@ -2272,22 +2279,19 @@ export default function App() {
       return;
     }
 
-    unlockSpeechSynthesis(true);
-    warmupSulafatVoice();
     stopCallRecognition();
     stopRobotSpeech();
+    unlockSpeechSynthesis(true);
+    warmupSulafatVoice();
 
-    const controller = ensureWakeController();
+    ensureWakeController();
     alwaysOnEnabledRef.current = true;
     saveAlwaysOnPreference(true);
     setAlwaysOnEnabled(true);
-    const started = controller.start();
-    if (started) {
-      speakFromRobotFaceRef.current(
-        EGYPTIAN_ALWAYS_ON_CONFIRMED,
-        EGYPTIAN_ALWAYS_ON_CONFIRMED
-      );
-    }
+    speakFromRobotFaceRef.current(
+      EGYPTIAN_ALWAYS_ON_CONFIRMED,
+      EGYPTIAN_ALWAYS_ON_CONFIRMED
+    );
   }, [ensureWakeController, stopCallRecognition, stopRobotSpeech]);
 
   useEffect(() => {
@@ -2691,9 +2695,10 @@ export default function App() {
       }
     }
 
-    // Permanently unlock mobile audio on send and stop any prior speech immediately (no overlap)
-    unlockSpeechSynthesis(true);
+    // Stop prior speech and release background mic first, then unlock mobile audio cleanly on send
     stopRobotSpeech();
+    wakeControllerRef.current?.pauseNow();
+    unlockSpeechSynthesis(true);
 
     const currentMode = activeMode;
     let convId = activeIdsByMode[currentMode];
@@ -3423,6 +3428,9 @@ export default function App() {
           )
         );
         void persistFinalReply(realErrorText);
+        if (!callReplyToSpeak) {
+          callReplyToSpeak = realErrorText;
+        }
       }
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -3444,6 +3452,9 @@ export default function App() {
         )
       );
       void persistFinalReply(t.connectionError);
+      if (!callReplyToSpeak) {
+        callReplyToSpeak = t.connectionError;
+      }
     } finally {
       setIsLoading(false);
       isLoadingRef.current = false;
@@ -3668,6 +3679,9 @@ export default function App() {
           )
         );
         void persistImageFinalReply(subjectReply, convId);
+        if (voiceReplyEnabledRef.current && !controller.signal.aborted) {
+          speakFromRobotFace(subjectReply, trimmed);
+        }
       } else if (result?.imageUrl) {
         if (refImages.length > 0) {
           incrementImageUsage(refImages.length);

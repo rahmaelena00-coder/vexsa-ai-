@@ -149,6 +149,18 @@ function getOrCreateAudioContext(): AudioContext | null {
   }
 }
 
+function resetDeadAudioContext(): void {
+  const dead = sharedAudioCtx;
+  sharedAudioCtx = null;
+  if (dead && dead.state !== "closed") {
+    try {
+      void dead.close().catch(() => {});
+    } catch {
+      // Ignore close errors
+    }
+  }
+}
+
 function clampUnit(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
@@ -760,7 +772,13 @@ export function unlockSpeechSynthesis(forceReunlock = false): void {
   // 2. Unlock shared HTMLAudioElement unmuted (quiet volume) without wiping active playback
   try {
     const audio = getOrCreateCloudAudio();
-    if (audio && (forceReunlock || !htmlAudioUnlocked) && !isUnlockingHtmlAudio && audio.paused) {
+    if (
+      audio &&
+      (forceReunlock || !htmlAudioUnlocked) &&
+      !isUnlockingHtmlAudio &&
+      audio.paused &&
+      !activeBlobUrl
+    ) {
       isUnlockingHtmlAudio = true;
       audio.muted = false;
       audio.volume = 0.001;
@@ -821,8 +839,10 @@ export function installGlobalAudioUnlock(): () => void {
   }
   const onVisibilityChange = () => {
     if (document.visibilityState === "visible" && userHasInteracted && sharedAudioCtx) {
-      if (sharedAudioCtx.state === "suspended") {
-        void sharedAudioCtx.resume().catch(() => {});
+      if (sharedAudioCtx.state !== "running") {
+        void sharedAudioCtx.resume().catch(() => {
+          resetDeadAudioContext();
+        });
       }
     }
   };
@@ -1072,10 +1092,15 @@ function playWavViaHtmlAudio(
   let lastSyllablePeak = 0;
   let lastWordIdx = -1;
   let safetyTimer: number | null = null;
+  let startStallTimer: number | null = null;
   const ENVELOPE_FPS = SPEECH_ENVELOPE_FPS;
 
   const stopLoopAndTimers = () => {
     clearLipSyncLoop();
+    if (startStallTimer !== null) {
+      window.clearTimeout(startStallTimer);
+      startStallTimer = null;
+    }
     if (safetyTimer !== null) {
       window.clearTimeout(safetyTimer);
       safetyTimer = null;
@@ -1091,6 +1116,9 @@ function playWavViaHtmlAudio(
     if (finished) return;
     finished = true;
     stopLoopAndTimers();
+    if (activeBlobUrl === blobUrl) {
+      activeBlobUrl = null;
+    }
     emitMouthLevel(0);
     options.onAmplitude?.(0);
     if (completedNaturally && words.length > 0) {
@@ -1156,7 +1184,13 @@ function playWavViaHtmlAudio(
 
   audio.onplaying = () => {
     if (finished || myGeneration !== speakGeneration) return;
+    if (startStallTimer !== null) {
+      window.clearTimeout(startStallTimer);
+      startStallTimer = null;
+    }
     htmlAudioUnlocked = true;
+    audio.muted = false;
+    audio.volume = 1;
     if (!started) {
       started = true;
       options.onStart?.();
@@ -1193,6 +1227,14 @@ function playWavViaHtmlAudio(
   audio.volume = 1;
   audio.playbackRate = 1.0;
   audio.src = blobUrl;
+
+  startStallTimer = window.setTimeout(() => {
+    startStallTimer = null;
+    if (!started && !finished && myGeneration === speakGeneration) {
+      finish(false, false, "Audio playback stalled.");
+    }
+  }, 2400);
+  robotSpeechTimers.push(startStallTimer);
 
   const playPromise = audio.play();
   if (playPromise && typeof playPromise.then === "function") {
@@ -1326,6 +1368,15 @@ function playDecodedClipWithLipSync(
       const durMs = Math.ceil(duration * 1000) + 5000;
       safetyTimer = window.setTimeout(() => finish(true), durMs);
       robotSpeechTimers.push(safetyTimer);
+
+      const clockWatchdog = window.setTimeout(() => {
+        if (!finished && myGeneration === speakGeneration && ctx.currentTime <= startedAt + 0.01) {
+          finish(false);
+          resetDeadAudioContext();
+          markBlockedAndQueue();
+        }
+      }, 650);
+      robotSpeechTimers.push(clockWatchdog);
 
       const tick = () => {
         if (finished || myGeneration !== speakGeneration || activeBufferSource !== source) {
@@ -1773,6 +1824,7 @@ async function streamSulafatSentenceAndPlay(
     const rawPcmChunks: Uint8Array[] = [];
     let carryByte: number | null = null;
     let streamStartedAt = 0;
+    let clockBaselineAtSchedule = 0;
     let nextStartTime = 0;
     let runningPeak = 0.22;
     let scheduledAny = false;
@@ -1901,6 +1953,7 @@ async function streamSulafatSentenceAndPlay(
       if (!scheduledAny) {
         scheduledAny = true;
         streamStartedAt = startAt;
+        clockBaselineAtSchedule = ctx.currentTime;
         options.onLoadingChange?.(false);
         if (!hasNotifiedStart.value || isFirstSentence) {
           hasNotifiedStart.value = true;
@@ -1921,7 +1974,7 @@ async function streamSulafatSentenceAndPlay(
       return myGeneration !== speakGeneration ? "cancelled" : "failed";
     }
 
-    // Cache full WAV clip immediately so tapping replay plays in 0ms
+    // Cache full WAV clip immediately so replay or fallback plays in 0ms
     try {
       const clipKey = makeClipKey(sentence, targetLocale, pitch, safeRate);
       const wavBuffer = encodePcmToWavBuffer(rawPcmChunks, sampleRate);
@@ -1932,16 +1985,19 @@ async function streamSulafatSentenceAndPlay(
       // Caching is best-effort
     }
 
-    // Wait cleanly until the final scheduled PCM chunk drains
+    // Detect if AudioContext hardware clock froze (common on Android Chrome after power-saving toggle)
+    let hardwareStalled = false;
     const finalSource = lastSource;
     const remainingMs = Math.max(0, Math.ceil((nextStartTime - ctx.currentTime) * 1000));
     if (finalSource && activeStreamSources.has(finalSource) && remainingMs > 10) {
       await new Promise<void>((resolve) => {
         let done = false;
+        let stallCheckTimer: number | null = null;
         const finish = () => {
           if (done) return;
           done = true;
           window.clearTimeout(timer);
+          if (stallCheckTimer !== null) window.clearTimeout(stallCheckTimer);
           resolve();
         };
         const prevEnded = finalSource.onended;
@@ -1949,6 +2005,15 @@ async function streamSulafatSentenceAndPlay(
           prevEnded?.call(finalSource, ev);
           finish();
         };
+        stallCheckTimer = window.setTimeout(() => {
+          if (!done && myGeneration === speakGeneration && ctx.currentTime <= clockBaselineAtSchedule + 0.01) {
+            hardwareStalled = true;
+            stopActiveBufferSource();
+            resetDeadAudioContext();
+            finish();
+          }
+        }, 550);
+        robotSpeechTimers.push(stallCheckTimer);
         const timer = window.setTimeout(finish, remainingMs + 1500);
         robotSpeechTimers.push(timer);
       });
@@ -1957,6 +2022,9 @@ async function streamSulafatSentenceAndPlay(
     clearLipSyncLoop();
     emitMouthLevel(0);
     options.onAmplitude?.(0);
+    if (hardwareStalled && myGeneration === speakGeneration) {
+      return "use-html-audio";
+    }
     return myGeneration === speakGeneration ? "ended" : "cancelled";
   } catch {
     clearFirstByteTimer();
@@ -2129,15 +2197,18 @@ export function speakWithRobotVoice(
           return;
         }
 
-        // 3. Fall back to unary HTMLAudioElement playback when AudioContext isn't running or stream unavailable/failed
+        // 3. Fall back to unary HTMLAudioElement playback when AudioContext isn't running, stalled, or stream unavailable
         if (streamOutcome === "use-html-audio" || streamOutcome === "failed" || attempt === 1) {
-          const unary = await fetchSulafatSentenceOnce(
-            sentence,
-            targetLocale,
-            pitch,
-            rate,
-            controller.signal
-          );
+          const cachedFallbackClip = cachedSpeechClips.get(sentenceKey) ?? null;
+          const unary = cachedFallbackClip
+            ? { clip: cachedFallbackClip, retryAfterMs: 0, fatal: false }
+            : await fetchSulafatSentenceOnce(
+                sentence,
+                targetLocale,
+                pitch,
+                rate,
+                controller.signal
+              );
           if (myGeneration !== speakGeneration) {
             options.onLoadingChange?.(false);
             return;

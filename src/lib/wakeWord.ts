@@ -129,6 +129,16 @@ export class AlwaysOnWakeController {
     void this.releaseScreenWakeLock();
   }
 
+  public pauseNow(): void {
+    if (!this.running) return;
+    this.clearTimers();
+    this.stopRecognitionInstance();
+    this.pauseCheckTimer = window.setTimeout(() => {
+      this.pauseCheckTimer = null;
+      this.startRecognitionCycle();
+    }, 500);
+  }
+
   public nudgeResume(): void {
     if (!this.running) return;
     if (!this.recognition && !this.options.shouldPauseRecognition()) {
