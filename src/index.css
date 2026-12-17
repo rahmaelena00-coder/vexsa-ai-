@@ -106,7 +106,27 @@
     background-color: var(--w-bg);
     color: var(--w-text);
     overflow-x: hidden;
+    overscroll-behavior-x: none;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  html.vexsa-chat-locked,
+  html.vexsa-chat-locked body,
+  html.vexsa-chat-locked #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    position: fixed;
+    inset: 0;
+  }
+
+  .chat-touch-scroll {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
   }
 
   button,

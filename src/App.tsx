@@ -49,6 +49,7 @@ import { PWAInstallButton } from "./components/PWAInstallButton";
 import { ThemeToggleButton } from "./components/ThemeToggleButton";
 import { AdSenseBanner } from "./components/AdSenseBanner";
 import { useTheme } from "./hooks/useTheme";
+import { useVisualViewport } from "./hooks/useVisualViewport";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
 import {
@@ -649,6 +650,13 @@ export default function App() {
     }
     return null;
   });
+
+  const isChatViewActive = Boolean(user) && activePage === "home";
+  const {
+    height: viewportHeight,
+    offsetTop: viewportOffsetTop,
+    isKeyboardOpen,
+  } = useVisualViewport(isChatViewActive);
 
   const scrollContainerRef = useRef<HTMLElement | null>(null);
   const prevMsgCountRef = useRef<number>(0);
@@ -1615,14 +1623,14 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [logoutConfirmOpen]);
 
-  // Track header height so drawer opens cleanly below the header
+  // Track header bottom position so drawer opens cleanly below the header
   useEffect(() => {
     const headerEl = headerRef.current;
     if (!headerEl || typeof window === "undefined") return;
 
     const updateHeight = () => {
       const rect = headerEl.getBoundingClientRect();
-      setHeaderHeight(Math.round(rect.height));
+      setHeaderHeight(Math.round(rect.bottom));
     };
 
     updateHeight();
@@ -1637,7 +1645,24 @@ export default function App() {
       observer?.disconnect();
       window.removeEventListener("resize", updateHeight);
     };
-  }, [user, activePage, language]);
+  }, [user, activePage, language, viewportHeight, viewportOffsetTop]);
+
+  // Keep latest message in view when opening keyboard if user was near bottom
+  const prevViewportHeightRef = useRef<number | null>(null);
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    const prevHeight = prevViewportHeightRef.current;
+    prevViewportHeightRef.current = viewportHeight;
+    if (!el || viewportHeight === null) return;
+    if (prevHeight !== null && viewportHeight < prevHeight) {
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (distanceFromBottom < 220) {
+        window.requestAnimationFrame(() => {
+          el.scrollTop = el.scrollHeight;
+        });
+      }
+    }
+  }, [viewportHeight]);
 
   // Close the hamburger menu automatically whenever user clicks/taps outside it
   useEffect(() => {
@@ -3583,7 +3608,14 @@ export default function App() {
   }
 
   return (
-    <div dir={isRtl ? "rtl" : "ltr"} className="w-surface h-[100dvh] w-full flex overflow-hidden">
+    <div
+      dir={isRtl ? "rtl" : "ltr"}
+      style={{
+        top: `${viewportOffsetTop}px`,
+        height: viewportHeight ? `${viewportHeight}px` : "100dvh",
+      }}
+      className="fixed inset-x-0 w-full flex overflow-hidden w-surface"
+    >
       {/* Hamburger Side Menu */}
       <Sidebar
         conversations={conversations}
@@ -3793,6 +3825,8 @@ export default function App() {
           speechBlocked={speechBlocked}
           speechError={speechError}
           language={language}
+          compact={isKeyboardOpen || (viewportHeight !== null && viewportHeight < 500)}
+          ultraCompact={Boolean(viewportHeight && viewportHeight < 360)}
           onPressFace={handlePressRobotFace}
         />
 
@@ -3800,7 +3834,7 @@ export default function App() {
         <main
           ref={scrollContainerRef}
           dir={isRtl ? "rtl" : "ltr"}
-          className={`flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden w-surface ps-[max(0.75rem,env(safe-area-inset-left))] pe-[max(0.75rem,env(safe-area-inset-right))] pt-4 pb-6 sm:px-5 sm:py-5 ${
+          className={`chat-touch-scroll flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden w-surface ps-[max(0.75rem,env(safe-area-inset-left))] pe-[max(0.75rem,env(safe-area-inset-right))] pt-4 pb-6 sm:px-5 sm:py-5 ${
             sidebarOpen ? "pointer-events-none select-none" : ""
           }`}
         >
@@ -4133,9 +4167,9 @@ export default function App() {
         {/* BLOCK 3 - BOTTOM: Standalone Input Bar fixed at bottom of vertical stack, never overlapping messages */}
         <footer
           dir={isRtl ? "rtl" : "ltr"}
-          className={`shrink-0 w-full w-header border-t ps-[max(0.625rem,env(safe-area-inset-left))] pe-[max(0.625rem,env(safe-area-inset-right))] sm:px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${
-            sidebarOpen ? "pointer-events-none select-none" : ""
-          }`}
+          className={`shrink-0 z-20 w-full w-header border-t ps-[max(0.625rem,env(safe-area-inset-left))] pe-[max(0.625rem,env(safe-area-inset-right))] sm:px-4 pt-2 ${
+            isKeyboardOpen ? "pb-2" : "pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          } ${sidebarOpen ? "pointer-events-none select-none" : ""}`}
         >
           <OfflineIndicator language={language} />
 

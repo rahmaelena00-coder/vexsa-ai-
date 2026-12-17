@@ -13,6 +13,8 @@ interface VexsaRobotFaceProps {
   speechBlocked: boolean;
   speechError?: string | null;
   language: Language;
+  compact?: boolean;
+  ultraCompact?: boolean;
   onPressFace: () => void;
 }
 
@@ -20,16 +22,25 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
   isSpeaking,
   isThinking,
   language,
+  compact = false,
+  ultraCompact = false,
   onPressFace,
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
 
+  const heightClass = ultraCompact
+    ? "h-0 min-h-0 max-h-0 mb-0 opacity-0 pointer-events-none"
+    : compact
+      ? "h-[88px] sm:h-[124px] mb-1 opacity-100"
+      : "h-[190px] sm:h-[240px] mb-1 opacity-100";
+
   return (
     <section
       dir={isRtl ? "rtl" : "ltr"}
       aria-label="Vexsa avatar"
-      className="block shrink-0 grow-0 w-full h-[200px] sm:h-[250px] min-h-[200px] max-h-[250px] mb-1 p-0 overflow-hidden bg-[#42342c] relative"
+      aria-hidden={ultraCompact}
+      className={`block shrink-0 grow-0 w-full ${heightClass} p-0 overflow-hidden bg-[#42342c] relative transition-[height,opacity] duration-150 ease-out`}
     >
       <TalkingAvatarCanvas
         variant="banner"
