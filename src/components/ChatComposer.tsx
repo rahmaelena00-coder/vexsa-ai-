@@ -415,9 +415,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
           )}
 
           {/* Compact WhatsApp-style single-row composer */}
-          <div className="flex items-end gap-1.5 w-full">
+          <div className="flex items-end gap-1 min-[375px]:gap-1.5 w-full">
             <div
-              className={`w-card flex-1 min-w-0 flex items-end gap-1 rounded-[24px] border px-1.5 py-1 transition-colors shadow-sm ${
+              className={`w-card flex-1 min-w-0 flex items-end gap-0.5 min-[375px]:gap-1 rounded-[24px] border px-1 min-[375px]:px-1.5 py-1 transition-colors shadow-sm ${
                 isDraggingOver
                   ? "w-card-alt border-[#000000] dark:border-[#FFFFFF]"
                   : "focus-within:border-[#000000] dark:focus-within:border-[#FFFFFF]"
@@ -429,9 +429,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 disabled={!canAttach}
                 aria-label={t.fromGallery}
                 title={t.fromGallery}
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[var(--w-text)] cursor-pointer shrink-0 transition-colors touch-manipulation"
+                className="inline-flex items-center justify-center w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[var(--w-text)] cursor-pointer shrink-0 transition-colors touch-manipulation"
               >
-                <Images className="w-[18px] h-[18px] shrink-0" />
+                <Images className="w-[17px] h-[17px] min-[375px]:w-[18px] min-[375px]:h-[18px] shrink-0" />
               </button>
 
               <textarea
@@ -445,7 +445,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 rows={1}
                 dir="auto"
                 aria-label={t.messageAria}
-                className="w-input flex-1 min-w-0 resize-none border-0 bg-transparent px-1.5 py-1.5 text-[15px] disabled:opacity-50 focus:outline-none min-h-[36px] max-h-24 overflow-y-auto leading-snug"
+                className="w-input flex-1 min-w-0 resize-none border-0 bg-transparent px-1 min-[375px]:px-1.5 py-1.5 text-[15px] disabled:opacity-50 focus:outline-none min-h-[36px] max-h-24 overflow-y-auto leading-snug"
               />
 
               <button
@@ -454,9 +454,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 disabled={!canAttach}
                 aria-label={t.takePhotoCamera}
                 title={t.takePhotoCamera}
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[var(--w-text)] cursor-pointer shrink-0 transition-colors touch-manipulation"
+                className="inline-flex items-center justify-center w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 rounded-full hover:bg-[#EBEBEB] dark:hover:bg-[#262626] disabled:opacity-40 disabled:pointer-events-none text-[var(--w-text)] cursor-pointer shrink-0 transition-colors touch-manipulation"
               >
-                <Camera className="w-[18px] h-[18px] shrink-0" />
+                <Camera className="w-[17px] h-[17px] min-[375px]:w-[18px] min-[375px]:h-[18px] shrink-0" />
               </button>
             </div>
 
@@ -467,7 +467,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 onClick={onToggleRecording}
                 aria-label={isRecording ? t.stopRecording : t.startRecording}
                 title={isRecording ? t.stopRecording : t.startRecording}
-                className={`w-10 h-10 rounded-full shrink-0 flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-sm touch-manipulation ${
+                className={`w-9 h-9 min-[375px]:w-10 min-[375px]:h-10 rounded-full shrink-0 flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-sm touch-manipulation ${
                   isRecording
                     ? "bg-[#DC2626] text-[#FFFFFF] border-0 ring-4 ring-[#EF4444]/35 animate-pulse"
                     : "w-btn-secondary text-[var(--w-text)]"
@@ -476,7 +476,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 {isRecording ? (
                   <Square className="w-3.5 h-3.5 fill-current shrink-0" />
                 ) : (
-                  <Mic className="w-[18px] h-[18px] shrink-0" />
+                  <Mic className="w-[17px] h-[17px] min-[375px]:w-[18px] min-[375px]:h-[18px] shrink-0" />
                 )}
               </button>
             )}
@@ -488,13 +488,13 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
                 onClick={onToggleCall}
                 aria-label={inCall ? t.endCall : t.startCall}
                 title={inCall ? t.endCall : t.startCall}
-                className={`w-11 h-11 rounded-full shrink-0 flex items-center justify-center cursor-pointer transition-all active:scale-95 touch-manipulation ${
+                className={`w-10 h-10 min-[375px]:w-11 min-[375px]:h-11 rounded-full shrink-0 flex items-center justify-center cursor-pointer transition-all active:scale-95 touch-manipulation ${
                   inCall
                     ? "bg-[#EF4444] text-[#FFFFFF] ring-4 ring-[#F472B6]/45 shadow-[0_0_20px_rgba(239,68,68,0.65)]"
                     : "bg-gradient-to-br from-[#10B981] via-[#22C55E] to-[#EC4899] text-[#FFFFFF] ring-2 ring-[#F472B6]/50 shadow-[0_0_16px_rgba(16,185,129,0.5),0_0_22px_rgba(236,72,153,0.45)] hover:scale-105 hover:brightness-110"
                 }`}
               >
-                <Phone className="w-5 h-5 shrink-0 drop-shadow-sm" />
+                <Phone className="w-4 h-4 min-[375px]:w-5 min-[375px]:h-5 shrink-0 drop-shadow-sm" />
               </button>
             )}
 
@@ -503,9 +503,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = React.memo(
               disabled={!canSend}
               aria-label={t.send}
               title={t.send}
-              className="w-btn-primary inline-flex items-center justify-center w-10 h-10 rounded-full active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-all shrink-0 shadow-sm touch-manipulation"
+              className="w-btn-primary inline-flex items-center justify-center w-9 h-9 min-[375px]:w-10 min-[375px]:h-10 rounded-full active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-all shrink-0 shadow-sm touch-manipulation"
             >
-              <ArrowUp className="w-5 h-5 stroke-[2.5]" />
+              <ArrowUp className="w-4 h-4 min-[375px]:w-5 min-[375px]:h-5 stroke-[2.5]" />
             </button>
           </div>
         </form>

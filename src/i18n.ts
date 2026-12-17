@@ -189,6 +189,18 @@ export interface UiStrings {
   voiceMessageTag: string;
   voiceMessageTitle: string;
   imageCreatedCaption: string;
+  voiceBtnLabel: string;
+  voiceLoadingLabel: string;
+  listenBtnLabel: string;
+  stopVoiceBtnLabel: string;
+  playVoiceAria: string;
+  tapToPlayLabel: string;
+  searchChatsPlaceholder: string;
+  noSearchResults: string;
+  showAllChats: string;
+  clearSearch: string;
+  guestUserLabel: string;
+  suggestionChips: [string, string, string];
   modes: Record<ChatMode, ModeCopy>;
 }
 
@@ -360,6 +372,18 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     voiceMessageTag: "[رسالة صوتية]",
     voiceMessageTitle: "رسالة صوتية",
     imageCreatedCaption: "اتفضل، جهزتلك الصورة دي 🔮",
+    voiceBtnLabel: "الصوت",
+    voiceLoadingLabel: "جاري التحميل...",
+    listenBtnLabel: "استمع للصوت",
+    stopVoiceBtnLabel: "إيقاف",
+    playVoiceAria: "تشغيل الصوت",
+    tapToPlayLabel: "اضغطي للاستماع",
+    searchChatsPlaceholder: "ابحث في محادثاتك...",
+    noSearchResults: "لا توجد محادثات مطابقة لبحثك",
+    showAllChats: "عرض كل المحادثات",
+    clearSearch: "مسح البحث",
+    guestUserLabel: "مستخدم فيكسا",
+    suggestionChips: ["ساعدني أذاكر", "اكتبلي ايميل", "نظمني يومي"],
     modes: {
       chat: {
         id: "chat",
@@ -431,7 +455,7 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     newChat: "New Chat",
     newShort: "New",
     previousChats: "Previous Chats",
-    emptySidebar: "No saved chats yet—talk to Vexsa whenever you're ready!",
+    emptySidebar: "Start your first chat with Vexsa",
     deleteChat: "Delete conversation",
     openMenu: "Open menu",
     closeMenu: "Close menu",
@@ -553,6 +577,18 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     voiceMessageTag: "[Voice message]",
     voiceMessageTitle: "Voice message",
     imageCreatedCaption: "Here you go! I created this image for you 🔮",
+    voiceBtnLabel: "Voice",
+    voiceLoadingLabel: "Loading...",
+    listenBtnLabel: "Listen",
+    stopVoiceBtnLabel: "Stop",
+    playVoiceAria: "Play voice",
+    tapToPlayLabel: "Tap to play",
+    searchChatsPlaceholder: "Search your chats...",
+    noSearchResults: "No matching chats found",
+    showAllChats: "Show all chats",
+    clearSearch: "Clear search",
+    guestUserLabel: "Vexsa User",
+    suggestionChips: ["Help me study", "Write an email", "Organize my day"],
     modes: {
       chat: {
         id: "chat",
@@ -746,6 +782,18 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     voiceMessageTag: "[Message vocal]",
     voiceMessageTitle: "Message vocal",
     imageCreatedCaption: "Et voilà ! J'ai créé cette image pour toi 🔮",
+    voiceBtnLabel: "Voix",
+    voiceLoadingLabel: "Chargement...",
+    listenBtnLabel: "Écouter",
+    stopVoiceBtnLabel: "Arrêter",
+    playVoiceAria: "Lire la voix",
+    tapToPlayLabel: "Appuyer pour écouter",
+    searchChatsPlaceholder: "Rechercher dans vos chats...",
+    noSearchResults: "Aucun chat correspondant",
+    showAllChats: "Tout afficher",
+    clearSearch: "Effacer la recherche",
+    guestUserLabel: "Utilisateur Vexsa",
+    suggestionChips: ["Aide-moi à réviser", "Écris un e-mail", "Organise ma journée"],
     modes: {
       chat: {
         id: "chat",
@@ -939,6 +987,18 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     voiceMessageTag: "[Mensaje de voz]",
     voiceMessageTitle: "Mensaje de voz",
     imageCreatedCaption: "¡Aquí tienes! Creé esta imagen para ti 🔮",
+    voiceBtnLabel: "Voz",
+    voiceLoadingLabel: "Cargando...",
+    listenBtnLabel: "Escuchar",
+    stopVoiceBtnLabel: "Detener",
+    playVoiceAria: "Reproducir voz",
+    tapToPlayLabel: "Toca para escuchar",
+    searchChatsPlaceholder: "Buscar en tus chats...",
+    noSearchResults: "No se encontraron chats",
+    showAllChats: "Ver todos",
+    clearSearch: "Borrar búsqueda",
+    guestUserLabel: "Usuario Vexsa",
+    suggestionChips: ["Ayúdame a estudiar", "Escribe un correo", "Organiza mi día"],
     modes: {
       chat: {
         id: "chat",
@@ -1131,6 +1191,18 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     voiceMessageTag: "[Sprachnachricht]",
     voiceMessageTitle: "Sprachnachricht",
     imageCreatedCaption: "Hier ist dein erstelltes Bild 🔮",
+    voiceBtnLabel: "Stimme",
+    voiceLoadingLabel: "Lädt...",
+    listenBtnLabel: "Anhören",
+    stopVoiceBtnLabel: "Stopp",
+    playVoiceAria: "Stimme abspielen",
+    tapToPlayLabel: "Tippen zum Abspielen",
+    searchChatsPlaceholder: "Chats durchsuchen...",
+    noSearchResults: "Keine passenden Chats",
+    showAllChats: "Alle anzeigen",
+    clearSearch: "Suche löschen",
+    guestUserLabel: "Vexsa-Nutzer",
+    suggestionChips: ["Hilf mir beim Lernen", "Schreib eine E-Mail", "Plane meinen Tag"],
     modes: {
       chat: {
         id: "chat",
@@ -1323,6 +1395,18 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     voiceMessageTag: "[Mensagem de voz]",
     voiceMessageTitle: "Mensagem de voz",
     imageCreatedCaption: "Aqui está! Criei esta imagem para você 🔮",
+    voiceBtnLabel: "Voz",
+    voiceLoadingLabel: "Carregando...",
+    listenBtnLabel: "Ouvir",
+    stopVoiceBtnLabel: "Parar",
+    playVoiceAria: "Reproduzir voz",
+    tapToPlayLabel: "Toque para ouvir",
+    searchChatsPlaceholder: "Pesquisar chats...",
+    noSearchResults: "Nenhum chat encontrado",
+    showAllChats: "Mostrar tudo",
+    clearSearch: "Limpar busca",
+    guestUserLabel: "Usuário Vexsa",
+    suggestionChips: ["Ajude-me a estudar", "Escreva um e-mail", "Organize meu dia"],
     modes: {
       chat: {
         id: "chat",
@@ -1515,6 +1599,18 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     voiceMessageTag: "[Messaggio vocale]",
     voiceMessageTitle: "Messaggio vocale",
     imageCreatedCaption: "Ecco qui! Ho creato questa immagine per te 🔮",
+    voiceBtnLabel: "Voce",
+    voiceLoadingLabel: "Caricamento...",
+    listenBtnLabel: "Ascolta",
+    stopVoiceBtnLabel: "Ferma",
+    playVoiceAria: "Riproduci voce",
+    tapToPlayLabel: "Tocca per ascoltare",
+    searchChatsPlaceholder: "Cerca nelle chat...",
+    noSearchResults: "Nessuna chat trovata",
+    showAllChats: "Mostra tutto",
+    clearSearch: "Cancella ricerca",
+    guestUserLabel: "Utente Vexsa",
+    suggestionChips: ["Aiutami a studiare", "Scrivi un'email", "Organizza la giornata"],
     modes: {
       chat: {
         id: "chat",
@@ -1707,6 +1803,18 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     voiceMessageTag: "[Sesli mesaj]",
     voiceMessageTitle: "Sesli mesaj",
     imageCreatedCaption: "Buyur! Bu görseli senin için oluşturdum 🔮",
+    voiceBtnLabel: "Ses",
+    voiceLoadingLabel: "Yükleniyor...",
+    listenBtnLabel: "Dinle",
+    stopVoiceBtnLabel: "Durdur",
+    playVoiceAria: "Sesi oynat",
+    tapToPlayLabel: "Dinlemek için dokun",
+    searchChatsPlaceholder: "Sohbetlerde ara...",
+    noSearchResults: "Eşleşen sohbet bulunamadı",
+    showAllChats: "Tümünü göster",
+    clearSearch: "Aramayı temizle",
+    guestUserLabel: "Vexsa Kullanıcısı",
+    suggestionChips: ["Ders çalışmama yardım et", "E-posta yaz", "Günümü planla"],
     modes: {
       chat: {
         id: "chat",
@@ -1800,8 +1908,12 @@ export function detectPhoneLanguage(): Language {
 
 export function detectInitialLanguage(): Language {
   try {
-    localStorage.removeItem(LANGUAGE_MANUAL_KEY);
-    localStorage.removeItem(LANGUAGE_STORAGE_KEY);
+    const savedLocal =
+      localStorage.getItem(LANGUAGE_MANUAL_KEY) ??
+      localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    if (isSupportedLanguage(savedLocal)) {
+      return savedLocal;
+    }
     const sessionManual = sessionStorage.getItem(LANGUAGE_MANUAL_KEY);
     if (isSupportedLanguage(sessionManual)) {
       return sessionManual;

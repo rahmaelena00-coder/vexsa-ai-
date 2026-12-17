@@ -61,18 +61,6 @@ interface SidebarProps {
   onSelectThemePreference?: (pref: ThemePreference) => void;
 }
 
-const ARABIC_SUGGESTION_CHIPS = [
-  "ساعدني أذاكر",
-  "اكتبلي ايميل",
-  "نظمني يومي",
-] as const;
-
-const ENGLISH_SUGGESTION_CHIPS = [
-  "Help me study",
-  "Write an email",
-  "Organize my day",
-] as const;
-
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
   conversations,
   activeId,
@@ -113,8 +101,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const resolvedUserName = useMemo(() => {
     const raw = (userName || "").trim() || (loadVexsaMemory().userName || "").trim();
     if (raw) return raw;
-    return isRtl ? "مستخدم فيكسا" : "Vexsa User";
-  }, [userName, isRtl]);
+    return t.guestUserLabel;
+  }, [userName, t.guestUserLabel]);
 
   const avatarInitial = useMemo(() => {
     const first = Array.from(resolvedUserName.trim())[0];
@@ -188,21 +176,19 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   }
 
   const RowArrow = isRtl ? ChevronLeft : ChevronRight;
-  const suggestionChips = isRtl ? ARABIC_SUGGESTION_CHIPS : ENGLISH_SUGGESTION_CHIPS;
-  const searchPlaceholder = isRtl ? "ابحث في محادثاتك..." : "Search your chats...";
-  const recentChatsTitle = isRtl ? "المحادثات الأخيرة" : t.previousChats;
-  const emptyHeading = isRtl ? "ابدأ محادثتك الأولى مع فيكسا" : t.emptySidebar;
-  const noSearchResultsText = isRtl
-    ? "لا توجد محادثات مطابقة لبحثك"
-    : "No matching chats found";
-  const logoutLabel = isRtl ? "تسجيل الخروج" : t.logoutBtn;
-  const themeLabelText = isRtl ? "المظهر" : t.themeLabel;
-  const languageLabelText = isRtl ? "اللغة" : t.voiceLanguageLabel;
+  const suggestionChips = t.suggestionChips;
+  const searchPlaceholder = t.searchChatsPlaceholder;
+  const recentChatsTitle = t.previousChats;
+  const emptyHeading = t.emptySidebar;
+  const noSearchResultsText = t.noSearchResults;
+  const logoutLabel = t.logoutBtn;
+  const themeLabelText = t.themeLabel;
+  const languageLabelText = t.voiceLanguageLabel;
 
   const siteLinks = [
     onOpenAbout && {
       key: "about",
-      label: isRtl ? "من نحن" : t.aboutUs,
+      label: t.aboutUs,
       Icon: Info,
       onClick: () => {
         onClose();
@@ -211,7 +197,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     },
     onOpenPrivacy && {
       key: "privacy",
-      label: isRtl ? "سياسة الخصوصية" : t.privacyPolicy,
+      label: t.privacyPolicy,
       Icon: ShieldCheck,
       onClick: () => {
         onClose();
@@ -220,7 +206,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     },
     onOpenDisclaimer && {
       key: "disclaimer",
-      label: isRtl ? "إخلاء المسؤولية" : t.disclaimer,
+      label: t.disclaimer,
       Icon: ShieldAlert,
       onClick: () => {
         onClose();
@@ -229,7 +215,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     },
     onOpenTermsOfUse && {
       key: "terms",
-      label: isRtl ? "شروط الاستخدام" : t.termsOfUse,
+      label: t.termsOfUse,
       Icon: ScrollText,
       onClick: () => {
         onClose();
@@ -238,7 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     },
     onOpenContact && {
       key: "contact",
-      label: isRtl ? "اتصل بنا" : t.contactUs,
+      label: t.contactUs,
       Icon: Mail,
       onClick: () => {
         onClose();
@@ -383,7 +369,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     <button
                       type="button"
                       onClick={() => setSearchQuery("")}
-                      aria-label={isRtl ? "مسح البحث" : "Clear search"}
+                      aria-label={t.clearSearch}
                       className="me-2 flex items-center justify-center w-7 h-7 rounded-lg text-[#6B7280] hover:text-[#111111] dark:hover:text-white cursor-pointer shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -444,7 +430,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                       onClick={() => setSearchQuery("")}
                       className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
                     >
-                      {isRtl ? "عرض كل المحادثات" : "Show all chats"}
+                      {t.showAllChats}
                     </button>
                   </div>
                 ) : (
@@ -613,7 +599,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                           >
                             <span className="flex items-center gap-2.5 min-w-0">
                               <FileText className="w-4 h-4 text-[#6B7280] dark:text-[#9CA3AF] shrink-0" />
-                              <span className="truncate">{isRtl ? "المدونة" : t.blog}</span>
+                              <span className="truncate">{t.blog}</span>
                             </span>
                             {!onOpenBlogPost && (
                               <RowArrow className="w-4 h-4 text-[#9CA3AF] shrink-0" />

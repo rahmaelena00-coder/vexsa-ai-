@@ -217,6 +217,20 @@
     border-color: var(--w-btn);
     color: var(--w-btn-text);
   }
+
+  .chat-bubble-prose {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .chat-bubble-prose img,
+  .chat-bubble-prose video,
+  .chat-bubble-prose iframe {
+    max-width: 100%;
+    height: auto;
+  }
 }
 
 .pt-safe {
@@ -428,7 +442,7 @@
 }
 
 /* Block any injected floating video or Picture-in-Picture overlay from covering buttons */
-video:not([data-vexsa-camera="true"]),
+video:not([data-vexsa-camera="true"]):not([data-chat-media="true"]),
 [class*="pip" i]:not(#root):not([data-vexsa-splash-cover="true"]),
 [id*="pip" i]:not(#root) {
   display: none !important;

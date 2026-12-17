@@ -81,7 +81,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
   const buttonClasses =
     variant === "header"
-      ? "w-btn-primary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[11px] sm:text-xs px-2.5 sm:px-3.5 min-h-[34px] sm:min-h-[38px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+      ? "w-btn-primary inline-flex items-center justify-center gap-1.5 rounded-full font-bold text-xs w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 lg:w-auto lg:px-3.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation"
       : variant === "splash"
         ? "w-full min-h-[46px] rounded-full bg-[#1A1A1A] text-[#FFFFFF] border border-[#2A2A2A] hover:bg-[#262626] font-bold text-sm sm:text-base flex items-center justify-center gap-2 px-5 cursor-pointer transition-colors"
         : variant === "card"
@@ -110,13 +110,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <div className="w-card relative z-10 w-full max-w-sm rounded-3xl border shadow-2xl p-5 sm:p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <span className="w-surface w-10 h-10 rounded-full border border-[#2A2A2A] flex items-center justify-center shrink-0">
+                  <span className="w-surface w-10 h-10 rounded-full border border-[var(--w-border)] flex items-center justify-center shrink-0">
                     <span aria-hidden="true" className="text-lg leading-none select-none">
                       🔮
                     </span>
                   </span>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base sm:text-lg font-extrabold text-[#FFFFFF]">
+                    <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--w-text)]">
                       {t.installPromptTitle}
                     </h2>
                     <p className="w-muted text-xs font-medium mt-0.5">
@@ -135,7 +135,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               </div>
 
               {/* PWA Install Preview Image */}
-              <div className="w-full max-w-[240px] mx-auto aspect-[3/2] rounded-2xl bg-[#000000] border border-[#2A2A2A] overflow-hidden flex items-center justify-center">
+              <div className="w-full max-w-[240px] mx-auto aspect-[3/2] rounded-2xl bg-[#000000] border border-[var(--w-border)] overflow-hidden flex items-center justify-center">
                 <img
                   src={VEXSA_PREVIEW_IMAGE_URL}
                   alt={t.installPreviewAlt}
@@ -145,16 +145,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 />
               </div>
 
-              <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-[#4ADE80]">
+              <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-600 dark:text-[#4ADE80]">
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 <span>{t.installSafeBadge}</span>
               </div>
 
-              <p className="text-xs sm:text-sm font-medium leading-relaxed text-[#FFFFFF] text-center">
+              <p className="text-xs sm:text-sm font-medium leading-relaxed text-[var(--w-text)] text-center">
                 {t.installPromptSubtitle}
               </p>
 
-              <div className="w-surface rounded-2xl border border-[#2A2A2A] p-3.5 text-xs sm:text-sm font-semibold leading-relaxed text-[#FFFFFF]">
+              <div className="w-surface rounded-2xl border border-[var(--w-border)] p-3.5 text-xs sm:text-sm font-semibold leading-relaxed text-[var(--w-text)]">
                 {deviceInstruction}
               </div>
 
@@ -200,10 +200,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         data-vexsa-install-btn="true"
         onClick={() => void triggerDirectInstall()}
         aria-label={t.downloadApp}
+        title={t.downloadApp}
         className={buttonClasses}
       >
-        <Download className="w-3.5 h-3.5 shrink-0" />
-        <span>{t.downloadApp}</span>
+        <Download className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+        <span className={variant === "header" ? "hidden lg:inline" : ""}>
+          {t.downloadApp}
+        </span>
       </button>
       {modalContent}
     </>

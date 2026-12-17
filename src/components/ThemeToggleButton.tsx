@@ -17,10 +17,10 @@ export const ThemeToggleButton: React.FC<ThemeToggleButtonProps> = React.memo(
     const t = UI_TRANSLATIONS[language];
     const label =
       preference === "auto"
-        ? `${t.themeAuto} (${isDark ? t.themeDark : t.themeLight})`
-        : preference === "dark"
-          ? t.themeDark
-          : t.themeLight;
+        ? `${t.themeAuto}: ${isDark ? t.switchToLight : t.switchToDark}`
+        : isDark
+          ? t.switchToLight
+          : t.switchToDark;
 
     return (
       <button
@@ -28,14 +28,12 @@ export const ThemeToggleButton: React.FC<ThemeToggleButtonProps> = React.memo(
         onClick={onToggle}
         aria-label={label}
         title={label}
-        className="w-btn-secondary inline-flex items-center justify-center gap-1 min-h-[34px] min-w-[34px] sm:min-h-[38px] sm:min-w-[38px] px-2 rounded-full cursor-pointer shrink-0 transition-colors"
+        className="w-btn-secondary inline-flex items-center justify-center w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 rounded-full cursor-pointer shrink-0 transition-colors touch-manipulation"
       >
-        {preference === "auto" ? (
-          <Monitor className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-        ) : isDark ? (
-          <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-        ) : (
+        {isDark ? (
           <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+        ) : (
+          <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
         )}
       </button>
     );

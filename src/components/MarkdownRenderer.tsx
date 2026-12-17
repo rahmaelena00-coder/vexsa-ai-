@@ -401,11 +401,31 @@ function renderInlineFormatting(
   const sanitized = normalizeAffiliateUrlsInText(stripSpecialTags(text));
   const inlineLang = resolveCardLang(sanitized, uiLang, messageHasArabic, fullMessage);
   const strings = CARD_STRINGS[inlineLang];
-  // Split by markdown links [text](url), approved bare URLs, inline code `...`, and bold **...**
+  // Split by markdown images ![alt](url), markdown links [text](url), approved bare URLs, inline code `...`, and bold **...**
   const parts = sanitized.split(
-    /(\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s<>()]+|`[^`]+`|\*\*[^*]+\*\*)/g
+    /(!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s<>()]+|`[^`]+`|\*\*[^*]+\*\*)/g
   );
   return parts.map((part, idx) => {
+    const mdImgMatch = part.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (mdImgMatch) {
+      const altText = mdImgMatch[1].trim() || "Image";
+      const imgUrl = mdImgMatch[2].trim();
+      if (/^(?:https?:\/\/|data:image\/|\/)/i.test(imgUrl)) {
+        return (
+          <img
+            key={idx}
+            src={imgUrl}
+            alt={altText}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="my-2 block max-w-full w-auto max-h-[360px] h-auto rounded-2xl object-contain border border-[var(--w-border)]"
+          />
+        );
+      }
+      return null;
+    }
+
     const mdLinkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (mdLinkMatch) {
       const label = mdLinkMatch[1].trim();
@@ -479,6 +499,33 @@ function renderInlineFormatting(
     }
 
     if (/^https?:\/\//i.test(part)) {
+      const cleanMediaUrl = part.trim().replace(/[),.!؟،;:'"]+$/, "");
+      if (/\.(?:mp4|webm|mov)(?:[?#].*)?$/i.test(cleanMediaUrl)) {
+        return (
+          <video
+            key={idx}
+            src={cleanMediaUrl}
+            controls
+            playsInline
+            preload="metadata"
+            data-chat-media="true"
+            className="my-2 block w-full max-w-full max-h-[360px] h-auto rounded-2xl bg-black"
+          />
+        );
+      }
+      if (/\.(?:png|jpe?g|webp|gif)(?:[?#].*)?$/i.test(cleanMediaUrl)) {
+        return (
+          <img
+            key={idx}
+            src={cleanMediaUrl}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="my-2 block max-w-full w-auto max-h-[360px] h-auto rounded-2xl object-contain border border-[var(--w-border)]"
+          />
+        );
+      }
       const resolved = resolveApprovedAffiliateUrl(part);
       if (resolved?.provider === "amazon") {
         const amazonBtnLabel = resolved.productName
@@ -546,7 +593,7 @@ function renderInlineFormatting(
         <code
           key={idx}
           dir="ltr"
-          className="w-surface inline-block rounded-md border border-[#E5E5E5] dark:border-[#2A2A2A] px-1.5 py-0.5 text-[13px] text-[var(--w-text)] font-mono mx-0.5"
+          className="w-surface inline-block max-w-full whitespace-pre-wrap break-words rounded-md border border-[var(--w-border)] px-1.5 py-0.5 text-[13px] text-[var(--w-text)] font-mono mx-0.5 align-baseline"
         >
           {part.slice(1, -1)}
         </code>
@@ -810,19 +857,19 @@ function CodeBlock({
   };
 
   return (
-    <div dir="ltr" className="w-surface my-3 overflow-hidden rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A]">
-      <div className="w-card w-divider flex items-center justify-between border-b px-3 py-1.5 text-xs">
-        <span className="font-mono font-semibold text-[var(--w-text)]">{language || "code"}</span>
+    <div dir="ltr" className="w-surface my-3 w-full max-w-full min-w-0 overflow-hidden rounded-xl border border-[var(--w-border)]">
+      <div className="w-card w-divider flex items-center justify-between gap-2 border-b px-3 py-1.5 text-xs">
+        <span className="font-mono font-semibold text-[var(--w-text)] truncate">{language || "code"}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="w-btn-primary inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold cursor-pointer"
+          className="w-btn-primary inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-bold cursor-pointer shrink-0"
         >
           {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copied ? copiedLabel : copyLabel}</span>
         </button>
       </div>
-      <pre className="w-surface overflow-x-auto p-3.5 text-[13px] leading-relaxed text-[var(--w-text)] font-mono">
+      <pre className="w-surface w-full max-w-full overflow-x-auto p-3.5 text-[13px] leading-relaxed text-[var(--w-text)] font-mono">
         <code>{code}</code>
       </pre>
     </div>
@@ -836,7 +883,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
     const segments = content.split(/(```[\s\S]*?```)/g);
 
     return (
-      <div className="space-y-2.5 text-[15px] leading-[1.75] text-[var(--w-text)] break-words">
+      <div className="chat-bubble-prose space-y-2.5 text-[15px] leading-[1.75] text-[var(--w-text)]">
         {segments.map((segment, segIdx) => {
           if (segment.startsWith("```") && segment.endsWith("```")) {
             const inner = segment.slice(3, -3);
@@ -934,9 +981,9 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
             if (!listItems) return;
             if (listItems.ordered) {
               elements.push(
-                <ol key={`${keyPrefix}-ol`} className="list-decimal list-inside space-y-1.5 ps-1 text-[var(--w-text)]">
+                <ol key={`${keyPrefix}-ol`} className="list-decimal list-inside space-y-1.5 ps-1 text-[var(--w-text)] min-w-0 max-w-full">
                   {listItems.items.map((item, i) => (
-                    <li key={i} dir="auto" className="leading-[1.7]">
+                    <li key={i} dir="auto" className="leading-[1.7] [unicode-bidi:plaintext] [overflow-wrap:anywhere]">
                       {renderTextWithBuyButtons(item, language, messageHasArabic)}
                     </li>
                   ))}
@@ -944,11 +991,11 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
               );
             } else {
               elements.push(
-                <ul key={`${keyPrefix}-ul`} className="space-y-1.5 ps-1 text-[var(--w-text)]">
+                <ul key={`${keyPrefix}-ul`} className="space-y-1.5 ps-1 text-[var(--w-text)] min-w-0 max-w-full">
                   {listItems.items.map((item, i) => (
-                    <li key={i} dir="auto" className="flex items-start gap-2 leading-[1.7]">
+                    <li key={i} dir="auto" className="flex items-start gap-2 leading-[1.7] min-w-0">
                       <span className="mt-2.5 h-1.5 w-1.5 rounded-full bg-[var(--w-text)] shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 flex-1">
+                      <span className="min-w-0 flex-1 [unicode-bidi:plaintext] [overflow-wrap:anywhere]">
                         {renderTextWithBuyButtons(item, language, messageHasArabic)}
                       </span>
                     </li>
@@ -959,14 +1006,65 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
             listItems = null;
           };
 
+          let tableRows: string[][] = [];
+          const flushTable = (keyPrefix: string) => {
+            if (tableRows.length === 0) return;
+            const rows = tableRows;
+            tableRows = [];
+            const headerRow = rows[0] ?? [];
+            const bodyRows = rows.slice(1);
+            elements.push(
+              <div key={`${keyPrefix}-tbl`} className="my-2 w-full max-w-full overflow-x-auto rounded-xl border border-[var(--w-border)]">
+                <table className="w-full border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="w-card border-b border-[var(--w-border)]">
+                      {headerRow.map((cell, ci) => (
+                        <th key={ci} dir="auto" className="px-3 py-2 text-start font-bold text-[var(--w-text)] [unicode-bidi:plaintext]">
+                          {renderInlineFormatting(cell, language, messageHasArabic, content)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--w-border)]">
+                    {bodyRows.map((row, ri) => (
+                      <tr key={ri}>
+                        {row.map((cell, ci) => (
+                          <td key={ci} dir="auto" className="px-3 py-2 text-start text-[var(--w-text)] [unicode-bidi:plaintext]">
+                            {renderInlineFormatting(cell, language, messageHasArabic, content)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          };
+
           lines.forEach((rawLine, lineIdx) => {
             const line = rawLine.trim();
             const key = `${segIdx}-${lineIdx}`;
 
             if (!line) {
               flushList(key);
+              flushTable(key);
               return;
             }
+
+            if (line.startsWith("|") && line.endsWith("|") && line.length > 2) {
+              flushList(key);
+              flushCards(key);
+              const isSeparatorRow = /^\|[\s:-]+(\|[\s:-]+)*\|$/.test(line);
+              if (!isSeparatorRow) {
+                const cells = line
+                  .slice(1, -1)
+                  .split("|")
+                  .map((c) => c.trim());
+                tableRows.push(cells);
+              }
+              return;
+            }
+            flushTable(key);
 
             const temuMatch = line.match(/^\[TEMU_CARD\]([\s\S]*?)\[\/TEMU_CARD\]$/i);
             if (temuMatch) {
@@ -994,7 +1092,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
             if (line.startsWith("### ")) {
               flushList(key);
               elements.push(
-                <h4 key={key} dir="auto" className="font-display text-base font-bold text-[var(--w-text)] pt-1">
+                <h4 key={key} dir="auto" className="font-display text-base font-bold text-[var(--w-text)] pt-1 [unicode-bidi:plaintext] [overflow-wrap:anywhere]">
                   {renderTextWithBuyButtons(line.slice(4), language, messageHasArabic)}
                 </h4>
               );
@@ -1005,7 +1103,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
               flushList(key);
               const headingText = line.replace(/^#{1,2}\s+/, "");
               elements.push(
-                <h3 key={key} dir="auto" className="font-display text-[17px] font-bold text-[var(--w-text)] pt-1.5">
+                <h3 key={key} dir="auto" className="font-display text-[17px] font-bold text-[var(--w-text)] pt-1.5 [unicode-bidi:plaintext] [overflow-wrap:anywhere]">
                   {renderTextWithBuyButtons(headingText, language, messageHasArabic)}
                 </h3>
               );
@@ -1031,19 +1129,20 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = React.memo(
             flushList(key);
             if (/\[BUY\]/i.test(line) || /\[\/BUY\]/i.test(line)) {
               elements.push(
-                <div key={key} dir="auto" className="leading-[1.75]">
+                <div key={key} dir="auto" className="leading-[1.75] [unicode-bidi:plaintext] [overflow-wrap:anywhere]">
                   {renderTextWithBuyButtons(line, language, messageHasArabic)}
                 </div>
               );
             } else {
               elements.push(
-                <p key={key} dir="auto" className="leading-[1.75]">
+                <p key={key} dir="auto" className="leading-[1.75] [unicode-bidi:plaintext] [overflow-wrap:anywhere]">
                   {renderInlineFormatting(line, language, messageHasArabic, content)}
                 </p>
               );
             }
           });
 
+          flushTable(`${segIdx}-tbl-end`);
           flushList(`${segIdx}-end`);
           flushCards(`${segIdx}-cards-end`);
           return <React.Fragment key={segIdx}>{elements}</React.Fragment>;

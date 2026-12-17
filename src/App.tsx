@@ -1305,9 +1305,9 @@ export default function App() {
 
   const handleManualLanguageChange = useCallback((nextLang: Language) => {
     try {
+      localStorage.setItem(LANGUAGE_MANUAL_KEY, nextLang);
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLang);
       sessionStorage.setItem(LANGUAGE_MANUAL_KEY, nextLang);
-      localStorage.removeItem(LANGUAGE_STORAGE_KEY);
-      localStorage.removeItem(LANGUAGE_MANUAL_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -1325,11 +1325,17 @@ export default function App() {
     setLanguage(detectPhoneLanguage());
   }, []);
 
-  // Follow phone language dynamically when not manually overridden in this session
+  // Follow phone language dynamically when not manually overridden
   useEffect(() => {
     const syncPhoneLang = () => {
       try {
-        if (sessionStorage.getItem(LANGUAGE_MANUAL_KEY)) return;
+        if (
+          localStorage.getItem(LANGUAGE_MANUAL_KEY) ||
+          localStorage.getItem(LANGUAGE_STORAGE_KEY) ||
+          sessionStorage.getItem(LANGUAGE_MANUAL_KEY)
+        ) {
+          return;
+        }
       } catch {
         // Ignore storage errors
       }
@@ -1668,14 +1674,15 @@ export default function App() {
 
       const rogueNodes = Array.from(
         document.querySelectorAll<HTMLElement>(
-          'video:not([data-vexsa-camera="true"]), [class*="pip" i], [id*="pip" i]'
+          'video:not([data-vexsa-camera="true"]):not([data-chat-media="true"]), [class*="pip" i], [id*="pip" i]'
         )
       );
       for (const node of rogueNodes) {
         if (
           node.closest('[data-vexsa-camera-modal="true"]') ||
           node.closest('[role="dialog"]') ||
-          node.dataset.vexsaCamera === "true"
+          node.dataset.vexsaCamera === "true" ||
+          node.dataset.chatMedia === "true"
         ) {
           continue;
         }
@@ -3576,7 +3583,7 @@ export default function App() {
   }
 
   return (
-    <div className="bg-white text-[#111111] h-[100dvh] w-full flex overflow-hidden">
+    <div dir={isRtl ? "rtl" : "ltr"} className="w-surface h-[100dvh] w-full flex overflow-hidden">
       {/* Hamburger Side Menu */}
       <Sidebar
         conversations={conversations}
@@ -3605,17 +3612,17 @@ export default function App() {
         onSelectThemePreference={setThemePreference}
       />
 
-      {/* Main Chat Column: pure vertical stack (header -> 280px Vexsa image -> white chat area -> bottom input bar) */}
-      <div className="flex-1 min-w-0 h-full flex flex-col bg-white overflow-hidden">
+      {/* Main Chat Column: pure vertical stack (header -> Vexsa avatar -> themed chat area -> bottom input bar) */}
+      <div className="flex-1 min-w-0 h-full flex flex-col w-surface overflow-hidden">
         {/* Compact Header Bar in normal vertical flow */}
         <header
           ref={headerRef}
-          dir="ltr"
-          className="w-full shrink-0 bg-white text-[#111111] border-b border-[#E2E5E9] pt-safe [--w-bg:#FFFFFF] [--w-text:#111111] [--w-text-muted:#555555] [--w-card:#F0F2F5] [--w-card-alt:#E6E9ED] [--w-border:#E2E5E9] [--w-btn:#111111] [--w-btn-text:#FFFFFF]"
+          dir={isRtl ? "rtl" : "ltr"}
+          className="w-header w-full shrink-0 border-b pt-safe"
         >
-          <div className="w-full max-w-none px-2 sm:px-4 h-[56px] flex items-center justify-between gap-1 sm:gap-3">
-            {/* Left Controls: Menu + Language + (New on md+) */}
-            <div className="flex items-center gap-1 sm:gap-2 shrink-0 min-w-0">
+          <div className="w-full max-w-none ps-[max(0.375rem,env(safe-area-inset-left))] pe-[max(0.375rem,env(safe-area-inset-right))] min-[375px]:ps-[max(0.625rem,env(safe-area-inset-left))] min-[375px]:pe-[max(0.625rem,env(safe-area-inset-right))] sm:px-4 h-[54px] sm:h-[58px] flex items-center justify-between gap-1 sm:gap-3">
+            {/* Start Controls: Menu + Language + (New on md+) */}
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
               <button
                 type="button"
                 data-wameed-menu-toggle="true"
@@ -3627,7 +3634,7 @@ export default function App() {
                 style={{ zIndex: 9999 }}
                 aria-label={sidebarOpen ? t.closeMenu : t.openMenu}
                 aria-expanded={sidebarOpen}
-                className="w-btn-secondary relative z-[9999] pointer-events-auto touch-manipulation select-none flex items-center justify-center min-h-[34px] min-w-[34px] sm:min-h-[44px] sm:min-w-[44px] rounded-full cursor-pointer shrink-0 transition-colors"
+                className="w-btn-secondary relative z-[9999] pointer-events-auto touch-manipulation select-none flex items-center justify-center w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 rounded-full cursor-pointer shrink-0 transition-colors"
               >
                 <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
@@ -3644,10 +3651,13 @@ export default function App() {
                   aria-label={t.languageSelectorAria}
                   aria-expanded={langMenuOpen}
                   aria-haspopup="listbox"
-                  className="w-btn-secondary inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-3 py-1 text-[10px] sm:text-xs font-bold min-h-[34px] sm:min-h-[40px] cursor-pointer whitespace-nowrap transition-colors"
+                  className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full px-1.5 min-[375px]:px-2 sm:px-3 h-8 min-[375px]:h-9 sm:h-10 text-[11px] sm:text-xs font-bold cursor-pointer whitespace-nowrap transition-colors touch-manipulation"
                 >
-                  <Globe className="w-3.5 h-3.5 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
-                  <span>{currentLanguageOption.label}</span>
+                  <Globe className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">
+                    {language === "ar" ? "ع" : language.toUpperCase()}
+                  </span>
+                  <span className="hidden sm:inline">{currentLanguageOption.label}</span>
                   <ChevronDown className="w-3 h-3 shrink-0 hidden sm:block" />
                 </button>
 
@@ -3655,7 +3665,7 @@ export default function App() {
                   <div
                     role="listbox"
                     aria-label={t.languageSelectorAria}
-                    className="w-card absolute left-0 top-full mt-2 z-50 min-w-[172px] max-h-72 overflow-y-auto rounded-2xl border p-1.5 space-y-1 shadow-xl"
+                    className="w-card absolute start-0 top-full mt-2 z-50 min-w-[176px] max-h-72 overflow-y-auto rounded-2xl border p-1.5 space-y-1 shadow-xl"
                   >
                     <button
                       type="button"
@@ -3663,7 +3673,7 @@ export default function App() {
                         handleResetToPhoneLanguage();
                         setLangMenuOpen(false);
                       }}
-                      className="w-btn-secondary w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold min-h-[36px] cursor-pointer whitespace-nowrap border border-dashed border-[#E5E5E5] dark:border-[#2A2A2A]"
+                      className="w-btn-secondary w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold min-h-[36px] cursor-pointer whitespace-nowrap border border-dashed border-[var(--w-border)]"
                     >
                       <span>{t.autoPhoneLangOption}</span>
                     </button>
@@ -3697,7 +3707,7 @@ export default function App() {
                   type="button"
                   onClick={() => handleNewChat(activeMode)}
                   aria-label={t.newShort}
-                  className={`w-btn-secondary hidden md:inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold min-h-[38px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  className={`w-btn-secondary hidden md:inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 h-10 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     sidebarOpen ? "pointer-events-none select-none" : ""
                   }`}
                 >
@@ -3707,14 +3717,14 @@ export default function App() {
               )}
             </div>
 
-            {/* Centered Full App Name: Never Truncated on Mobile */}
+            {/* Centered App Brand */}
             <button
               type="button"
               onClick={() => {
                 goHomePage();
                 handleNewChat(activeMode);
               }}
-              className={`flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 px-0.5 sm:px-2 py-1 cursor-pointer ${
+              className={`min-w-0 flex items-center justify-center gap-1 sm:gap-1.5 px-1 py-1 cursor-pointer ${
                 sidebarOpen ? "pointer-events-none" : ""
               }`}
             >
@@ -3722,14 +3732,14 @@ export default function App() {
                 <span aria-hidden="true" className="text-xs sm:text-base leading-none select-none">🔮</span>
               </span>
               <span
-                dir="auto"
-                className="font-display text-xs sm:text-xl font-extrabold tracking-tight text-[#111111] whitespace-nowrap"
+                dir="ltr"
+                className="font-display text-xs min-[375px]:text-sm sm:text-xl font-extrabold tracking-tight text-[var(--w-text)] whitespace-nowrap truncate"
               >
                 {t.brandName}
               </span>
             </button>
 
-            {/* Top-Right Theme Toggle + Download Vexsa App + Logout Button */}
+            {/* End Controls: Voice + Theme Toggle + Install App + Logout */}
             <div
               className={`flex items-center gap-1 sm:gap-2 shrink-0 ${
                 sidebarOpen ? "pointer-events-none select-none" : ""
@@ -3738,21 +3748,19 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleTestVexsaVoice}
-                aria-label="Enable and test Vexsa voice"
-                title="هاي يا روحي، أنا فيكسا، وحشتيني أوي، عاملة إيه النهاردة؟"
-                className="w-btn-secondary inline-flex items-center justify-center gap-1 rounded-full font-bold text-[10px] sm:text-xs px-2.5 sm:px-3 min-h-[34px] sm:min-h-[38px] text-[#111111] cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation"
+                aria-label={t.playVoiceAria}
+                title={t.voiceBtnLabel}
+                className="w-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-full font-bold text-xs w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 lg:w-auto lg:px-3 cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation"
               >
                 {isVoiceLoading ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
-                    <span>Voice loading...</span>
+                    <span className="hidden lg:inline">{t.voiceLoadingLabel}</span>
                   </>
                 ) : (
                   <>
                     <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                    <span className="hidden xs:inline sm:inline">
-                      {language === "ar" ? "الصوت" : "Voice"}
-                    </span>
+                    <span className="hidden lg:inline">{t.voiceBtnLabel}</span>
                   </>
                 )}
               </button>
@@ -3768,10 +3776,10 @@ export default function App() {
                 onClick={() => setLogoutConfirmOpen(true)}
                 aria-label={t.logoutBtn}
                 title={t.logoutBtn}
-                className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full font-bold text-[10px] sm:text-sm px-2 sm:px-3.5 min-h-[34px] sm:min-h-[38px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                className="w-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-full font-bold text-xs sm:text-sm w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 lg:w-auto lg:px-3.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation"
               >
                 <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span className="hidden sm:inline">{t.logoutBtn}</span>
+                <span className="hidden lg:inline">{t.logoutBtn}</span>
               </button>
             </div>
           </div>
@@ -3788,11 +3796,11 @@ export default function App() {
           onPressFace={handlePressRobotFace}
         />
 
-        {/* BLOCK 2 - MIDDLE: Scrollable Chat Messages Area (white background, 16px padding all sides, never overlaps image) */}
+        {/* BLOCK 2 - MIDDLE: Scrollable Chat Messages Area */}
         <main
           ref={scrollContainerRef}
           dir={isRtl ? "rtl" : "ltr"}
-          className={`flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden bg-white text-[#111111] p-4 [--w-bg:#FFFFFF] [--w-text:#111111] [--w-text-muted:#555555] [--w-card:#F0F2F5] [--w-card-alt:#E6E9ED] [--w-border:#E2E5E9] [--w-user-bg:#111111] [--w-user-text:#FFFFFF] [--w-assistant-bg:#F0F2F5] [--w-assistant-text:#111111] ${
+          className={`flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden w-surface ps-[max(0.75rem,env(safe-area-inset-left))] pe-[max(0.75rem,env(safe-area-inset-right))] pt-4 pb-6 sm:px-5 sm:py-5 ${
             sidebarOpen ? "pointer-events-none select-none" : ""
           }`}
         >
@@ -3803,7 +3811,7 @@ export default function App() {
               </div>
 
               <div className="w-full max-w-none flex flex-col items-center text-center">
-                <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[#111111] tracking-tight text-balance leading-tight">
+                <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--w-text)] tracking-tight text-balance leading-tight">
                   {t.welcomeTitle}
                 </h1>
 
@@ -3885,14 +3893,14 @@ export default function App() {
 
                   return (
                     <React.Fragment key={msg.id}>
-                      <div data-msg-id={msg.id} className="w-full flex justify-start">
-                        <div className="w-bubble-user max-w-[94%] sm:max-w-[88%] rounded-3xl rounded-se-md p-3 sm:p-3.5 text-base font-medium leading-[1.65] whitespace-pre-wrap break-words space-y-2 shadow-sm">
+                      <div data-msg-id={msg.id} className="w-full flex justify-start min-w-0">
+                        <div className="w-bubble-user min-w-0 max-w-[90%] sm:max-w-[80%] overflow-hidden rounded-3xl rounded-se-md p-3 sm:p-3.5 text-[15px] sm:text-base font-medium leading-[1.65] whitespace-pre-wrap [overflow-wrap:anywhere] space-y-2 shadow-sm">
                           {userImages.length === 1 && (
                             <button
                               type="button"
                               onClick={() => setLightboxImageUrl(userImages[0].dataUrl)}
                               aria-label={t.viewFullImage}
-                              className="w-surface block w-full overflow-hidden rounded-2xl cursor-zoom-in"
+                              className="w-surface block w-full max-w-full overflow-hidden rounded-2xl cursor-zoom-in"
                             >
                               <img
                                 src={userImages[0].dataUrl}
@@ -3900,14 +3908,14 @@ export default function App() {
                                 loading="lazy"
                                 decoding="async"
                                 referrerPolicy="no-referrer"
-                                className="block w-full rounded-2xl max-h-72 object-contain"
+                                className="block w-full max-w-full h-auto rounded-2xl max-h-72 object-contain"
                               />
                             </button>
                           )}
 
                           {userImages.length > 1 && (
                             <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#FFFFFF] dark:text-[#000000] px-0.5">
+                              <div className="flex items-center justify-between gap-2 text-xs font-bold opacity-90 px-0.5">
                                 <span className="inline-flex items-center gap-1 tabular-nums">
                                   <Images className="w-3.5 h-3.5 shrink-0" />
                                   <span>{t.imagesCountLabel(userImages.length)}</span>
@@ -3916,21 +3924,21 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => setMessageGalleryImages(userImages)}
-                                    className="underline underline-offset-2 text-[#FFFFFF] dark:text-[#000000] cursor-pointer"
+                                    className="underline underline-offset-2 opacity-95 cursor-pointer"
                                   >
                                     {t.viewAllImages}
                                   </button>
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-1.5 overflow-x-auto">
+                              <div className="flex items-center gap-1.5 overflow-x-auto max-w-full">
                                 {visibleMsgThumbs.map((img, imgIdx) => (
                                   <button
                                     key={imgIdx}
                                     type="button"
                                     onClick={() => setLightboxImageUrl(img.dataUrl)}
                                     aria-label={t.viewFullImage}
-                                    className="w-surface shrink-0 overflow-hidden rounded-xl border border-[#E5E5E5] dark:border-[#2A2A2A] cursor-zoom-in"
+                                    className="w-surface shrink-0 overflow-hidden rounded-xl border border-[var(--w-border)] cursor-zoom-in"
                                   >
                                     <img
                                       src={img.dataUrl}
@@ -3965,7 +3973,9 @@ export default function App() {
                           )}
 
                           {msg.text && (
-                            <div dir="auto" className="px-1.5 py-0.5">{msg.text}</div>
+                            <div dir="auto" className="px-1.5 py-0.5 [unicode-bidi:plaintext] [overflow-wrap:anywhere]">
+                              {msg.text}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -4005,17 +4015,17 @@ export default function App() {
 
                 return (
                   <React.Fragment key={msg.id}>
-                    <div data-msg-id={msg.id} className="w-full flex items-end justify-end gap-2">
-                      <div className="min-w-0 max-w-[86%] sm:max-w-[78%] space-y-2">
+                    <div data-msg-id={msg.id} className="w-full flex items-end justify-end gap-2 min-w-0">
+                      <div className="min-w-0 max-w-[88%] sm:max-w-[78%] overflow-hidden space-y-2">
                         {msg.error ? (
                           <div
-                            className={`rounded-3xl rounded-es-md p-4 text-sm space-y-3 ${
+                            className={`rounded-3xl rounded-es-md p-4 text-sm space-y-3 max-w-full overflow-hidden [overflow-wrap:anywhere] ${
                               msg.isImageError
                                 ? "w-danger-btn"
                                 : "w-card border"
                             }`}
                           >
-                            <p dir="auto" className="leading-relaxed font-medium">{errorDisplayText}</p>
+                            <p dir="auto" className="leading-relaxed font-medium [unicode-bidi:plaintext]">{errorDisplayText}</p>
                             {msg.text !== t.monthlyImageLimitReached && (
                               <button
                                 type="button"
@@ -4031,18 +4041,18 @@ export default function App() {
                             )}
                           </div>
                         ) : msg.isGeneratingImage && !msg.imageUrl ? (
-                          <div className="w-bubble-assistant inline-flex items-center gap-2.5 rounded-3xl rounded-es-md px-4 py-3 text-sm font-medium">
-                            <Loader2 className="w-4 h-4 animate-spin text-[#000000] dark:text-[#FFFFFF] shrink-0" />
+                          <div className="w-bubble-assistant inline-flex items-center gap-2.5 rounded-3xl rounded-es-md px-4 py-3 text-sm font-medium max-w-full">
+                            <Loader2 className="w-4 h-4 animate-spin text-[var(--w-text)] shrink-0" />
                             <span>{t.generatingImageSimple}</span>
                           </div>
                         ) : showTypingBubble ? (
                           <div
-                            aria-label={language === "ar" ? "فيكسا تكتب..." : "Vexsa is typing..."}
+                            aria-label={t.typing}
                             className="w-bubble-assistant inline-flex items-center gap-1.5 rounded-2xl rounded-es-md px-4 py-3.5 shadow-sm"
                           >
-                            <span className="w-2 h-2 rounded-full bg-[#555555] animate-bounce [animation-delay:0ms]" />
-                            <span className="w-2 h-2 rounded-full bg-[#555555] animate-bounce [animation-delay:150ms]" />
-                            <span className="w-2 h-2 rounded-full bg-[#555555] animate-bounce [animation-delay:300ms]" />
+                            <span className="w-2 h-2 rounded-full bg-[var(--w-text-muted)] animate-bounce [animation-delay:0ms]" />
+                            <span className="w-2 h-2 rounded-full bg-[var(--w-text-muted)] animate-bounce [animation-delay:150ms]" />
+                            <span className="w-2 h-2 rounded-full bg-[var(--w-text-muted)] animate-bounce [animation-delay:300ms]" />
                           </div>
                         ) : msg.socialData ? (
                           <SocialCaptionsView data={msg.socialData} language={language} />
@@ -4061,8 +4071,8 @@ export default function App() {
                             }
                           />
                         ) : trimmedAssistantText ? (
-                          <div className="w-bubble-assistant text-[var(--w-assistant-text)] rounded-2xl rounded-es-md px-4 py-3 shadow-sm flex flex-col gap-2">
-                            <div dir="auto" className="w-full min-w-0 text-[15px] leading-[1.65] text-[var(--w-assistant-text)] break-words">
+                          <div className="w-bubble-assistant text-[var(--w-assistant-text)] min-w-0 max-w-full overflow-hidden rounded-2xl rounded-es-md px-3.5 sm:px-4 py-3 shadow-sm flex flex-col gap-2">
+                            <div dir="auto" className="w-full min-w-0 max-w-full text-[15px] leading-[1.65] text-[var(--w-assistant-text)] [overflow-wrap:anywhere]">
                               <MarkdownRenderer
                                 content={trimmedAssistantText}
                                 language={language}
@@ -4071,11 +4081,11 @@ export default function App() {
                               />
                             </div>
                             {!isLastAssistantLoading && (
-                              <div className="flex items-center justify-end gap-2 border-t border-[var(--w-border)]/50 pt-1.5">
+                              <div className="flex items-center justify-end gap-2 border-t border-[var(--w-border)] pt-1.5">
                                 {isVoiceLoading && lastVoiceReply === trimmedAssistantText ? (
-                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#555555]">
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--w-text-muted)]">
                                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                                    <span>{language === "ar" ? "جاري تحميل صوت فيكسا..." : "Vexsa voice loading..."}</span>
+                                    <span>{t.voiceLoadingLabel}</span>
                                   </span>
                                 ) : (speechError || speechBlocked) && lastVoiceReply === trimmedAssistantText ? (
                                   <button
@@ -4084,9 +4094,9 @@ export default function App() {
                                       unlockSpeechSynthesis();
                                       speakFromRobotFace(trimmedAssistantText, prevUserPrompt);
                                     }}
-                                    className="text-[11px] font-medium text-[#555555] hover:text-[#111111] cursor-pointer touch-manipulation"
+                                    className="text-[11px] font-medium text-[var(--w-text-muted)] hover:text-[var(--w-text)] cursor-pointer touch-manipulation"
                                   >
-                                    {language === "ar" ? "اضغطي للاستماع" : "Tap to play"}
+                                    {t.tapToPlayLabel}
                                   </button>
                                 ) : null}
                                 <button
@@ -4095,9 +4105,9 @@ export default function App() {
                                     unlockSpeechSynthesis();
                                     speakFromRobotFace(trimmedAssistantText, prevUserPrompt);
                                   }}
-                                  aria-label={language === "ar" ? "تشغيل الصوت" : "Play voice"}
-                                  title={language === "ar" ? "تشغيل الصوت" : "Play voice"}
-                                  className="inline-flex items-center justify-center w-8 h-8 rounded-full border border-[#D8DCE2] bg-white hover:bg-[#EAECEF] text-[#111111] cursor-pointer transition-colors touch-manipulation shrink-0"
+                                  aria-label={t.playVoiceAria}
+                                  title={t.playVoiceAria}
+                                  className="w-btn-secondary inline-flex items-center justify-center w-8 h-8 rounded-full cursor-pointer transition-colors touch-manipulation shrink-0"
                                 >
                                   <Volume2 className="w-4 h-4" />
                                 </button>
@@ -4123,7 +4133,7 @@ export default function App() {
         {/* BLOCK 3 - BOTTOM: Standalone Input Bar fixed at bottom of vertical stack, never overlapping messages */}
         <footer
           dir={isRtl ? "rtl" : "ltr"}
-          className={`shrink-0 w-full bg-white text-[#111111] border-t border-[#E2E5E9] px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] [--w-bg:#FFFFFF] [--w-text:#111111] [--w-text-muted:#555555] [--w-card:#F0F2F5] [--w-card-alt:#E6E9ED] [--w-border:#E2E5E9] [--w-btn:#111111] [--w-btn-text:#FFFFFF] ${
+          className={`shrink-0 w-full w-header border-t ps-[max(0.625rem,env(safe-area-inset-left))] pe-[max(0.625rem,env(safe-area-inset-right))] sm:px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] ${
             sidebarOpen ? "pointer-events-none select-none" : ""
           }`}
         >
