@@ -216,7 +216,32 @@ export const BlogView: React.FC<BlogViewProps> = ({
       </header>
 
       <main className="flex-1 w-full">
-        {selectedPost ? (
+        {selectedSlug && !selectedPost ? (
+          <div className="mx-auto max-w-2xl px-5 sm:px-8 py-20 text-center space-y-5">
+            <h1 className="font-display text-5xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
+              404
+            </h1>
+            <p className="w-muted text-base leading-relaxed">
+              This article does not exist or has been removed.
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onSelectPost(null)}
+                className="w-btn-secondary rounded-2xl px-5 py-3 text-sm font-semibold cursor-pointer"
+              >
+                All {BLOG_POSTS.length} Posts
+              </button>
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="w-btn-primary rounded-2xl px-5 py-3 text-sm font-bold cursor-pointer"
+              >
+                Back to Home
+              </button>
+            </div>
+          </div>
+        ) : selectedPost ? (
           /* Individual Blog Post Page */
           <div className="mx-auto max-w-6xl px-5 sm:px-8 py-10 sm:py-14">
             {/* Mobile Collapsible Blog Menu */}

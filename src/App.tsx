@@ -623,9 +623,12 @@ export default function App() {
     | "blog"
     | "admin"
     | "admin-haya"
+    | "not-found"
   >(() => {
     if (typeof window === "undefined") return "home";
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
+    if (path.toLowerCase().includes("montego")) return "not-found";
+    if (path === "/") return "home";
     if (path === "/admin-haya") return "admin-haya";
     if (path === "/admin") return "admin";
     if (path === "/about") return "about";
@@ -635,7 +638,7 @@ export default function App() {
     if (path === "/terms-of-use") return "terms-of-use";
     if (path === "/terms" || path === "/terms-and-conditions") return "terms";
     if (path === "/blog" || path.startsWith("/blog/")) return "blog";
-    return "home";
+    return "not-found";
   });
   const [blogSlug, setBlogSlug] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
@@ -1200,7 +1203,7 @@ export default function App() {
 
   // Initialize Firebase & ensure Firestore collections ("users", "messages") and current user exist on app open
   useEffect(() => {
-    if (activePage === "admin-haya" || activePage === "admin") return;
+    if (activePage === "admin-haya" || activePage === "admin" || activePage === "not-found") return;
 
     const memName = loadVexsaMemory().userName;
     const effectiveUserId = user?.id || visitorId;
@@ -1363,7 +1366,7 @@ export default function App() {
 
   // Real-time Firestore onSnapshot listener for chat messages (no localStorage)
   useEffect(() => {
-    if (!user || activePage === "admin-haya" || activePage === "admin") return;
+    if (!user || activePage === "admin-haya" || activePage === "admin" || activePage === "not-found") return;
 
     const userIds = [user.id, visitorId].filter((v): v is string => Boolean(v && v.trim()));
     const unsubscribe = subscribeUserMessagesSnapshot(
@@ -1853,7 +1856,13 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       const path = window.location.pathname.replace(/\/+$/, "") || "/";
-      if (path === "/admin-haya") {
+      if (path.toLowerCase().includes("montego")) {
+        setActivePage("not-found");
+        setBlogSlug(null);
+      } else if (path === "/") {
+        setActivePage("home");
+        setBlogSlug(null);
+      } else if (path === "/admin-haya") {
         setActivePage("admin-haya");
         setBlogSlug(null);
       } else if (path === "/admin") {
@@ -1885,7 +1894,7 @@ export default function App() {
             : null
         );
       } else {
-        setActivePage("home");
+        setActivePage("not-found");
         setBlogSlug(null);
       }
     };
@@ -3398,6 +3407,31 @@ export default function App() {
   };
 
   const routeFallback = <div className="w-surface min-h-[100dvh] w-full" />;
+
+  if (activePage === "not-found") {
+    return (
+      <div
+        dir="ltr"
+        className="w-surface min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 text-center"
+      >
+        <div className="max-w-md space-y-4">
+          <h1 className="font-display text-5xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
+            404
+          </h1>
+          <p className="w-muted text-base leading-relaxed">
+            This page does not exist or has been removed.
+          </p>
+          <button
+            type="button"
+            onClick={goHomePage}
+            className="w-btn-primary inline-flex items-center justify-center rounded-2xl px-6 py-3 text-sm font-bold cursor-pointer"
+          >
+            Go to Vexsa AI
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (activePage === "admin-haya") {
     return (

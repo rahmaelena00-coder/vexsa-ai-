@@ -4869,6 +4869,16 @@ export function createApiApp(): express.Express {
     });
   });
 
+  app.all("/api/404", (_req, res) => {
+    res
+      .status(404)
+      .setHeader("Cache-Control", "no-store")
+      .type("html")
+      .send(
+        '<!doctype html><html lang="en"><head><meta charset="UTF-8" /><meta name="robots" content="noindex, nofollow" /><title>404 - Page Not Found</title></head><body><h1>404</h1><p>This page has been removed.</p><p><a href="/">Go to Vexsa AI</a></p></body></html>'
+      );
+  });
+
   app.use(
     (
       err: unknown,

@@ -9,6 +9,18 @@
   },
   "rewrites": [
     {
+      "source": "/montego",
+      "destination": "/api/404"
+    },
+    {
+      "source": "/montego/(.*)",
+      "destination": "/api/404"
+    },
+    {
+      "source": "/blog/montego(.*)",
+      "destination": "/api/404"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index"
     },
