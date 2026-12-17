@@ -653,8 +653,9 @@ export default function App() {
 
   const isChatViewActive = Boolean(user) && activePage === "home";
   const {
-    height: viewportHeight,
-    offsetTop: viewportOffsetTop,
+    top: viewportTop,
+    bottom: viewportBottom,
+    availableHeight: viewportAvailableHeight,
     isKeyboardOpen,
   } = useVisualViewport(isChatViewActive);
 
@@ -1558,25 +1559,39 @@ export default function App() {
     speakFromRobotFace(testGreeting, testGreeting);
   }, [speakFromRobotFace]);
 
-  // Keep the newest message cleanly in view without cutting off the top of long assistant replies
+  // Keep the newest message smoothly scrolled into view without fighting manual upward scroll
+  const prevConvIdRef = useRef<string | null>(null);
   useEffect(() => {
     const el = scrollContainerRef.current;
-    if (!el || messages.length === 0) return;
-    const addedMessage = messages.length > prevMsgCountRef.current;
-    prevMsgCountRef.current = messages.length;
-    const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
-    if (!addedMessage && !isNearBottom) return;
-
-    const lastMsg = messages[messages.length - 1];
-    if (lastMsg?.role === "model") {
-      const lastNode = el.querySelector<HTMLElement>(`[data-msg-id="${CSS.escape(lastMsg.id)}"]`);
-      if (lastNode && lastNode.offsetHeight > el.clientHeight - 36) {
-        el.scrollTop = Math.max(0, lastNode.offsetTop - 20);
-        return;
-      }
+    if (!el) return;
+    if (messages.length === 0) {
+      prevMsgCountRef.current = 0;
+      prevConvIdRef.current = activeConversationId;
+      return;
     }
-    el.scrollTop = el.scrollHeight;
+
+    const switchedConversation = prevConvIdRef.current !== activeConversationId;
+    const addedMessage = messages.length > prevMsgCountRef.current;
+    prevConvIdRef.current = activeConversationId;
+    prevMsgCountRef.current = messages.length;
+
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const isNearBottom = distanceFromBottom < 220;
+
+    if (!switchedConversation && !addedMessage && !isNearBottom) {
+      return;
+    }
+
+    const rafId = window.requestAnimationFrame(() => {
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: addedMessage && !switchedConversation ? "smooth" : "auto",
+      });
+    });
+
+    return () => window.cancelAnimationFrame(rafId);
   }, [
+    activeConversationId,
     messages.length,
     messages[messages.length - 1]?.text,
     messages[messages.length - 1]?.imageUrl,
@@ -1645,24 +1660,24 @@ export default function App() {
       observer?.disconnect();
       window.removeEventListener("resize", updateHeight);
     };
-  }, [user, activePage, language, viewportHeight, viewportOffsetTop]);
+  }, [user, activePage, language, viewportTop, viewportBottom, viewportAvailableHeight]);
 
   // Keep latest message in view when opening keyboard if user was near bottom
   const prevViewportHeightRef = useRef<number | null>(null);
   useEffect(() => {
     const el = scrollContainerRef.current;
     const prevHeight = prevViewportHeightRef.current;
-    prevViewportHeightRef.current = viewportHeight;
-    if (!el || viewportHeight === null) return;
-    if (prevHeight !== null && viewportHeight < prevHeight) {
+    prevViewportHeightRef.current = viewportAvailableHeight;
+    if (!el || viewportAvailableHeight === null) return;
+    if (prevHeight !== null && viewportAvailableHeight < prevHeight) {
       const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (distanceFromBottom < 220) {
         window.requestAnimationFrame(() => {
-          el.scrollTop = el.scrollHeight;
+          el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
         });
       }
     }
-  }, [viewportHeight]);
+  }, [viewportAvailableHeight]);
 
   // Close the hamburger menu automatically whenever user clicks/taps outside it
   useEffect(() => {
@@ -1743,8 +1758,26 @@ export default function App() {
     stripFloatingVideoAndPip();
     document.addEventListener("enterpictureinpicture", handleEnterPiP, true);
 
-    const observer = new MutationObserver(() => {
-      stripFloatingVideoAndPip();
+    const observer = new MutationObserver((mutations) => {
+      let hasCandidate = false;
+      for (const mutation of mutations) {
+        for (const node of Array.from(mutation.addedNodes)) {
+          if (!(node instanceof HTMLElement)) continue;
+          if (
+            node.tagName === "VIDEO" ||
+            node.querySelector("video") ||
+            /pip/i.test(node.className?.toString?.() ?? "") ||
+            /pip/i.test(node.id ?? "")
+          ) {
+            hasCandidate = true;
+            break;
+          }
+        }
+        if (hasCandidate) break;
+      }
+      if (hasCandidate) {
+        stripFloatingVideoAndPip();
+      }
     });
     if (document.body) {
       observer.observe(document.body, { childList: true, subtree: true });
@@ -3611,10 +3644,10 @@ export default function App() {
     <div
       dir={isRtl ? "rtl" : "ltr"}
       style={{
-        top: `${viewportOffsetTop}px`,
-        height: viewportHeight ? `${viewportHeight}px` : "100dvh",
+        top: `${viewportTop}px`,
+        bottom: `${viewportBottom}px`,
       }}
-      className="fixed inset-x-0 w-full flex overflow-hidden w-surface"
+      className="fixed inset-x-0 w-full flex flex-col overflow-hidden w-surface"
     >
       {/* Hamburger Side Menu */}
       <Sidebar
@@ -3644,10 +3677,8 @@ export default function App() {
         onSelectThemePreference={setThemePreference}
       />
 
-      {/* Main Chat Column: pure vertical stack (header -> Vexsa avatar -> themed chat area -> bottom input bar) */}
-      <div className="flex-1 min-w-0 h-full flex flex-col w-surface overflow-hidden">
-        {/* Compact Header Bar in normal vertical flow */}
-        <header
+      {/* Compact Header Bar fixed at top of chat stack */}
+      <header
           ref={headerRef}
           dir={isRtl ? "rtl" : "ltr"}
           className="w-header w-full shrink-0 border-b pt-safe"
@@ -3825,12 +3856,17 @@ export default function App() {
           speechBlocked={speechBlocked}
           speechError={speechError}
           language={language}
-          compact={isKeyboardOpen || (viewportHeight !== null && viewportHeight < 500)}
-          ultraCompact={Boolean(viewportHeight && viewportHeight < 360)}
+          compact={
+            isKeyboardOpen ||
+            (viewportAvailableHeight !== null && viewportAvailableHeight < 500)
+          }
+          ultraCompact={Boolean(
+            viewportAvailableHeight !== null && viewportAvailableHeight < 340
+          )}
           onPressFace={handlePressRobotFace}
         />
 
-        {/* BLOCK 2 - MIDDLE: Scrollable Chat Messages Area */}
+        {/* BLOCK 2 - MIDDLE: Independently Scrollable Chat Messages Area */}
         <main
           ref={scrollContainerRef}
           dir={isRtl ? "rtl" : "ltr"}
@@ -4232,7 +4268,6 @@ export default function App() {
             )}
           </div>
         </footer>
-      </div>
 
       {/* Header Logout Confirmation Dialog */}
       {logoutConfirmOpen && (

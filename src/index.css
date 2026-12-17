@@ -102,6 +102,7 @@
   body {
     margin: 0;
     padding: 0;
+    height: 100%;
     font-family: var(--font-body);
     background-color: var(--w-bg);
     color: var(--w-text);
@@ -110,17 +111,9 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  html.vexsa-chat-locked,
-  html.vexsa-chat-locked body,
-  html.vexsa-chat-locked #root {
-    height: 100%;
+  #root {
+    min-height: 100%;
     width: 100%;
-    margin: 0;
-    padding: 0;
-    overflow: hidden !important;
-    overscroll-behavior: none !important;
-    position: fixed;
-    inset: 0;
   }
 
   .chat-touch-scroll {

@@ -1,112 +1,132 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
-export interface VisualViewportMetrics {
-  height: number | null;
-  offsetTop: number;
+export interface VisualViewportState {
+  top: number;
+  bottom: number;
+  availableHeight: number | null;
   isKeyboardOpen: boolean;
 }
 
 function isEditableElement(el: Element | null): boolean {
   if (!el || !(el instanceof HTMLElement)) return false;
   if (el.isContentEditable) return true;
-  const tag = el.tagName;
-  if (tag === "TEXTAREA") return true;
-  if (tag === "INPUT") {
+  if (el.tagName === "TEXTAREA") return true;
+  if (el.tagName === "INPUT") {
     const type = (el as HTMLInputElement).type;
-    return !["checkbox", "radio", "button", "submit", "reset", "file", "hidden", "range", "color"].includes(type);
+    return ![
+      "checkbox",
+      "radio",
+      "button",
+      "submit",
+      "reset",
+      "file",
+      "hidden",
+      "range",
+      "color",
+    ].includes(type);
   }
   return false;
 }
 
 /**
- * Tracks live visualViewport metrics so fixed chat layouts stay pinned right above
- * the mobile on-screen keyboard (iOS Safari, Android Chrome, WebViews) and locks
- * outer document scrolling while the chat view is active.
+ * Keeps the fixed chat shell pinned from top:0 to bottom:0 of the visible viewport.
+ * On iOS Safari (where layout height does not shrink when the software keyboard opens),
+ * shifts `bottom` above the keyboard while keeping desktop, Android Chrome, and
+ * preview iframes anchored directly at top:0 / bottom:0 with zero clipping.
  */
-export function useVisualViewport(locked: boolean): VisualViewportMetrics {
-  const baselineHeightRef = useRef<number>(
-    typeof window !== "undefined" ? window.visualViewport?.height ?? window.innerHeight : 0
-  );
-
-  const [metrics, setMetrics] = useState<VisualViewportMetrics>(() => {
-    if (typeof window === "undefined") {
-      return { height: null, offsetTop: 0, isKeyboardOpen: false };
-    }
-    const vv = window.visualViewport;
-    return {
-      height: vv ? Math.round(vv.height) : window.innerHeight,
-      offsetTop: vv ? Math.max(0, Math.round(vv.offsetTop)) : 0,
-      isKeyboardOpen: false,
-    };
+export function useVisualViewport(active: boolean): VisualViewportState {
+  const [state, setState] = useState<VisualViewportState>({
+    top: 0,
+    bottom: 0,
+    availableHeight: null,
+    isKeyboardOpen: false,
   });
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const root = document.documentElement;
-    if (locked) {
-      root.classList.add("vexsa-chat-locked");
-      window.scrollTo(0, 0);
-    } else {
-      root.classList.remove("vexsa-chat-locked");
+    if (typeof window === "undefined" || !active) {
+      setState({
+        top: 0,
+        bottom: 0,
+        availableHeight: null,
+        isKeyboardOpen: false,
+      });
+      return;
     }
-    return () => {
-      root.classList.remove("vexsa-chat-locked");
-    };
-  }, [locked]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
     const vv = window.visualViewport;
+    let focusTimers: number[] = [];
 
     const update = () => {
-      const currentHeight = Math.round(vv ? vv.height : window.innerHeight);
-      const currentOffsetTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
       const focusedEditable = isEditableElement(document.activeElement);
+      const isMobile = window.innerWidth <= 1024;
+      const winH = window.innerHeight;
 
-      // Update full-screen baseline when keyboard is not actively shrinking viewport
-      if (!focusedEditable || currentHeight >= baselineHeightRef.current - 40) {
-        if (currentHeight > baselineHeightRef.current || !focusedEditable) {
-          baselineHeightRef.current = Math.max(currentHeight, window.innerHeight);
-        }
+      if (!vv) {
+        const isKb = isMobile && focusedEditable && winH < 560;
+        setState((prev) =>
+          prev.top === 0 &&
+          prev.bottom === 0 &&
+          prev.availableHeight === winH &&
+          prev.isKeyboardOpen === isKb
+            ? prev
+            : {
+                top: 0,
+                bottom: 0,
+                availableHeight: winH,
+                isKeyboardOpen: isKb,
+              }
+        );
+        return;
       }
 
-      const referenceHeight = Math.max(baselineHeightRef.current, window.innerHeight);
-      const heightShrink = referenceHeight - currentHeight;
-      const isMobileViewport = window.innerWidth <= 1024;
-      const isKeyboardOpen =
-        isMobileViewport &&
-        (heightShrink > 110 || (focusedEditable && window.innerHeight - currentHeight > 70));
+      const vvHeight = Math.round(vv.height);
+      const vvOffsetTop = Math.max(0, Math.round(vv.offsetTop));
+      const rawBottom = Math.round(winH - (vv.height + vv.offsetTop));
+      const unzoomed = vv.scale <= 1.02;
 
-      if (locked && (!vv || vv.scale <= 1.02)) {
-        if (window.scrollY !== 0 || window.scrollX !== 0) {
-          window.scrollTo(0, 0);
-        }
+      const iosKeyboardShrunk =
+        isMobile &&
+        unzoomed &&
+        focusedEditable &&
+        rawBottom > 80 &&
+        rawBottom < winH * 0.65;
+
+      const nextTop = iosKeyboardShrunk ? vvOffsetTop : 0;
+      const nextBottom = iosKeyboardShrunk ? rawBottom : 0;
+      const nextAvailableHeight = iosKeyboardShrunk ? vvHeight : winH;
+      const androidKeyboardShrunk =
+        isMobile && focusedEditable && vvHeight < Math.min(540, window.screen.height * 0.72);
+      const nextKeyboardOpen = iosKeyboardShrunk || androidKeyboardShrunk;
+
+      if (iosKeyboardShrunk && (window.scrollY !== 0 || window.scrollX !== 0)) {
+        window.scrollTo(0, 0);
       }
 
-      setMetrics((prev) => {
+      setState((prev) => {
         if (
-          prev.height === currentHeight &&
-          prev.offsetTop === currentOffsetTop &&
-          prev.isKeyboardOpen === isKeyboardOpen
+          prev.top === nextTop &&
+          prev.bottom === nextBottom &&
+          prev.availableHeight === nextAvailableHeight &&
+          prev.isKeyboardOpen === nextKeyboardOpen
         ) {
           return prev;
         }
         return {
-          height: currentHeight,
-          offsetTop: currentOffsetTop,
-          isKeyboardOpen,
+          top: nextTop,
+          bottom: nextBottom,
+          availableHeight: nextAvailableHeight,
+          isKeyboardOpen: nextKeyboardOpen,
         };
       });
     };
 
-    let focusTimers: number[] = [];
     const scheduleSyncBurst = () => {
       update();
       focusTimers.forEach((id) => window.clearTimeout(id));
       focusTimers = [
         window.setTimeout(update, 60),
         window.setTimeout(update, 180),
-        window.setTimeout(update, 350),
+        window.setTimeout(update, 360),
       ];
     };
 
@@ -128,7 +148,7 @@ export function useVisualViewport(locked: boolean): VisualViewportMetrics {
       document.removeEventListener("focusin", scheduleSyncBurst);
       document.removeEventListener("focusout", scheduleSyncBurst);
     };
-  }, [locked]);
+  }, [active]);
 
-  return metrics;
+  return state;
 }
