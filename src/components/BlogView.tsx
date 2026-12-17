@@ -11,6 +11,7 @@ import {
 import { BLOG_POSTS, BlogPost } from "../data/blogPosts";
 import { Theme, ThemePreference } from "../hooks/useTheme";
 import { ThemeToggleButton } from "./ThemeToggleButton";
+import { AdSenseBanner } from "./AdSenseBanner";
 
 const POSTS_PER_PAGE = 6;
 const TOTAL_PAGES = Math.ceil(BLOG_POSTS.length / POSTS_PER_PAGE);
@@ -243,7 +244,14 @@ export const BlogView: React.FC<BlogViewProps> = ({
           </div>
         ) : selectedPost ? (
           /* Individual Blog Post Page */
-          <div className="mx-auto max-w-6xl px-5 sm:px-8 py-10 sm:py-14">
+          <div className="mx-auto max-w-6xl px-5 sm:px-8 pt-6 pb-10 sm:pb-14">
+            <div className="mb-8 max-w-4xl mx-auto">
+              <AdSenseBanner
+                key={`blog-post-header-${selectedPost.slug}`}
+                placement="header"
+              />
+            </div>
+
             {/* Mobile Collapsible Blog Menu */}
             <div className="lg:hidden mb-6">
               <button
@@ -325,41 +333,58 @@ export const BlogView: React.FC<BlogViewProps> = ({
                 <hr className="w-divider my-8" />
 
                 <div className="max-w-[65ch] space-y-5 text-base sm:text-lg text-[#000000] dark:text-[#FFFFFF] leading-[1.85]">
-                  {selectedPost.content.split(/\n\n+/).map((block, idx) => {
-                    const trimmed = block.trim();
-                    if (
-                      trimmed.startsWith("**") &&
-                      trimmed.endsWith("**") &&
-                      trimmed.length > 4 &&
-                      !trimmed.slice(2, -2).includes("**") &&
-                      !trimmed.includes("\n")
-                    ) {
+                  {(() => {
+                    const blocks = selectedPost.content.split(/\n\n+/);
+                    const midBlockIdx = Math.max(0, Math.floor(blocks.length / 2) - 1);
+                    return blocks.map((block, idx) => {
+                      const trimmed = block.trim();
+                      let renderedNode: React.ReactNode;
+                      if (
+                        trimmed.startsWith("**") &&
+                        trimmed.endsWith("**") &&
+                        trimmed.length > 4 &&
+                        !trimmed.slice(2, -2).includes("**") &&
+                        !trimmed.includes("\n")
+                      ) {
+                        renderedNode = (
+                          <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF] pt-3">
+                            {trimmed.slice(2, -2)}
+                          </h2>
+                        );
+                      } else {
+                        const parts = trimmed.split(/(\*\*[^*]+\*\*)/g);
+                        renderedNode = (
+                          <p className="whitespace-pre-line">
+                            {parts.map((part, pIdx) =>
+                              part.startsWith("**") &&
+                              part.endsWith("**") &&
+                              part.length > 4 ? (
+                                <strong key={pIdx} className="font-bold">
+                                  {part.slice(2, -2)}
+                                </strong>
+                              ) : (
+                                <React.Fragment key={pIdx}>{part}</React.Fragment>
+                              )
+                            )}
+                          </p>
+                        );
+                      }
+
                       return (
-                        <h2
-                          key={idx}
-                          className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF] pt-3"
-                        >
-                          {trimmed.slice(2, -2)}
-                        </h2>
+                        <React.Fragment key={idx}>
+                          {renderedNode}
+                          {idx === midBlockIdx && (
+                            <div className="py-3">
+                              <AdSenseBanner
+                                key={`blog-mid-${selectedPost.slug}`}
+                                placement="in-article"
+                              />
+                            </div>
+                          )}
+                        </React.Fragment>
                       );
-                    }
-                    const parts = trimmed.split(/(\*\*[^*]+\*\*)/g);
-                    return (
-                      <p key={idx} className="whitespace-pre-line">
-                        {parts.map((part, pIdx) =>
-                          part.startsWith("**") &&
-                          part.endsWith("**") &&
-                          part.length > 4 ? (
-                            <strong key={pIdx} className="font-bold">
-                              {part.slice(2, -2)}
-                            </strong>
-                          ) : (
-                            <React.Fragment key={pIdx}>{part}</React.Fragment>
-                          )
-                        )}
-                      </p>
-                    );
-                  })}
+                    });
+                  })()}
                 </div>
 
                 <hr className="w-divider my-10" />
@@ -464,7 +489,14 @@ export const BlogView: React.FC<BlogViewProps> = ({
           </div>
         ) : (
           /* Blog Index / Paginated Directory (6 posts per page) */
-          <div className="mx-auto max-w-6xl px-5 sm:px-8 py-12 sm:py-16">
+          <div className="mx-auto max-w-6xl px-5 sm:px-8 pt-6 pb-12 sm:pb-16">
+            <div className="mb-8 max-w-4xl mx-auto">
+              <AdSenseBanner
+                key={`blog-index-header-p${currentPage}`}
+                placement="header"
+              />
+            </div>
+
             <header className="space-y-3 mb-10 sm:mb-12">
               <p className="w-muted text-sm font-semibold">
                 Welcome to Vexsa AI
@@ -560,7 +592,29 @@ export const BlogView: React.FC<BlogViewProps> = ({
             </div>
           </div>
         )}
+
+        {!(selectedSlug && !selectedPost) && (
+          <div className="mx-auto max-w-4xl px-5 sm:px-8 pb-8">
+            <AdSenseBanner
+              key={`blog-footer-${selectedPost?.slug ?? `p${currentPage}`}`}
+              placement="footer"
+            />
+          </div>
+        )}
       </main>
+
+      <footer className="w-divider border-t py-6 px-5 sm:px-8">
+        <div className="mx-auto max-w-6xl flex flex-col sm:flex-row items-center justify-between gap-3 text-xs w-muted">
+          <span>Vexsa AI — Helpful Guides &amp; Smart Assistant</span>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="hover:underline underline-offset-4 cursor-pointer font-semibold"
+          >
+            Back to Home
+          </button>
+        </div>
+      </footer>
     </div>
   );
 };

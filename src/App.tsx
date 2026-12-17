@@ -47,6 +47,7 @@ import { VEXSA_AVATAR_SRC, VexsaRobotFace } from "./components/VexsaRobotFace";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
 import { ThemeToggleButton } from "./components/ThemeToggleButton";
+import { AdSenseBanner } from "./components/AdSenseBanner";
 import { useTheme } from "./hooks/useTheme";
 import { mapSupabaseUser, supabase } from "./lib/supabase";
 import { resolveUserRole } from "./lib/adminConfig";
@@ -3797,6 +3798,10 @@ export default function App() {
         >
           {messages.length === 0 ? (
             <div className="w-full flex flex-col items-center justify-start gap-5">
+              <div className="w-full max-w-3xl mx-auto">
+                <AdSenseBanner placement="header" />
+              </div>
+
               <div className="w-full max-w-none flex flex-col items-center text-center">
                 <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[#111111] tracking-tight text-balance leading-tight">
                   {t.welcomeTitle}
@@ -3811,7 +3816,11 @@ export default function App() {
                 <ShopWithMyCodes />
               </div>
 
-              <footer className="mt-6 w-full max-w-none flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs w-muted">
+              <div className="w-full max-w-3xl mx-auto pt-1">
+                <AdSenseBanner placement="footer" />
+              </div>
+
+              <footer className="mt-4 w-full max-w-none flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs w-muted">
                 <button
                   type="button"
                   onClick={openAboutPage}

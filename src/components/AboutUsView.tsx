@@ -1,6 +1,7 @@
 import React from "react";
 import { ArrowRight } from "lucide-react";
 import { Theme } from "../hooks/useTheme";
+import { AdSenseBanner } from "./AdSenseBanner";
 
 interface AboutUsViewProps {
   theme?: Theme;
@@ -51,7 +52,10 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({
 
       {/* Main Editorial Article */}
       <main className="flex-1 w-full">
-        <article className="mx-auto max-w-3xl px-5 sm:px-8 py-12 sm:py-16 md:py-20">
+        <div className="mx-auto max-w-3xl px-5 sm:px-8 pt-6">
+          <AdSenseBanner placement="header" />
+        </div>
+        <article className="mx-auto max-w-3xl px-5 sm:px-8 py-10 sm:py-14 md:py-16">
           <header className="space-y-6">
             <h1 className="font-display text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-[#000000] dark:text-[#FFFFFF] text-balance leading-[1.12]">
               About Us
@@ -118,7 +122,24 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({
             </button>
           </div>
         </article>
+
+        <div className="mx-auto max-w-3xl px-5 sm:px-8 pb-8">
+          <AdSenseBanner placement="footer" />
+        </div>
       </main>
+
+      <footer className="w-divider border-t py-6 px-5 sm:px-8">
+        <div className="mx-auto max-w-3xl flex items-center justify-between text-xs w-muted">
+          <span>Vexsa AI</span>
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="hover:underline underline-offset-4 cursor-pointer font-semibold"
+          >
+            Back to Home
+          </button>
+        </div>
+      </footer>
     </div>
   );
 };
