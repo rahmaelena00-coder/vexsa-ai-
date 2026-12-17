@@ -79,6 +79,13 @@ import {
   VoiceOrbMood,
   warmupSulafatVoice,
 } from "./lib/voiceCall";
+import {
+  AlwaysOnWakeController,
+  EGYPTIAN_ALWAYS_ON_CONFIRMED,
+  loadAlwaysOnPreference,
+  pickWarmEgyptianWakeReply,
+  saveAlwaysOnPreference,
+} from "./lib/wakeWord";
 
 function extractApiErrorMessage(err: unknown): string {
   let current = (
@@ -711,14 +718,25 @@ export default function App() {
 
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [alwaysOnEnabled, setAlwaysOnEnabled] = useState<boolean>(() =>
+    loadAlwaysOnPreference()
+  );
 
   const voiceReplyEnabledRef = useRef(voiceReplyEnabled);
+  const alwaysOnEnabledRef = useRef(alwaysOnEnabled);
   const inCallRef = useRef(false);
   const isCallMutedRef = useRef(false);
   const isSpeakerMutedRef = useRef(false);
   const isSpeakingRef = useRef(false);
+  const isVoiceLoadingRef = useRef(false);
   const isLoadingRef = useRef(false);
+  const isRecordingRef = useRef(false);
   const sendingVoiceTurnRef = useRef(false);
+  const lastSpeechEndedAtRef = useRef(0);
+  const callListeningLocaleRef = useRef<string | undefined>(undefined);
+  const wakeControllerRef = useRef<AlwaysOnWakeController | null>(null);
+  const pendingWakeTriggerHandledRef = useRef(false);
+  const userRef = useRef(user);
 
   useEffect(() => {
     voiceReplyEnabledRef.current = voiceReplyEnabled;
@@ -762,6 +780,18 @@ export default function App() {
   useEffect(() => {
     isLoadingRef.current = isLoading;
   }, [isLoading]);
+
+  useEffect(() => {
+    isRecordingRef.current = isRecording;
+  }, [isRecording]);
+
+  useEffect(() => {
+    alwaysOnEnabledRef.current = alwaysOnEnabled;
+  }, [alwaysOnEnabled]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   useEffect(() => {
     if (!inCall) {
@@ -815,6 +845,7 @@ export default function App() {
     isSpeakerMutedRef.current = false;
     isSpeakingRef.current = false;
     sendingVoiceTurnRef.current = false;
+    callListeningLocaleRef.current = undefined;
     setInCall(false);
     setIsCallMuted(false);
     setIsSpeakerMuted(false);
@@ -825,9 +856,14 @@ export default function App() {
     setLastVoiceReply("");
     stopCallRecognition();
     stopSpeaking();
+    isVoiceLoadingRef.current = false;
+    lastSpeechEndedAtRef.current = Date.now();
   }, [stopCallRecognition]);
 
-  const startCallListening = useCallback(() => {
+  const startCallListening = useCallback((overrideLocale?: string) => {
+    if (overrideLocale) {
+      callListeningLocaleRef.current = overrideLocale;
+    }
     if (
       !inCallRef.current ||
       isCallMutedRef.current ||
@@ -847,7 +883,10 @@ export default function App() {
 
     try {
       const recognition = new SpeechRecognitionCtor();
-      recognition.lang = resolveSpeechRecognitionLocale(languageRef.current);
+      recognition.lang =
+        overrideLocale ||
+        callListeningLocaleRef.current ||
+        resolveSpeechRecognitionLocale(languageRef.current);
       recognition.continuous = false;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
@@ -932,6 +971,7 @@ export default function App() {
     }
     unlockSpeechSynthesis(true);
     warmupSulafatVoice();
+    callListeningLocaleRef.current = undefined;
     inCallRef.current = true;
     isCallMutedRef.current = false;
     isSpeakerMutedRef.current = false;
@@ -1498,11 +1538,14 @@ export default function App() {
   const stopRobotSpeech = useCallback(() => {
     stopSpeaking();
     isSpeakingRef.current = false;
+    isVoiceLoadingRef.current = false;
+    lastSpeechEndedAtRef.current = Date.now();
     setIsVoiceLoading(false);
     setIsRobotSpeaking(false);
     setIsCallSpeaking(false);
     setSpeechBlocked(false);
     setSpeechError(null);
+    wakeControllerRef.current?.nudgeResume();
   }, []);
 
   const speakFromRobotFace = useCallback(
@@ -1520,6 +1563,7 @@ export default function App() {
 
       if (inCallRef.current && isSpeakerMutedRef.current) {
         isSpeakingRef.current = false;
+        isVoiceLoadingRef.current = false;
         setIsVoiceLoading(false);
         setIsRobotSpeaking(false);
         onComplete?.();
@@ -1532,10 +1576,12 @@ export default function App() {
         pitch: ROBOT_VOICE_PITCH,
         rate: ROBOT_VOICE_RATE,
         onLoadingChange: (loading) => {
+          isVoiceLoadingRef.current = loading;
           setIsVoiceLoading(loading);
         },
         onStart: () => {
           isSpeakingRef.current = true;
+          isVoiceLoadingRef.current = false;
           setIsVoiceLoading(false);
           setSpeechBlocked(false);
           setSpeechError(null);
@@ -1543,21 +1589,30 @@ export default function App() {
         },
         onBlocked: () => {
           isSpeakingRef.current = false;
+          isVoiceLoadingRef.current = false;
+          lastSpeechEndedAtRef.current = Date.now();
           setIsVoiceLoading(false);
           setIsRobotSpeaking(false);
           setSpeechBlocked(true);
+          wakeControllerRef.current?.nudgeResume();
         },
         onError: (message) => {
           isSpeakingRef.current = false;
+          isVoiceLoadingRef.current = false;
+          lastSpeechEndedAtRef.current = Date.now();
           setIsVoiceLoading(false);
           setIsRobotSpeaking(false);
           setSpeechError(message);
+          wakeControllerRef.current?.nudgeResume();
         },
         onEnd: () => {
           isSpeakingRef.current = false;
+          isVoiceLoadingRef.current = false;
+          lastSpeechEndedAtRef.current = Date.now();
           setIsVoiceLoading(false);
           setIsRobotSpeaking(false);
           onComplete?.();
+          wakeControllerRef.current?.nudgeResume();
         },
       });
     },
@@ -2087,6 +2142,169 @@ export default function App() {
       window.history.pushState(null, "", "/");
     }
   }, []);
+
+  const handleWakeTriggered = useCallback(
+    (trailingCommand: string) => {
+      unlockSpeechSynthesis(true);
+      warmupSulafatVoice();
+      setSidebarOpen(false);
+      setBlogSlug(null);
+      setActivePage("home");
+      if (window.location.pathname !== "/") {
+        window.history.replaceState(null, "", "/");
+      }
+
+      stopCallRecognition();
+      callListeningLocaleRef.current = "ar-EG";
+      inCallRef.current = true;
+      isCallMutedRef.current = false;
+      isSpeakerMutedRef.current = false;
+      isSpeakingRef.current = false;
+      setInCall(true);
+      setIsCallMuted(false);
+      setIsSpeakerMuted(false);
+      setCallSeconds(0);
+      setCallTranscript("");
+      setLastVoiceReply("");
+
+      const trimmedCommand = trailingCommand.trim();
+      if (trimmedCommand) {
+        sendingVoiceTurnRef.current = true;
+        setIsCallSpeaking(false);
+        setCallTranscript(trimmedCommand);
+        void sendMessageRef.current(trimmedCommand);
+        return;
+      }
+
+      sendingVoiceTurnRef.current = false;
+      setIsCallSpeaking(true);
+      const warmReply = pickWarmEgyptianWakeReply();
+      speakFromRobotFaceRef.current(warmReply, warmReply, () => {
+        setIsCallSpeaking(false);
+        if (inCallRef.current && !isCallMutedRef.current && !isLoadingRef.current) {
+          startCallListening("ar-EG");
+        }
+      });
+    },
+    [startCallListening, stopCallRecognition]
+  );
+
+  const ensureWakeController = useCallback(() => {
+    if (wakeControllerRef.current) {
+      return wakeControllerRef.current;
+    }
+    const controller = new AlwaysOnWakeController({
+      shouldPauseRecognition: () =>
+        !userRef.current ||
+        inCallRef.current ||
+        isSpeakingRef.current ||
+        isVoiceLoadingRef.current ||
+        isLoadingRef.current ||
+        isRecordingRef.current ||
+        Date.now() - lastSpeechEndedAtRef.current < 700,
+      onWakeDetected: (trailingCommand) => {
+        handleWakeTriggered(trailingCommand);
+      },
+      onPermissionDenied: () => {
+        alwaysOnEnabledRef.current = false;
+        saveAlwaysOnPreference(false);
+        setAlwaysOnEnabled(false);
+        setAttachError(UI_TRANSLATIONS[languageRef.current].alwaysOnMicDenied);
+      },
+      onUnsupported: () => {
+        alwaysOnEnabledRef.current = false;
+        saveAlwaysOnPreference(false);
+        setAlwaysOnEnabled(false);
+        setAttachError(UI_TRANSLATIONS[languageRef.current].alwaysOnUnsupported);
+      },
+    });
+    wakeControllerRef.current = controller;
+    return controller;
+  }, [handleWakeTriggered]);
+
+  useEffect(() => {
+    if (!user || !alwaysOnEnabled) {
+      wakeControllerRef.current?.stop();
+      return;
+    }
+    const controller = ensureWakeController();
+    controller.start();
+    controller.nudgeResume();
+  }, [alwaysOnEnabled, ensureWakeController, user]);
+
+  useEffect(() => {
+    return () => {
+      wakeControllerRef.current?.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      alwaysOnEnabled &&
+      user &&
+      !inCall &&
+      !isRobotSpeaking &&
+      !isVoiceLoading &&
+      !isLoading &&
+      !isRecording
+    ) {
+      const timer = window.setTimeout(() => {
+        wakeControllerRef.current?.nudgeResume();
+      }, 720);
+      return () => window.clearTimeout(timer);
+    }
+  }, [alwaysOnEnabled, inCall, isLoading, isRecording, isRobotSpeaking, isVoiceLoading, user]);
+
+  const handleToggleAlwaysOn = useCallback(() => {
+    if (alwaysOnEnabledRef.current) {
+      alwaysOnEnabledRef.current = false;
+      saveAlwaysOnPreference(false);
+      setAlwaysOnEnabled(false);
+      wakeControllerRef.current?.stop();
+      return;
+    }
+
+    if (!getSpeechRecognitionConstructor()) {
+      alwaysOnEnabledRef.current = false;
+      saveAlwaysOnPreference(false);
+      setAlwaysOnEnabled(false);
+      setAttachError(UI_TRANSLATIONS[languageRef.current].alwaysOnUnsupported);
+      return;
+    }
+
+    unlockSpeechSynthesis(true);
+    warmupSulafatVoice();
+    stopCallRecognition();
+    stopRobotSpeech();
+
+    const controller = ensureWakeController();
+    alwaysOnEnabledRef.current = true;
+    saveAlwaysOnPreference(true);
+    setAlwaysOnEnabled(true);
+    const started = controller.start();
+    if (started) {
+      speakFromRobotFaceRef.current(
+        EGYPTIAN_ALWAYS_ON_CONFIRMED,
+        EGYPTIAN_ALWAYS_ON_CONFIRMED
+      );
+    }
+  }, [ensureWakeController, stopCallRecognition, stopRobotSpeech]);
+
+  useEffect(() => {
+    if (!user || pendingWakeTriggerHandledRef.current) return;
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const wakeParam = params.get("wake");
+    const hasWakeHash = window.location.hash === "#wake";
+    if (wakeParam === "voice" || hasWakeHash) {
+      pendingWakeTriggerHandledRef.current = true;
+      params.delete("wake");
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`;
+      window.history.replaceState(null, "", nextUrl);
+      handleWakeTriggered("");
+    }
+  }, [handleWakeTriggered, user]);
 
   const handleAuthSuccess = useCallback(
     (profile: UserProfile, token: string) => {
@@ -3742,6 +3960,8 @@ export default function App() {
         onOpenBlogPost={(slug) => openBlogPage(slug)}
         themePreference={themePreference}
         onSelectThemePreference={setThemePreference}
+        alwaysOn={alwaysOnEnabled}
+        onToggleAlwaysOn={handleToggleAlwaysOn}
       />
 
       {/* Compact Header Bar fixed at top of chat stack */}
@@ -3938,6 +4158,8 @@ export default function App() {
           ultraCompact={Boolean(
             viewportAvailableHeight !== null && viewportAvailableHeight < 340
           )}
+          alwaysOn={alwaysOnEnabled}
+          onToggleAlwaysOn={handleToggleAlwaysOn}
           onPressFace={handlePressRobotFace}
         />
 
@@ -4487,6 +4709,7 @@ export default function App() {
         onTalkClick={handleTalkBtnClick}
         onEndCall={endCall}
         onLanguagePreferenceChange={() => {
+          callListeningLocaleRef.current = undefined;
           if (
             inCallRef.current &&
             !isCallMutedRef.current &&

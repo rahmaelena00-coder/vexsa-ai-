@@ -70,6 +70,21 @@ export default defineConfig(() => {
               label: 'Vexsa AI',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Ya Vexa Voice',
+              short_name: 'Ya Vexa',
+              description: 'Wake Vexsa in warm Egyptian Arabic voice mode immediately',
+              url: '/?wake=voice',
+              icons: [
+                {
+                  src: '/pwa-192x192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+          ],
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],

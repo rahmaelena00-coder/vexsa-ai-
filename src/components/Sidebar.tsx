@@ -11,6 +11,7 @@ import {
   LogOut,
   Mail,
   MessageSquare,
+  Mic,
   Monitor,
   Moon,
   Plus,
@@ -59,6 +60,8 @@ interface SidebarProps {
   onOpenBlogPost?: (slug: string) => void;
   themePreference?: ThemePreference;
   onSelectThemePreference?: (pref: ThemePreference) => void;
+  alwaysOn?: boolean;
+  onToggleAlwaysOn?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
@@ -84,11 +87,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onOpenBlogPost,
   themePreference = "auto",
   onSelectThemePreference,
+  alwaysOn = false,
+  onToggleAlwaysOn,
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
   const [searchQuery, setSearchQuery] = useState("");
   const [blogMenuOpen, setBlogMenuOpen] = useState(false);
+  const [alwaysOnInfoOpen, setAlwaysOnInfoOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [settingsHighlight, setSettingsHighlight] = useState(false);
   const [speechLang, setSpeechLang] = useState<string>(() =>
@@ -496,6 +502,58 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   <Settings className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.settingsHeading}</span>
                 </div>
+
+                {/* Keep Vexsa Always On Card */}
+                {onToggleAlwaysOn && (
+                  <div className="rounded-2xl border border-[#E5E5EA] dark:border-[#23232B] bg-[#F8F8FA] dark:bg-[#141419] p-3 space-y-2">
+                    <button
+                      type="button"
+                      tabIndex={isOpen ? 0 : -1}
+                      aria-pressed={alwaysOn}
+                      onClick={onToggleAlwaysOn}
+                      className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-bold min-h-[42px] cursor-pointer transition-colors border ${
+                        alwaysOn
+                          ? "bg-emerald-600 text-white border-emerald-500 shadow-sm"
+                          : "bg-[#FFFFFF] dark:bg-[#1C1C24] text-[#111111] dark:text-[#F5F5F7] border-[#E5E5EA] dark:border-[#2C2C36] hover:border-purple-500/50"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Mic className={`w-4 h-4 shrink-0 ${alwaysOn ? "animate-pulse" : "text-purple-600 dark:text-purple-400"}`} />
+                        <span className="truncate">{t.keepAlwaysOnBtn}</span>
+                      </span>
+                      <span
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+                          alwaysOn
+                            ? "bg-white/20 text-white"
+                            : "bg-[#EFEFF4] dark:bg-[#262630] text-[#6B7280] dark:text-[#A1A1AA]"
+                        }`}
+                      >
+                        {alwaysOn ? "ON" : "OFF"}
+                      </span>
+                    </button>
+
+                    <p className="text-[11px] leading-relaxed text-[#6B7280] dark:text-[#A1A1AA] px-0.5">
+                      {alwaysOn ? t.alwaysOnListeningBadge : t.alwaysOnOffHint}
+                    </p>
+
+                    <button
+                      type="button"
+                      tabIndex={isOpen ? 0 : -1}
+                      onClick={() => setAlwaysOnInfoOpen((prev) => !prev)}
+                      aria-expanded={alwaysOnInfoOpen}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer px-0.5"
+                    >
+                      <Info className="w-3 h-3 shrink-0" />
+                      <span>{t.alwaysOnAndroidInfoTitle}</span>
+                    </button>
+
+                    {alwaysOnInfoOpen && (
+                      <div className="rounded-xl bg-[#FFFFFF] dark:bg-[#1C1C24] border border-[#E5E5EA] dark:border-[#2C2C36] p-2.5 text-[11px] leading-relaxed text-[#4B5563] dark:text-[#D4D4D8]">
+                        {t.alwaysOnAndroidInfoBody}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Language & Theme Card */}
                 <div className="rounded-2xl border border-[#E5E5EA] dark:border-[#23232B] bg-[#F8F8FA] dark:bg-[#141419] p-3 space-y-3">

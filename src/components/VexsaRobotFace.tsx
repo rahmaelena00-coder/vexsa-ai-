@@ -1,7 +1,7 @@
 import React from "react";
 import { Language } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
-import { Volume2, VolumeX } from "lucide-react";
+import { Mic, Volume2, VolumeX } from "lucide-react";
 import { TalkingAvatarCanvas, VEXSA_AVATAR_SRC } from "./TalkingAvatarCanvas";
 
 export { VEXSA_AVATAR_SRC };
@@ -15,6 +15,8 @@ interface VexsaRobotFaceProps {
   language: Language;
   compact?: boolean;
   ultraCompact?: boolean;
+  alwaysOn?: boolean;
+  onToggleAlwaysOn?: () => void;
   onPressFace: () => void;
 }
 
@@ -25,6 +27,8 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
   language,
   compact = false,
   ultraCompact = false,
+  alwaysOn = false,
+  onToggleAlwaysOn,
   onPressFace,
 }) => {
   const t = UI_TRANSLATIONS[language];
@@ -50,18 +54,42 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
         alt="Vexsa animated portrait"
       />
 
-      <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between gap-2 pointer-events-auto">
-        <div className="bg-white/90 dark:bg-black/75 text-[#111111] dark:text-[#FFFFFF] backdrop-blur-xs px-3 py-1.5 rounded-lg shadow-md">
-          <span className="text-xs font-bold tracking-wide whitespace-nowrap">
-            {t.brandName}
-          </span>
+      <div className="absolute bottom-2 inset-x-2.5 sm:inset-x-3 flex items-center justify-between gap-1.5 pointer-events-auto">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="hidden sm:flex bg-white/90 dark:bg-black/75 text-[#111111] dark:text-[#FFFFFF] backdrop-blur-xs px-3 py-1.5 rounded-lg shadow-md shrink-0">
+            <span className="text-xs font-bold tracking-wide whitespace-nowrap">
+              {t.brandName}
+            </span>
+          </div>
+
+          {onToggleAlwaysOn && (
+            <button
+              type="button"
+              onClick={onToggleAlwaysOn}
+              aria-pressed={alwaysOn}
+              aria-label={t.keepAlwaysOnBtn}
+              title={alwaysOn ? t.alwaysOnListeningBadge : t.alwaysOnOffHint}
+              className={`flex items-center gap-1.5 font-extrabold text-[11px] sm:text-xs px-3 py-2 min-h-[38px] sm:min-h-[42px] rounded-full shadow-lg cursor-pointer touch-manipulation whitespace-nowrap shrink-0 active:scale-95 transition-all border ${
+                alwaysOn
+                  ? "bg-emerald-600 text-white border-emerald-400/70 ring-2 ring-emerald-400/40"
+                  : "bg-white/95 dark:bg-[#17171D]/95 text-[#111111] dark:text-[#FFFFFF] border-black/10 dark:border-white/15 hover:bg-white"
+              }`}
+            >
+              <Mic
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  alwaysOn ? "text-white animate-pulse" : "text-purple-600 dark:text-purple-400"
+                }`}
+              />
+              <span>{alwaysOn ? t.alwaysOnListeningBadge : t.keepAlwaysOnBtn}</span>
+            </button>
+          )}
         </div>
 
         <button
           type="button"
           onClick={onPressFace}
           aria-label={isSpeaking ? t.stopVoiceBtnLabel : speechBlocked ? t.tapToPlayLabel : t.listenBtnLabel}
-          className="flex items-center gap-1.5 bg-white dark:bg-[#17171D] text-[#111111] dark:text-[#FFFFFF] border border-black/10 dark:border-white/15 font-extrabold text-xs px-4 py-2 min-h-[40px] sm:min-h-[44px] rounded-full shadow-lg cursor-pointer touch-manipulation whitespace-nowrap shrink-0 active:scale-95 transition-transform"
+          className="flex items-center gap-1.5 bg-white dark:bg-[#17171D] text-[#111111] dark:text-[#FFFFFF] border border-black/10 dark:border-white/15 font-extrabold text-[11px] sm:text-xs px-3 sm:px-4 py-2 min-h-[38px] sm:min-h-[42px] rounded-full shadow-lg cursor-pointer touch-manipulation whitespace-nowrap shrink-0 active:scale-95 transition-transform"
         >
           {isSpeaking ? (
             <>
