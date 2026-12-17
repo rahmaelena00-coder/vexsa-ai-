@@ -191,6 +191,8 @@ export interface UiStrings {
   imageCreatedCaption: string;
   voiceBtnLabel: string;
   voiceLoadingLabel: string;
+  voiceReplyOn: string;
+  voiceReplyOff: string;
   listenBtnLabel: string;
   stopVoiceBtnLabel: string;
   playVoiceAria: string;
@@ -374,6 +376,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     imageCreatedCaption: "اتفضل، جهزتلك الصورة دي 🔮",
     voiceBtnLabel: "الصوت",
     voiceLoadingLabel: "جاري التحميل...",
+    voiceReplyOn: "الرد الصوتي: مفعّل",
+    voiceReplyOff: "الرد الصوتي: متوقف",
     listenBtnLabel: "استمع للصوت",
     stopVoiceBtnLabel: "إيقاف",
     playVoiceAria: "تشغيل الصوت",
@@ -579,6 +583,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     imageCreatedCaption: "Here you go! I created this image for you 🔮",
     voiceBtnLabel: "Voice",
     voiceLoadingLabel: "Loading...",
+    voiceReplyOn: "Voice Reply: On",
+    voiceReplyOff: "Voice Reply: Off",
     listenBtnLabel: "Listen",
     stopVoiceBtnLabel: "Stop",
     playVoiceAria: "Play voice",
@@ -784,6 +790,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     imageCreatedCaption: "Et voilà ! J'ai créé cette image pour toi 🔮",
     voiceBtnLabel: "Voix",
     voiceLoadingLabel: "Chargement...",
+    voiceReplyOn: "Réponse vocale : Activée",
+    voiceReplyOff: "Réponse vocale : Désactivée",
     listenBtnLabel: "Écouter",
     stopVoiceBtnLabel: "Arrêter",
     playVoiceAria: "Lire la voix",
@@ -989,6 +997,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     imageCreatedCaption: "¡Aquí tienes! Creé esta imagen para ti 🔮",
     voiceBtnLabel: "Voz",
     voiceLoadingLabel: "Cargando...",
+    voiceReplyOn: "Respuesta de voz: Activada",
+    voiceReplyOff: "Respuesta de voz: Desactivada",
     listenBtnLabel: "Escuchar",
     stopVoiceBtnLabel: "Detener",
     playVoiceAria: "Reproducir voz",
@@ -1193,6 +1203,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     imageCreatedCaption: "Hier ist dein erstelltes Bild 🔮",
     voiceBtnLabel: "Stimme",
     voiceLoadingLabel: "Lädt...",
+    voiceReplyOn: "Sprachantwort: Ein",
+    voiceReplyOff: "Sprachantwort: Aus",
     listenBtnLabel: "Anhören",
     stopVoiceBtnLabel: "Stopp",
     playVoiceAria: "Stimme abspielen",
@@ -1397,6 +1409,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     imageCreatedCaption: "Aqui está! Criei esta imagem para você 🔮",
     voiceBtnLabel: "Voz",
     voiceLoadingLabel: "Carregando...",
+    voiceReplyOn: "Resposta por voz: Ativada",
+    voiceReplyOff: "Resposta por voz: Desativada",
     listenBtnLabel: "Ouvir",
     stopVoiceBtnLabel: "Parar",
     playVoiceAria: "Reproduzir voz",
@@ -1601,6 +1615,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     imageCreatedCaption: "Ecco qui! Ho creato questa immagine per te 🔮",
     voiceBtnLabel: "Voce",
     voiceLoadingLabel: "Caricamento...",
+    voiceReplyOn: "Risposta vocale: Attiva",
+    voiceReplyOff: "Risposta vocale: Disattiva",
     listenBtnLabel: "Ascolta",
     stopVoiceBtnLabel: "Ferma",
     playVoiceAria: "Riproduci voce",
@@ -1805,6 +1821,8 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     imageCreatedCaption: "Buyur! Bu görseli senin için oluşturdum 🔮",
     voiceBtnLabel: "Ses",
     voiceLoadingLabel: "Yükleniyor...",
+    voiceReplyOn: "Sesli Yanıt: Açık",
+    voiceReplyOff: "Sesli Yanıt: Kapalı",
     listenBtnLabel: "Dinle",
     stopVoiceBtnLabel: "Durdur",
     playVoiceAria: "Sesi oynat",

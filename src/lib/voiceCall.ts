@@ -736,7 +736,7 @@ export function warmupSulafatVoice(): void {
   });
 }
 
-export function unlockSpeechSynthesis(): void {
+export function unlockSpeechSynthesis(forceReunlock = false): void {
   if (typeof window === "undefined") return;
   userHasInteracted = true;
 
@@ -760,7 +760,7 @@ export function unlockSpeechSynthesis(): void {
   // 2. Unlock shared HTMLAudioElement unmuted (quiet volume) without wiping active playback
   try {
     const audio = getOrCreateCloudAudio();
-    if (audio && !htmlAudioUnlocked && !isUnlockingHtmlAudio && audio.paused) {
+    if (audio && (forceReunlock || !htmlAudioUnlocked) && !isUnlockingHtmlAudio && audio.paused) {
       isUnlockingHtmlAudio = true;
       audio.muted = false;
       audio.volume = 0.001;
@@ -1494,7 +1494,7 @@ function fetchSulafatSentenceOnce(
     const timeoutController = new AbortController();
     const onParentAbort = () => timeoutController.abort();
     signal?.addEventListener("abort", onParentAbort, { once: true });
-    const fetchTimeout = window.setTimeout(() => timeoutController.abort(), 2500);
+    const fetchTimeout = window.setTimeout(() => timeoutController.abort(), 15000);
     robotSpeechTimers.push(fetchTimeout);
 
     try {
@@ -1671,7 +1671,7 @@ function encodePcmToWavBuffer(pcmChunks: Uint8Array[], sampleRate = 24000): Arra
   return wav;
 }
 
-async function ensureRunningAudioContext(timeoutMs = 180): Promise<AudioContext | null> {
+async function ensureRunningAudioContext(timeoutMs = 450): Promise<AudioContext | null> {
   const ctx = getOrCreateAudioContext();
   if (!ctx) return null;
   if (ctx.state === "running") return ctx;
@@ -1707,7 +1707,7 @@ async function streamSulafatSentenceAndPlay(
 ): Promise<"ended" | "failed" | "use-html-audio" | "cancelled"> {
   if (myGeneration !== speakGeneration) return "cancelled";
 
-  const ctx = await ensureRunningAudioContext(180);
+  const ctx = await ensureRunningAudioContext(450);
   if (myGeneration !== speakGeneration) return "cancelled";
   if (!ctx) return "use-html-audio";
 
@@ -1721,7 +1721,7 @@ async function streamSulafatSentenceAndPlay(
       firstByteTimer = null;
     }
   };
-  let firstByteTimer: number | null = window.setTimeout(() => timeoutController.abort(), 2500);
+  let firstByteTimer: number | null = window.setTimeout(() => timeoutController.abort(), 12000);
   robotSpeechTimers.push(firstByteTimer);
 
   try {
@@ -1894,6 +1894,9 @@ async function streamSulafatSentenceAndPlay(
         }
       };
 
+      if (ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+      }
       const startAt = Math.max(ctx.currentTime + 0.015, nextStartTime);
       if (!scheduledAny) {
         scheduledAny = true;
@@ -2126,8 +2129,8 @@ export function speakWithRobotVoice(
           return;
         }
 
-        // 3. Fall back to unary HTMLAudioElement playback when AudioContext isn't running or stream unavailable
-        if (streamOutcome === "use-html-audio" || attempt === 1) {
+        // 3. Fall back to unary HTMLAudioElement playback when AudioContext isn't running or stream unavailable/failed
+        if (streamOutcome === "use-html-audio" || streamOutcome === "failed" || attempt === 1) {
           const unary = await fetchSulafatSentenceOnce(
             sentence,
             targetLocale,

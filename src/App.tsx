@@ -11,6 +11,7 @@ import {
   RotateCcw,
   SquarePen,
   Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import {
@@ -189,10 +190,33 @@ const AUTH_TOKEN_STORAGE_KEY = "wameed_auth_token_v1";
 const IMAGE_COUNT_STORAGE_KEY = "wameed_image_count";
 const IMAGE_MONTH_STORAGE_KEY = "wameed_image_month";
 const VISITOR_ID_STORAGE_KEY = "wameed_visitor_id";
+const VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v1";
 const MAX_MONTHLY_IMAGES = 50;
 const MAX_ATTACHED_IMAGES = MAX_MONTHLY_IMAGES;
 const MAX_IMAGE_DIMENSION = 800;
 const MAX_RAW_DATAURL_LENGTH = 150_000;
+
+const VOICE_GREETING_BY_LANG: Record<Language, string> = {
+  ar: "أهلاً يا روحي، الرد الصوتي مفعّل وأنا سامعاكي، احكيلي!",
+  en: "Hey! Voice reply is on and I'm listening. Talk to me!",
+  fr: "Coucou ! La réponse vocale est activée, je t'écoute !",
+  es: "¡Hola! La respuesta de voz está activada, ¡te escucho!",
+  de: "Hey! Die Sprachantwort ist an und ich höre dir zu!",
+  pt: "Oi! A resposta por voz está ativada e eu estou te ouvindo!",
+  it: "Ciao! La risposta vocale è attiva e ti ascolto!",
+  tr: "Selam! Sesli yanıt açık ve seni dinliyorum!",
+};
+
+function loadVoiceReplyEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const saved = localStorage.getItem(VOICE_REPLY_STORAGE_KEY);
+    if (saved === "false") return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 let inMemoryImageCount = 0;
 let inMemoryImageMonth = "";
@@ -678,6 +702,9 @@ export default function App() {
   const [lastVoiceReply, setLastVoiceReply] = useState("");
   const [isRobotSpeaking, setIsRobotSpeaking] = useState(false);
   const [isVoiceLoading, setIsVoiceLoading] = useState(false);
+  const [voiceReplyEnabled, setVoiceReplyEnabled] = useState<boolean>(() =>
+    loadVoiceReplyEnabled()
+  );
   const [speechBlocked, setSpeechBlocked] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const lastUserPromptForSpeechRef = useRef<string>("");
@@ -685,12 +712,22 @@ export default function App() {
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
 
+  const voiceReplyEnabledRef = useRef(voiceReplyEnabled);
   const inCallRef = useRef(false);
   const isCallMutedRef = useRef(false);
   const isSpeakerMutedRef = useRef(false);
   const isSpeakingRef = useRef(false);
   const isLoadingRef = useRef(false);
   const sendingVoiceTurnRef = useRef(false);
+
+  useEffect(() => {
+    voiceReplyEnabledRef.current = voiceReplyEnabled;
+    try {
+      localStorage.setItem(VOICE_REPLY_STORAGE_KEY, String(voiceReplyEnabled));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [voiceReplyEnabled]);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const callRestartTimerRef = useRef<number | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -893,7 +930,7 @@ export default function App() {
       endCall();
       return;
     }
-    unlockSpeechSynthesis();
+    unlockSpeechSynthesis(true);
     warmupSulafatVoice();
     inCallRef.current = true;
     isCallMutedRef.current = false;
@@ -909,9 +946,7 @@ export default function App() {
     setLastVoiceReply("");
 
     const callGreeting =
-      languageRef.current === "ar"
-        ? "أهلاً يا روحي، أنا معاكي، احكيلي!"
-        : "Hey sweetie, I'm listening! Tell me everything.";
+      VOICE_GREETING_BY_LANG[languageRef.current] || VOICE_GREETING_BY_LANG.en;
     speakFromRobotFaceRef.current(callGreeting, callGreeting, () => {
       setIsCallSpeaking(false);
       if (inCallRef.current && !isCallMutedRef.current && !isLoadingRef.current) {
@@ -955,7 +990,7 @@ export default function App() {
       handleToggleCall();
       return;
     }
-    unlockSpeechSynthesis();
+    unlockSpeechSynthesis(true);
     stopSpeaking();
     isCallMutedRef.current = false;
     setIsCallMuted(false);
@@ -967,7 +1002,7 @@ export default function App() {
   }, [handleToggleCall, startCallListening]);
 
   const handleToggleRecording = useCallback(async () => {
-    unlockSpeechSynthesis();
+    unlockSpeechSynthesis(true);
     const activeRecorder = mediaRecorderRef.current;
     if (activeRecorder && activeRecorder.state !== "inactive") {
       try {
@@ -1022,6 +1057,7 @@ export default function App() {
         recordChunksRef.current = [];
         mediaRecorderRef.current = null;
         stopRecordingTracks();
+        unlockSpeechSynthesis(false);
         setIsRecording(false);
         setRecordingSeconds(0);
 
@@ -1539,12 +1575,17 @@ export default function App() {
       stopRobotSpeech();
       return;
     }
+    unlockSpeechSynthesis(true);
     const replyText = latestAssistantReply?.text?.trim();
-    if (!replyText) return;
-    unlockSpeechSynthesis();
-    const promptForLang =
-      latestUserMessageText || lastUserPromptForSpeechRef.current;
-    speakFromRobotFace(replyText, promptForLang);
+    if (replyText) {
+      const promptForLang =
+        latestUserMessageText || lastUserPromptForSpeechRef.current;
+      speakFromRobotFace(replyText, promptForLang);
+      return;
+    }
+    const greeting =
+      VOICE_GREETING_BY_LANG[languageRef.current] || VOICE_GREETING_BY_LANG.en;
+    speakFromRobotFace(greeting, greeting);
   }, [
     isRobotSpeaking,
     latestAssistantReply?.text,
@@ -1553,11 +1594,33 @@ export default function App() {
     stopRobotSpeech,
   ]);
 
-  const handleTestVexsaVoice = useCallback(() => {
-    unlockSpeechSynthesis();
-    const testGreeting = "هاي يا روحي، أنا فيكسا، وحشتيني أوي، عاملة إيه النهاردة؟";
-    speakFromRobotFace(testGreeting, testGreeting);
-  }, [speakFromRobotFace]);
+  const handleToggleVoiceReply = useCallback(() => {
+    if (voiceReplyEnabledRef.current) {
+      voiceReplyEnabledRef.current = false;
+      setVoiceReplyEnabled(false);
+      stopRobotSpeech();
+      return;
+    }
+    voiceReplyEnabledRef.current = true;
+    setVoiceReplyEnabled(true);
+    unlockSpeechSynthesis(true);
+    warmupSulafatVoice();
+    const replyText = latestAssistantReply?.text?.trim();
+    if (replyText) {
+      const promptForLang =
+        latestUserMessageText || lastUserPromptForSpeechRef.current;
+      speakFromRobotFace(replyText, promptForLang);
+    } else {
+      const greeting =
+        VOICE_GREETING_BY_LANG[languageRef.current] || VOICE_GREETING_BY_LANG.en;
+      speakFromRobotFace(greeting, greeting);
+    }
+  }, [
+    latestAssistantReply?.text,
+    latestUserMessageText,
+    speakFromRobotFace,
+    stopRobotSpeech,
+  ]);
 
   // Keep the newest message smoothly scrolled into view without fighting manual upward scroll
   const prevConvIdRef = useRef<string | null>(null);
@@ -2411,7 +2474,7 @@ export default function App() {
     }
 
     // Permanently unlock mobile audio on send and stop any prior speech immediately (no overlap)
-    unlockSpeechSynthesis();
+    unlockSpeechSynthesis(true);
     stopRobotSpeech();
 
     const currentMode = activeMode;
@@ -3182,12 +3245,16 @@ export default function App() {
         } else if (!controller.signal.aborted) {
           startCallListening();
         }
-      } else if (callReplyToSpeak && !controller.signal.aborted) {
+      } else if (
+        callReplyToSpeak &&
+        !controller.signal.aborted &&
+        (voiceReplyEnabledRef.current || Boolean(customAudio))
+      ) {
         const replySnapshot = callReplyToSpeak;
         const promptSnapshot = trimmed;
         window.setTimeout(() => {
           speakFromRobotFace(replySnapshot, promptSnapshot);
-        }, 50);
+        }, 20);
       }
     }
   };
@@ -3810,19 +3877,27 @@ export default function App() {
             >
               <button
                 type="button"
-                onClick={handleTestVexsaVoice}
-                aria-label={t.playVoiceAria}
-                title={t.voiceBtnLabel}
-                className="w-btn-secondary inline-flex items-center justify-center gap-1.5 rounded-full font-bold text-xs w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 lg:w-auto lg:px-3 cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation"
+                onClick={handleToggleVoiceReply}
+                aria-pressed={voiceReplyEnabled}
+                aria-label={voiceReplyEnabled ? t.voiceReplyOn : t.voiceReplyOff}
+                title={voiceReplyEnabled ? t.voiceReplyOn : t.voiceReplyOff}
+                className={`${
+                  voiceReplyEnabled ? "w-btn-primary" : "w-btn-secondary"
+                } inline-flex items-center justify-center gap-1.5 rounded-full font-bold text-xs w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 lg:w-auto lg:px-3 cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation`}
               >
                 {isVoiceLoading ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
                     <span className="hidden lg:inline">{t.voiceLoadingLabel}</span>
                   </>
-                ) : (
+                ) : voiceReplyEnabled ? (
                   <>
                     <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="hidden lg:inline">{t.voiceBtnLabel}</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                     <span className="hidden lg:inline">{t.voiceBtnLabel}</span>
                   </>
                 )}
@@ -4161,7 +4236,7 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      unlockSpeechSynthesis();
+                                      unlockSpeechSynthesis(true);
                                       speakFromRobotFace(trimmedAssistantText, prevUserPrompt);
                                     }}
                                     className="text-[11px] font-medium text-[var(--w-text-muted)] hover:text-[var(--w-text)] cursor-pointer touch-manipulation"
@@ -4172,7 +4247,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    unlockSpeechSynthesis();
+                                    unlockSpeechSynthesis(true);
                                     speakFromRobotFace(trimmedAssistantText, prevUserPrompt);
                                   }}
                                   aria-label={t.playVoiceAria}
@@ -4237,15 +4312,15 @@ export default function App() {
               onClearAttachedImages={handleClearAttachedImages}
               onDismissAttachError={handleDismissAttachError}
               onSend={(text) => {
-                unlockSpeechSynthesis();
+                unlockSpeechSynthesis(true);
                 void sendMessage(text);
               }}
               onGenerateImage={(prompt) => {
-                unlockSpeechSynthesis();
+                unlockSpeechSynthesis(true);
                 void generateImage(prompt);
               }}
               onEnhancePhoto={() => {
-                unlockSpeechSynthesis();
+                unlockSpeechSynthesis(true);
                 void generateImage(t.enhancePhotoDefaultPrompt, attachedImages);
               }}
               onAskImageSubject={handleAskImageSubject}

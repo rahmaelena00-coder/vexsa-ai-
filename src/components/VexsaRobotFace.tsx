@@ -21,6 +21,7 @@ interface VexsaRobotFaceProps {
 export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
   isSpeaking,
   isThinking,
+  speechBlocked,
   language,
   compact = false,
   ultraCompact = false,
@@ -59,7 +60,7 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
         <button
           type="button"
           onClick={onPressFace}
-          aria-label={isSpeaking ? t.stopVoiceBtnLabel : t.listenBtnLabel}
+          aria-label={isSpeaking ? t.stopVoiceBtnLabel : speechBlocked ? t.tapToPlayLabel : t.listenBtnLabel}
           className="flex items-center gap-1.5 bg-white dark:bg-[#17171D] text-[#111111] dark:text-[#FFFFFF] border border-black/10 dark:border-white/15 font-extrabold text-xs px-4 py-2 min-h-[40px] sm:min-h-[44px] rounded-full shadow-lg cursor-pointer touch-manipulation whitespace-nowrap shrink-0 active:scale-95 transition-transform"
         >
           {isSpeaking ? (
@@ -70,7 +71,7 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
           ) : (
             <>
               <Volume2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>{t.listenBtnLabel}</span>
+              <span>{speechBlocked ? t.tapToPlayLabel : t.listenBtnLabel}</span>
             </>
           )}
         </button>
