@@ -1,0 +1,41 @@
+#!/bin/sh
+
+set -eu
+
+APP_HOME=$(cd "$(dirname "$0")" && pwd)
+WRAPPER_JAR="$APP_HOME/gradle/wrapper/gradle-wrapper.jar"
+
+if [ -f "$WRAPPER_JAR" ]; then
+  if [ -n "${JAVA_HOME:-}" ]; then
+    JAVACMD="$JAVA_HOME/bin/java"
+  else
+    JAVACMD="java"
+  fi
+  exec "$JAVACMD" -Xmx64m -Xms64m \
+    "-Dorg.gradle.appname=gradlew" \
+    -classpath "$WRAPPER_JAR" \
+    org.gradle.wrapper.GradleWrapperMain "$@"
+fi
+
+GRADLE_VERSION="8.9"
+DIST_ROOT="${GRADLE_USER_HOME:-$HOME/.gradle}/wrapper/bootstrap"
+GRADLE_DIR="$DIST_ROOT/gradle-$GRADLE_VERSION"
+GRADLE_BIN="$GRADLE_DIR/bin/gradle"
+GRADLE_ZIP="$DIST_ROOT/gradle-$GRADLE_VERSION-bin.zip"
+GRADLE_URL="https://services.gradle.org/distributions/gradle-$GRADLE_VERSION-bin.zip"
+
+if [ ! -x "$GRADLE_BIN" ]; then
+  mkdir -p "$DIST_ROOT"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$GRADLE_ZIP" "$GRADLE_URL"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$GRADLE_ZIP" "$GRADLE_URL"
+  else
+    echo "Error: Neither curl nor wget is available to bootstrap Gradle $GRADLE_VERSION." >&2
+    exit 1
+  fi
+  unzip -q -o "$GRADLE_ZIP" -d "$DIST_ROOT"
+  rm -f "$GRADLE_ZIP"
+fi
+
+exec "$GRADLE_BIN" -p "$APP_HOME" "$@"
