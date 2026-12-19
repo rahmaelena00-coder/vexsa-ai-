@@ -199,15 +199,16 @@ const AUTH_TOKEN_STORAGE_KEY = "wameed_auth_token_v1";
 const IMAGE_COUNT_STORAGE_KEY = "wameed_image_count";
 const IMAGE_MONTH_STORAGE_KEY = "wameed_image_month";
 const VISITOR_ID_STORAGE_KEY = "wameed_visitor_id";
-const VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v2";
+const VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v3";
 const LEGACY_VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v1";
+const LEGACY_VOICE_REPLY_STORAGE_KEY_V2 = "vexsa_voice_reply_enabled_v2";
 const MAX_MONTHLY_IMAGES = 50;
 const MAX_ATTACHED_IMAGES = MAX_MONTHLY_IMAGES;
 const MAX_IMAGE_DIMENSION = 800;
 const MAX_RAW_DATAURL_LENGTH = 150_000;
 
 const VOICE_GREETING_BY_LANG: Record<Language, string> = {
-  ar: "أهلاً يا روحي، الرد الصوتي مفعّل وأنا سامعاكي، احكيلي!",
+  ar: "أهلاً بيكي في فيكسا، أنا مساعدتك",
   en: "Hey! Voice reply is on and I'm listening. Talk to me!",
   fr: "Coucou ! La réponse vocale est activée, je t'écoute !",
   es: "¡Hola! La respuesta de voz está activada, ¡te escucho!",
@@ -221,6 +222,7 @@ function loadVoiceReplyEnabled(): boolean {
   if (typeof window === "undefined") return true;
   try {
     localStorage.removeItem(LEGACY_VOICE_REPLY_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_VOICE_REPLY_STORAGE_KEY_V2);
     const saved = localStorage.getItem(VOICE_REPLY_STORAGE_KEY);
     if (saved === "false") return false;
     return true;
@@ -1677,6 +1679,8 @@ export default function App() {
       stopRobotSpeech();
       return;
     }
+    setVoiceReplyEnabled(true);
+    voiceReplyEnabledRef.current = true;
     unlockSpeechSynthesis(true);
     const replyText = latestAssistantReply?.text?.trim();
     if (replyText) {
@@ -4116,6 +4120,31 @@ export default function App() {
                 sidebarOpen ? "pointer-events-none select-none" : ""
               }`}
             >
+              <button
+                type="button"
+                onClick={handlePressRobotFace}
+                aria-label={
+                  isRobotSpeaking || isVoiceLoading
+                    ? t.stopVoiceBtnLabel
+                    : t.playVoiceAria
+                }
+                title={
+                  isRobotSpeaking || isVoiceLoading
+                    ? t.stopVoiceBtnLabel
+                    : t.voiceReplyOn
+                }
+                className={`w-btn-secondary inline-flex items-center justify-center rounded-full w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 cursor-pointer shrink-0 transition-colors touch-manipulation ${
+                  isRobotSpeaking ? "ring-2 ring-purple-500 text-purple-600 dark:text-purple-400" : ""
+                }`}
+              >
+                {isVoiceLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : isRobotSpeaking ? (
+                  <VolumeX className="w-4 h-4 text-red-500 shrink-0" />
+                ) : (
+                  <Volume2 className="w-4 h-4 shrink-0" />
+                )}
+              </button>
               <ThemeToggleButton
                 theme={theme}
                 preference={themePreference}

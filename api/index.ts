@@ -23,7 +23,7 @@ function normalizeTtsVoice(rawVoice: unknown): string {
   return GEMINI_VOICE_CANONICAL_MAP.get(key) ?? GEMINI_TTS_VOICE;
 }
 const TTS_CACHE_MAX = 80;
-const GEMINI_TTS_QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
+const GEMINI_TTS_QUOTA_COOLDOWN_MS = 60 * 1000;
 const GEMINI_TTS_SAMPLE_RATE = 24000;
 const ttsAudioCache = new Map<
   string,

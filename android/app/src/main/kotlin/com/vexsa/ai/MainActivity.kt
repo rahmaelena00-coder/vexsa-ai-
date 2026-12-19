@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableWakeAndLockScreenDisplay()
+        volumeControlStream = AudioManager.STREAM_MUSIC
         setContentView(R.layout.activity_main)
 
         ttsSpeaker = EgyptianTtsSpeaker(this)
@@ -417,6 +419,21 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun speakEgyptian(text: String) {
             ttsSpeaker.speak(text)
+        }
+
+        @JavascriptInterface
+        fun speakFallbackTts(text: String, lang: String): Boolean {
+            return try {
+                ttsSpeaker.speakFallbackOnly(text, lang)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun stopNativeSpeech() {
+            ttsSpeaker.stop()
         }
 
         @JavascriptInterface
