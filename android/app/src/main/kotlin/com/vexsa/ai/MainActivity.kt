@@ -218,7 +218,7 @@ class MainActivity : AppCompatActivity() {
                 val url = request?.url ?: return false
                 val host = url.host ?: ""
                 val vexsaHost = Uri.parse(BuildConfig.VEXSA_URL).host ?: ""
-                return if (host == vexsaHost || host.endsWith(".google.com") || host.endsWith(".supabase.co")) {
+                return if (host == vexsaHost || host == "vexsaai.com" || host.endsWith(".vexsaai.com") || host.endsWith(".google.com") || host.endsWith(".supabase.co")) {
                     false
                 } else {
                     startActivity(Intent(Intent.ACTION_VIEW, url))

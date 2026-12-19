@@ -19,13 +19,13 @@ android {
         applicationId = "com.vexsa.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.0.4"
 
         buildConfigField(
             "String",
             "VEXSA_URL",
-            "\"https://ais-pre-gfu2yy2cpu75dblrueonsq-55919501805.europe-west2.run.app\""
+            "\"https://www.vexsaai.com\""
         )
     }
 
