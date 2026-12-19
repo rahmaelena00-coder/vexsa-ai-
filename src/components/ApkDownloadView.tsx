@@ -3,7 +3,7 @@ import { Download, Loader2 } from "lucide-react";
 import { VEXSA_COVER_IMAGE_URL } from "./SplashCoverView";
 
 export const VEXSA_APK_DOWNLOAD_URL =
-  "https://github.com/rahmaelena00-coder/vexsa-ai-/releases/download/v1.0.1/app-release-signed.apk";
+  "https://github.com/rahmaelena00-coder/vexsa-ai-/releases/download/v1.0.2/app-release-signed.apk";
 
 export const ApkDownloadView: React.FC = () => {
   useEffect(() => {
@@ -30,7 +30,6 @@ export const ApkDownloadView: React.FC = () => {
       className="min-h-[100dvh] w-full bg-[#000000] text-[#FFFFFF] flex flex-col items-center justify-center px-5 py-10 pt-safe pb-safe overflow-x-hidden"
     >
       <div className="w-full max-w-sm flex flex-col items-center text-center gap-7">
-        {/* Centered Vexsa AI Logo */}
         <div className="relative w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center">
           <div
             aria-hidden="true"
@@ -44,8 +43,6 @@ export const ApkDownloadView: React.FC = () => {
             className="relative w-full h-full rounded-[2rem] object-cover select-none ring-1 ring-purple-500/25 shadow-[0_0_48px_rgba(168,85,247,0.32)]"
           />
         </div>
-
-        {/* Arabic Downloading Status */}
         <div className="inline-flex items-center justify-center gap-2.5">
           <Loader2
             aria-hidden="true"
@@ -55,8 +52,6 @@ export const ApkDownloadView: React.FC = () => {
             جارٍ تحميل التطبيق...
           </h1>
         </div>
-
-        {/* Direct APK Fallback Button */}
         <a
           href={VEXSA_APK_DOWNLOAD_URL}
           className="w-full min-h-[58px] rounded-2xl bg-[#FFFFFF] hover:bg-[#E5E5E5] active:scale-[0.99] text-[#000000] font-bold text-base sm:text-lg px-5 py-4 flex items-center justify-center gap-2.5 transition-all shadow-[0_0_32px_rgba(168,85,247,0.22)]"
