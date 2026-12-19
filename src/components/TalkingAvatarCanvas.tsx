@@ -110,16 +110,8 @@ function drawHeyGenPortraitStage(
 
   pCtx.clearRect(0, 0, size, size);
 
-  // Ultra-calm organic breathing & small graceful head poise (never jittery, zero edge gaps)
-  const breatheScale = 1.0085 + 0.002 * (0.5 + 0.5 * Math.sin(pose.breathePhase * 0.9));
-  const pivotX = size * 0.5;
-  const pivotY = size * 0.58;
-
+  // Calm, grounded framing — zero dizzy zoom, tilt, or sway
   pCtx.save();
-  pCtx.translate(pivotX + pose.headX * scaleSize, pivotY + pose.headY * scaleSize);
-  pCtx.rotate(pose.headTilt);
-  pCtx.scale(breatheScale, breatheScale);
-  pCtx.translate(-pivotX, -pivotY);
 
   // 1. Base untouched high-res portrait (naturally closed soft smile when silent)
   pCtx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
@@ -707,17 +699,16 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
 
     const triggerBlink = () => {
       if (disposed) return;
-      if (!reducedMotion) {
+      if (!reducedMotion && isSpeakingRef.current && !isMutedRef.current) {
         blinkStartTime = performance.now();
         ensureLoopRunning();
       }
-      const nextDelay = 3200 + Math.random() * 1400;
+      const nextDelay = 3400 + Math.random() * 1400;
       blinkTimerId = window.setTimeout(triggerBlink, nextDelay);
     };
 
     let lastDrawnSignature = "";
     let lastTs = performance.now();
-    let lastIdleDraw = 0;
 
     const step = (now: number) => {
       if (disposed) return;
@@ -788,39 +779,28 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
         emphasis: nextEmphasis,
       };
 
-      const targetHeadActivity = activeAudio && nextOpen > 0.02 ? 1 : isThinkingRef.current ? 0.65 : 0.35;
-      headActivityRef.current +=
-        (targetHeadActivity - headActivityRef.current) * (1 - Math.exp(-dt * 2.4));
+      const targetHeadActivity = 0;
+      headActivityRef.current = 0;
 
-      const breathePhase = reducedMotion ? 0 : now * 0.001;
-      const motionAmp = reducedMotion ? 0 : headActivityRef.current;
-      // Ultra-calm organic head tilt & tiny poise (stays smooth, keeps mouth calm)
-      const headTilt =
-        motionAmp *
-        (0.0044 * Math.sin(breathePhase * 0.58) + 0.0024 * Math.sin(breathePhase * 0.24 + 1.1));
-      const headX = motionAmp * (0.0012 * Math.sin(breathePhase * 0.42 + 0.7));
-      const headY =
-        motionAmp *
-        (0.0011 * Math.sin(breathePhase * 0.9) + 0.0007 * Math.sin(breathePhase * 0.32));
+      const breathePhase = 0;
+      const headTilt = 0;
+      const headX = 0;
+      const headY = 0;
 
       const isActiveAnimation =
         activeAudio ||
-        isThinkingRef.current ||
         nextOpen > 0.014 ||
         nextEmphasis > 0.015 ||
         blinkStartTime >= 0;
 
-      // Run idle poise at a gentle 28fps when calm; full 60fps when speaking or blinking
-      const shouldDraw = isActiveAnimation || now - lastIdleDraw >= 35 || lastDrawnSignature === "";
+      // Only redraw when actually speaking, blinking, or on first render (completely still when idle)
+      const shouldDraw = isActiveAnimation || lastDrawnSignature === "";
 
       if (shouldDraw) {
-        if (!isActiveAnimation) lastIdleDraw = now;
         const sig = `${backingW}x${backingH}|${Math.round(nextOpen * 160)}|${Math.round(
           nextSpread * 80
         )}|${Math.round(nextRound * 80)}|${Math.round(nextEmphasis * 50)}|${Math.round(
           blinkVal * 90
-        )}|${Math.round(headTilt * 1600)}|${Math.round(headX * 2000)}|${Math.round(
-          headY * 2000
         )}`;
 
         if (sig !== lastDrawnSignature) {
@@ -839,8 +819,7 @@ export const TalkingAvatarCanvas: React.FC<TalkingAvatarCanvasProps> = ({
         }
       }
 
-      const pageVisible = typeof document === "undefined" || document.visibilityState === "visible";
-      if (!reducedMotion && (isActiveAnimation || pageVisible)) {
+      if (!reducedMotion && isActiveAnimation) {
         rafId = window.requestAnimationFrame(step);
       } else {
         rafId = 0;

@@ -177,8 +177,14 @@ export interface UiStrings {
   recordingUnsupported: string;
   recordingMicDenied: string;
   settingsHeading: string;
+  voiceSettingLabel: string;
+  voiceDefaultBadge: string;
   voiceLanguageLabel: string;
   autoDetectLangLabel: string;
+  langAutoOption: string;
+  langArabicOption: string;
+  langEnglishOption: string;
+  langFrenchOption: string;
   adminDashboard: string;
   aliOffersBannerText: string;
   checkOffersNow: string;
@@ -369,8 +375,14 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingUnsupported: "تسجيل الصوت غير مدعوم في هذا المتصفح",
     recordingMicDenied: "من فضلك اسمح بالوصول للميكروفون للتسجيل",
     settingsHeading: "الإعدادات",
+    voiceSettingLabel: "الصوت",
+    voiceDefaultBadge: "الافتراضي",
     voiceLanguageLabel: "اللغة",
     autoDetectLangLabel: "تلقائي (كشف اللغة)",
+    langAutoOption: "تلقائي",
+    langArabicOption: "العربية",
+    langEnglishOption: "الإنجليزية",
+    langFrenchOption: "الفرنسية",
     adminDashboard: "لوحة الادمن",
     aliOffersBannerText: "عروض علي إكسبريس 🔥 خصم يصل لـ 70%",
     checkOffersNow: "تصفح العروض دلوقتي",
@@ -583,8 +595,14 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingUnsupported: "Audio recording is not supported in this browser.",
     recordingMicDenied: "Please allow microphone access to record audio.",
     settingsHeading: "Settings",
+    voiceSettingLabel: "Voice",
+    voiceDefaultBadge: "Default",
     voiceLanguageLabel: "Language",
     autoDetectLangLabel: "Auto (Detect Language)",
+    langAutoOption: "Auto",
+    langArabicOption: "Arabic",
+    langEnglishOption: "English",
+    langFrenchOption: "French",
     adminDashboard: "Admin Dashboard",
     aliOffersBannerText: "AliExpress Offers 🔥 Up to 70% OFF",
     checkOffersNow: "Check Offers Now",
@@ -797,8 +815,14 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingUnsupported: "L'enregistrement audio n'est pas pris en charge.",
     recordingMicDenied: "Veuillez autoriser l'accès au microphone pour enregistrer.",
     settingsHeading: "Paramètres",
+    voiceSettingLabel: "Voix",
+    voiceDefaultBadge: "Par défaut",
     voiceLanguageLabel: "Langue",
     autoDetectLangLabel: "Auto (Détection automatique)",
+    langAutoOption: "Auto",
+    langArabicOption: "Arabe",
+    langEnglishOption: "Anglais",
+    langFrenchOption: "Français",
     adminDashboard: "Tableau de bord Admin",
     aliOffersBannerText: "Offres AliExpress 🔥 Jusqu'à -70%",
     checkOffersNow: "Voir les offres",
@@ -1011,8 +1035,14 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingUnsupported: "La grabación de audio no es compatible con este navegador.",
     recordingMicDenied: "Permite el acceso al micrófono para grabar.",
     settingsHeading: "Ajustes",
+    voiceSettingLabel: "Voz",
+    voiceDefaultBadge: "Predeterminada",
     voiceLanguageLabel: "Idioma",
     autoDetectLangLabel: "Auto (Detectar idioma)",
+    langAutoOption: "Auto",
+    langArabicOption: "Árabe",
+    langEnglishOption: "Inglés",
+    langFrenchOption: "Francés",
     adminDashboard: "Panel Admin",
     aliOffersBannerText: "Ofertas AliExpress 🔥 Hasta 70% DTO",
     checkOffersNow: "Ver ofertas ahora",
@@ -1224,8 +1254,14 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingUnsupported: "Audioaufnahme nicht unterstützt.",
     recordingMicDenied: "Bitte Mikrofonzugriff erlauben.",
     settingsHeading: "Einstellungen",
+    voiceSettingLabel: "Stimme",
+    voiceDefaultBadge: "Standard",
     voiceLanguageLabel: "Sprache",
     autoDetectLangLabel: "Auto (Sprache erkennen)",
+    langAutoOption: "Auto",
+    langArabicOption: "Arabisch",
+    langEnglishOption: "Englisch",
+    langFrenchOption: "Französisch",
     adminDashboard: "Admin-Bereich",
     aliOffersBannerText: "AliExpress Angebote 🔥 Bis zu 70% RABATT",
     checkOffersNow: "Angebote ansehen",
@@ -1437,8 +1473,14 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingUnsupported: "Gravação não suportada.",
     recordingMicDenied: "Permita o acesso ao microfone.",
     settingsHeading: "Configurações",
+    voiceSettingLabel: "Voz",
+    voiceDefaultBadge: "Padrão",
     voiceLanguageLabel: "Idioma",
     autoDetectLangLabel: "Auto (Detectar idioma)",
+    langAutoOption: "Auto",
+    langArabicOption: "Árabe",
+    langEnglishOption: "Inglês",
+    langFrenchOption: "Francês",
     adminDashboard: "Painel Admin",
     aliOffersBannerText: "Ofertas AliExpress 🔥 Até 70% OFF",
     checkOffersNow: "Ver ofertas agora",
@@ -1650,8 +1692,14 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingUnsupported: "Registrazione non supportata.",
     recordingMicDenied: "Consenti accesso al microfono.",
     settingsHeading: "Impostazioni",
+    voiceSettingLabel: "Voce",
+    voiceDefaultBadge: "Predefinita",
     voiceLanguageLabel: "Lingua",
     autoDetectLangLabel: "Auto (Rileva lingua)",
+    langAutoOption: "Auto",
+    langArabicOption: "Arabo",
+    langEnglishOption: "Inglese",
+    langFrenchOption: "Francese",
     adminDashboard: "Dashboard Admin",
     aliOffersBannerText: "Offerte AliExpress 🔥 Fino al 70% di SCONTO",
     checkOffersNow: "Scopri le offerte",
@@ -1863,8 +1911,14 @@ export const UI_TRANSLATIONS: Record<Language, UiStrings> = {
     recordingUnsupported: "Ses kaydı desteklenmiyor.",
     recordingMicDenied: "Lütfen mikrofon izni ver.",
     settingsHeading: "Ayarlar",
+    voiceSettingLabel: "Ses",
+    voiceDefaultBadge: "Varsayılan",
     voiceLanguageLabel: "Dil",
     autoDetectLangLabel: "Otomatik (Dil Algıla)",
+    langAutoOption: "Otomatik",
+    langArabicOption: "Arapça",
+    langEnglishOption: "İngilizce",
+    langFrenchOption: "Fransızca",
     adminDashboard: "Yönetici Paneli",
     aliOffersBannerText: "AliExpress Fırsatları 🔥 %70'e Varan İndirim",
     checkOffersNow: "Fırsatları Gör",
@@ -1966,14 +2020,24 @@ export function detectPhoneLanguage(): Language {
   if (locale.startsWith("ar")) {
     return "ar";
   }
+  if (locale.startsWith("fr")) {
+    return "fr";
+  }
   return "en";
 }
 
 export function detectInitialLanguage(): Language {
+  try {
+    const manual = localStorage.getItem(LANGUAGE_MANUAL_KEY);
+    if (manual === "ar" || manual === "en" || manual === "fr") {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, manual);
+      return manual;
+    }
+  } catch {
+    // Ignore storage errors
+  }
   const detected = detectPhoneLanguage();
   try {
-    localStorage.removeItem(LANGUAGE_MANUAL_KEY);
-    sessionStorage.removeItem(LANGUAGE_MANUAL_KEY);
     localStorage.setItem(LANGUAGE_STORAGE_KEY, detected);
   } catch {
     // Ignore storage errors

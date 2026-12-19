@@ -48,15 +48,38 @@ export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecogni
 
 export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export const FIXED_MULTILINGUAL_VOICE = "Aoede";
+export const DEFAULT_GEMINI_VOICE = "Aoede";
+export const FIXED_MULTILINGUAL_VOICE = DEFAULT_GEMINI_VOICE;
 export const VOICE_PITCH = 1.0;
 export const VOICE_RATE = 0.85;
 export const ROBOT_VOICE_PITCH = 1.0;
 export const ROBOT_VOICE_RATE = 0.85;
 
+export const VOICE_STORAGE_KEY = "vexsa_tts_voice_v1";
+export const VOICE_CHANGED_EVENT = "vexsa-tts-voice-changed";
 export const SPEECH_LANG_STORAGE_KEY = "vexsa_speech_language_v1";
 export const VOICE_LANG_CHANGED_EVENT = "vexsa-speech-lang-changed";
 const LEGACY_SAVED_VOICE_KEY = "vexsa_selected_voice_uri_v1";
+
+export interface GeminiVoiceOption {
+  id: string;
+  label: string;
+}
+
+export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = [
+  { id: "Aoede", label: "Aoede" },
+  { id: "Kore", label: "Kore" },
+  { id: "Leda", label: "Leda" },
+  { id: "Zephyr", label: "Zephyr" },
+];
+
+export type SpeechLanguagePref = "auto" | "ar-EG" | "en-US" | "fr-FR";
+const ALLOWED_SPEECH_LANG_PREFS = new Set<SpeechLanguagePref>([
+  "auto",
+  "ar-EG",
+  "en-US",
+  "fr-FR",
+]);
 
 export interface WorldSpeechLanguage {
   code: string;
@@ -551,14 +574,70 @@ if (typeof window !== "undefined") {
   }
 }
 
-export function loadSpeechLanguagePreference(): string {
+export function normalizeGeminiVoice(raw?: string | null): string {
+  const clean = (raw || "").trim().toLowerCase();
+  const match = GEMINI_VOICE_OPTIONS.find((v) => v.id.toLowerCase() === clean);
+  return match ? match.id : DEFAULT_GEMINI_VOICE;
+}
+
+export function loadVoicePreference(): string {
+  if (typeof window === "undefined") return DEFAULT_GEMINI_VOICE;
+  try {
+    return normalizeGeminiVoice(localStorage.getItem(VOICE_STORAGE_KEY));
+  } catch {
+    return DEFAULT_GEMINI_VOICE;
+  }
+}
+
+export function saveVoicePreference(voice: string): void {
+  if (typeof window === "undefined") return;
+  const normalized = normalizeGeminiVoice(voice);
+  try {
+    localStorage.setItem(VOICE_STORAGE_KEY, normalized);
+  } catch {
+    // Ignore storage errors
+  }
+  window.dispatchEvent(new Event(VOICE_CHANGED_EVENT));
+}
+
+export function detectDeviceSpeechLocale(): "ar-EG" | "en-US" | "fr-FR" {
+  if (typeof navigator === "undefined") return "en-US";
+  const fromLanguages =
+    Array.isArray(navigator.languages) && navigator.languages.length > 0
+      ? navigator.languages.find((l) => Boolean(l && l.trim()))
+      : undefined;
+  let locale = (fromLanguages || navigator.language || "").trim().toLowerCase();
+  if (!locale) {
+    try {
+      locale = (Intl.DateTimeFormat().resolvedOptions().locale || "").trim().toLowerCase();
+    } catch {
+      locale = "";
+    }
+  }
+  if (locale.startsWith("ar")) return "ar-EG";
+  if (locale.startsWith("fr")) return "fr-FR";
+  return "en-US";
+}
+
+export function loadSpeechLanguagePreference(): SpeechLanguagePref {
+  if (typeof window === "undefined") return "auto";
+  try {
+    const saved = (localStorage.getItem(SPEECH_LANG_STORAGE_KEY) || "").trim();
+    if (ALLOWED_SPEECH_LANG_PREFS.has(saved as SpeechLanguagePref)) {
+      return saved as SpeechLanguagePref;
+    }
+  } catch {
+    // Ignore storage errors
+  }
   return "auto";
 }
 
 export function saveSpeechLanguagePreference(code: string): void {
   if (typeof window === "undefined") return;
-  const normalized = WORLD_SPEECH_LANGUAGES.some((item) => item.code === code)
-    ? code
+  const normalized: SpeechLanguagePref = ALLOWED_SPEECH_LANG_PREFS.has(
+    code as SpeechLanguagePref
+  )
+    ? (code as SpeechLanguagePref)
     : "auto";
   try {
     localStorage.setItem(SPEECH_LANG_STORAGE_KEY, normalized);
@@ -580,26 +659,9 @@ export function resolveSpeechRecognitionLocale(uiLang: Language): string {
   if (pref !== "auto") {
     return pref;
   }
-  if (uiLang === "ar") {
-    return "ar-EG";
-  }
-  if (typeof navigator !== "undefined" && navigator.language) {
-    if (navigator.language.toLowerCase().startsWith("ar")) {
-      return "ar-EG";
-    }
-    return navigator.language;
-  }
-  const localeMap: Record<Language, string> = {
-    ar: "ar-EG",
-    en: "en-US",
-    fr: "fr-FR",
-    es: "es-ES",
-    de: "de-DE",
-    pt: "pt-BR",
-    it: "it-IT",
-    tr: "tr-TR",
-  };
-  return localeMap[uiLang] ?? "ar-EG";
+  if (uiLang === "ar") return "ar-EG";
+  if (uiLang === "fr") return "fr-FR";
+  return detectDeviceSpeechLocale();
 }
 
 export function getSpeechRecognitionConstructor(): BrowserSpeechRecognitionConstructor | null {
@@ -969,40 +1031,29 @@ function detectCoreSpeechLocale(raw: string): string | null {
 export function detectUserMessageSpeechLocale(
   userText: string,
   fallbackReplyText?: string
-): string {
+): "ar-EG" | "en-US" | "fr-FR" {
+  const pref = loadSpeechLanguagePreference();
+  if (pref !== "auto") return pref;
   const fromUser = detectCoreSpeechLocale(userText);
-  if (fromUser) return fromUser;
+  if (fromUser === "ar-EG" || fromUser === "fr-FR" || fromUser === "en-US") {
+    return fromUser;
+  }
   if (fallbackReplyText) {
     const fromReply = detectCoreSpeechLocale(fallbackReplyText);
-    if (fromReply) return fromReply;
+    if (fromReply === "ar-EG" || fromReply === "fr-FR" || fromReply === "en-US") {
+      return fromReply;
+    }
   }
-  const pref = loadSpeechLanguagePreference();
-  if (pref !== "auto") return pref;
-  return "en-US";
+  return detectDeviceSpeechLocale();
 }
 
-function detectTextLangHint(text: string): string {
-  if (/[\u0600-\u06FF]/.test(text)) return "ar-EG";
-  if (/[\u0400-\u04FF]/.test(text)) return "ru-RU";
-  if (/[\u0900-\u097F]/.test(text)) return "hi-IN";
-  if (/[\u3040-\u30FF]/.test(text)) return "ja-JP";
-  if (/[\uAC00-\uD7AF]/.test(text)) return "ko-KR";
-  if (/[\u4E00-\u9FFF]/.test(text)) return "zh-CN";
-  if (/[\u0370-\u03FF]/.test(text)) return "el-GR";
-  if (
-    /[ğışçöüĞİŞÖÜ]/.test(text) &&
-    /\b(merhaba|selam|canım|tatlım|nasılsın|iyiyim|teşekkür|ben|sen|bir|için|ama|çok|harika)\b/i.test(text)
-  ) {
-    return "tr-TR";
-  }
-  const core = detectCoreSpeechLocale(text);
-  if (core) return core;
+function detectTextLangHint(text: string): "ar-EG" | "en-US" | "fr-FR" {
   const pref = loadSpeechLanguagePreference();
   if (pref !== "auto") return pref;
-  if (typeof navigator !== "undefined" && navigator.language) {
-    return navigator.language;
-  }
-  return "en-US";
+  if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text)) return "ar-EG";
+  const core = detectCoreSpeechLocale(text);
+  if (core === "ar-EG" || core === "fr-FR" || core === "en-US") return core;
+  return detectDeviceSpeechLocale();
 }
 
 function splitSpeechIntoChunks(text: string, maxLen = 185): string[] {
@@ -1060,6 +1111,7 @@ function isMobileBrowser(): boolean {
 
 export interface RobotSpeechOptions {
   lang?: string;
+  voice?: string;
   userText?: string;
   pitch?: number;
   rate?: number;
@@ -1552,20 +1604,22 @@ function splitIntoFastSentences(text: string, maxLen = 155): string[] {
 function makeClipKey(
   sentence: string,
   targetLocale: string,
+  voiceName: string,
   pitch: number,
   rate: number
 ): string {
-  return `${FIXED_MULTILINGUAL_VOICE}|${targetLocale}|${pitch}|${rate}|${sentence}`;
+  return `${voiceName}|${targetLocale}|${pitch}|${rate}|${sentence}`;
 }
 
 function fetchSulafatSentenceOnce(
   sentence: string,
   targetLocale: string,
+  voiceName: string,
   pitch: number,
   rate: number,
   signal?: AbortSignal
 ): Promise<{ clip: CachedSpeechClip | null; retryAfterMs: number; fatal: boolean }> {
-  const clipKey = makeClipKey(sentence, targetLocale, pitch, rate);
+  const clipKey = makeClipKey(sentence, targetLocale, voiceName, pitch, rate);
   const existing = cachedSpeechClips.get(clipKey);
   if (existing) {
     return Promise.resolve({ clip: existing, retryAfterMs: 0, fatal: false });
@@ -1585,7 +1639,7 @@ function fetchSulafatSentenceOnce(
         body: JSON.stringify({
           text: sentence,
           lang: targetLocale,
-          voice: FIXED_MULTILINGUAL_VOICE,
+          voice: voiceName,
           pitch,
           rate,
         }),
@@ -1603,9 +1657,9 @@ function fetchSulafatSentenceOnce(
         };
       }
 
-      // Enforce strict Gemini Aoede lock — never play audio from any other voice
+      // Enforce selected Gemini female voice lock — never play audio from an unexpected/male voice
       const returnedVoice = (res.headers.get("X-TTS-Voice") || "").trim();
-      if (returnedVoice && returnedVoice.toLowerCase() !== FIXED_MULTILINGUAL_VOICE.toLowerCase()) {
+      if (returnedVoice && returnedVoice.toLowerCase() !== voiceName.toLowerCase()) {
         return { clip: null, retryAfterMs: 0, fatal: true };
       }
 
@@ -1742,6 +1796,7 @@ async function ensureRunningAudioContext(timeoutMs = 450): Promise<AudioContext 
 async function streamSulafatSentenceAndPlay(
   sentence: string,
   targetLocale: string,
+  voiceName: string,
   pitch: number,
   rate: number,
   myGeneration: number,
@@ -1776,7 +1831,7 @@ async function streamSulafatSentenceAndPlay(
       body: JSON.stringify({
         text: sentence,
         lang: targetLocale,
-        voice: FIXED_MULTILINGUAL_VOICE,
+        voice: voiceName,
         pitch,
         rate: safeRate,
       }),
@@ -1796,7 +1851,7 @@ async function streamSulafatSentenceAndPlay(
     }
 
     const returnedVoice = (res.headers.get("X-TTS-Voice") || "").trim();
-    if (returnedVoice && returnedVoice.toLowerCase() !== FIXED_MULTILINGUAL_VOICE.toLowerCase()) {
+    if (returnedVoice && returnedVoice.toLowerCase() !== voiceName.toLowerCase()) {
       clearFirstByteTimer();
       signal.removeEventListener("abort", onParentAbort);
       return "failed";
@@ -1970,7 +2025,7 @@ async function streamSulafatSentenceAndPlay(
 
     // Cache raw WAV bytes only (no leaked blob: URL held in memory across replies)
     try {
-      const clipKey = makeClipKey(sentence, targetLocale, pitch, safeRate);
+      const clipKey = makeClipKey(sentence, targetLocale, voiceName, pitch, safeRate);
       const wavBuffer = encodePcmToWavBuffer(rawPcmChunks, sampleRate);
       const { envelope, visemes } = extractWavAcousticAnalysis(wavBuffer, SPEECH_ENVELOPE_FPS);
       setCachedSpeechClip(clipKey, wavBuffer, "audio/wav", envelope, visemes);
@@ -2068,13 +2123,14 @@ export function speakWithRobotVoice(
 
   const targetLocale =
     options.lang || detectUserMessageSpeechLocale(options.userText || "", cleanText);
+  const selectedVoice = normalizeGeminiVoice(options.voice ?? loadVoicePreference());
   const pitch = options.pitch ?? ROBOT_VOICE_PITCH;
   const rate = options.rate ?? ROBOT_VOICE_RATE;
 
   const controller = new AbortController();
   activeAbortController = controller;
 
-  const clipKey = makeClipKey(cleanText, targetLocale, pitch, rate);
+  const clipKey = makeClipKey(cleanText, targetLocale, selectedVoice, pitch, rate);
   const cachedClip = cachedSpeechClips.get(clipKey) ?? null;
   const words = cleanText.split(/\s+/).filter(Boolean);
   const hasNotifiedStart = { value: false };
@@ -2147,6 +2203,7 @@ export function speakWithRobotVoice(
       const streamOutcome = await streamSulafatSentenceAndPlay(
         cleanText,
         targetLocale,
+        selectedVoice,
         pitch,
         rate,
         myGeneration,
@@ -2194,6 +2251,7 @@ export function speakWithRobotVoice(
           : await fetchSulafatSentenceOnce(
               cleanText,
               targetLocale,
+              selectedVoice,
               pitch,
               rate,
               controller.signal

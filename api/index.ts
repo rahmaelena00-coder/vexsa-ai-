@@ -12,6 +12,16 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-tts",
 ] as const;
 const GEMINI_TTS_VOICE = "Aoede";
+const ALLOWED_GEMINI_TTS_VOICES = new Set(["Aoede", "Kore", "Leda", "Zephyr"]);
+const GEMINI_VOICE_CANONICAL_MAP = new Map(
+  Array.from(ALLOWED_GEMINI_TTS_VOICES).map((v) => [v.toLowerCase(), v])
+);
+
+function normalizeTtsVoice(rawVoice: unknown): string {
+  if (typeof rawVoice !== "string") return GEMINI_TTS_VOICE;
+  const key = rawVoice.trim().toLowerCase();
+  return GEMINI_VOICE_CANONICAL_MAP.get(key) ?? GEMINI_TTS_VOICE;
+}
 const TTS_CACHE_MAX = 80;
 const GEMINI_TTS_QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
 const GEMINI_TTS_SAMPLE_RATE = 24000;
@@ -137,32 +147,30 @@ function getGeminiTtsClient(apiKey: string): GoogleGenAI {
   return created;
 }
 
-function normalizeSulafatLocale(rawLang: unknown, text: string): "ar-EG" | "en-US" | "fr-FR" | "es-ES" | "de-DE" {
+function normalizeSulafatLocale(rawLang: unknown, text: string): "ar-EG" | "en-US" | "fr-FR" {
   const hint = typeof rawLang === "string" ? rawLang.trim().replace(/_/g, "-").toLowerCase() : "";
   if (hint.startsWith("ar")) return "ar-EG";
   if (hint.startsWith("fr")) return "fr-FR";
-  if (hint.startsWith("es")) return "es-ES";
-  if (hint.startsWith("de")) return "de-DE";
   if (hint.startsWith("en")) return "en-US";
   if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text)) return "ar-EG";
-  return "ar-EG";
+  return "en-US";
 }
 
 function buildSulafatStylePrompt(
-  locale: "ar-EG" | "en-US" | "fr-FR" | "es-ES" | "de-DE",
+  locale: "ar-EG" | "en-US" | "fr-FR",
   pitch: number,
-  rate: number
+  rate: number,
+  voiceName: string = GEMINI_TTS_VOICE
 ): string {
-  const languageLabelMap: Record<typeof locale, string> = {
-    "ar-EG": "natural Egyptian Arabic (ar-EG)",
-    "en-US": "natural American English (en-US)",
-    "fr-FR": "natural French (fr-FR)",
-    "es-ES": "natural Spanish (es-ES)",
-    "de-DE": "natural German (de-DE)",
-  };
   const safePitch = Number.isFinite(pitch) ? Math.min(1.15, Math.max(0.95, pitch)) : 1.0;
   const safeRate = Number.isFinite(rate) ? Math.min(0.95, Math.max(0.75, rate)) : 0.85;
-  return `Speak in ${languageLabelMap[locale]} using Google Gemini TTS voice Aoede. Style: warm, soft, natural, Egyptian girly voice. Tone: friendly, sweet, gentle, and loving, just like a caring big sister talking to a little girl. Speed: slow, calm, unhurried, and super clear for kids (around ${safeRate.toFixed(2)}x slow pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word softly, warmly, and clearly with gentle pauses so a child can understand easily, never rushed or robotic.`;
+  if (locale === "ar-EG") {
+    return `Speak in natural Egyptian Arabic (ar-EG) using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural, Egyptian girly voice. Tone: friendly, sweet, gentle, and loving. Speed: calm, unhurried, and super clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word softly and warmly with gentle pauses, never rushed or robotic.`;
+  }
+  if (locale === "fr-FR") {
+    return `Speak in natural French (fr-FR) using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural female voice. Tone: friendly, sweet, gentle, and expressive. Speed: calm, unhurried, and clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word warmly and clearly, never rushed or robotic.`;
+  }
+  return `Speak in natural English (en-US) using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural female voice. Tone: friendly, sweet, gentle, and expressive. Speed: calm, unhurried, and clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word warmly and clearly, never rushed or robotic.`;
 }
 
 const IS_SERVERLESS = Boolean(
@@ -4550,6 +4558,7 @@ export function createApiApp(): express.Express {
   app.post("/api/tts/stream", async (req, res) => {
     const rawText = typeof req.body?.text === "string" ? req.body.text : "";
     const langHint = req.body?.lang;
+    const selectedVoice = normalizeTtsVoice(req.body?.voice);
     const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.0;
     const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 0.85;
     const cleanText = sanitizeTtsText(rawText);
@@ -4560,7 +4569,7 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `aoede-kids-v1|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cacheKey = `vexsa-tts-v2|${selectedVoice}|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
       const pcm = stripWavHeader(cached.buffer);
@@ -4586,7 +4595,7 @@ export function createApiApp(): express.Express {
     });
 
     const candidates = getGeminiKeyCandidates();
-    const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate);
+    const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, selectedVoice);
     let lastErrorMessage = "Gemini voice streaming failed.";
     let lastStatus = 502;
     const now = Date.now();
@@ -4625,7 +4634,7 @@ export function createApiApp(): express.Express {
               responseModalities: ["AUDIO"],
               speechConfig: {
                 voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: GEMINI_TTS_VOICE },
+                  prebuiltVoiceConfig: { voiceName: selectedVoice },
                 },
               },
             },
@@ -4653,7 +4662,7 @@ export function createApiApp(): express.Express {
                 res.setHeader("X-Accel-Buffering", "no");
                 res.setHeader("X-TTS-Provider", "gemini");
                 res.setHeader("X-TTS-Model", modelName);
-                res.setHeader("X-TTS-Voice", GEMINI_TTS_VOICE);
+                res.setHeader("X-TTS-Voice", selectedVoice);
                 res.setHeader("X-TTS-Lang", targetLocale);
                 res.setHeader("X-TTS-Format", "pcm_s16le");
                 res.setHeader("X-TTS-Sample-Rate", String(GEMINI_TTS_SAMPLE_RATE));
@@ -4672,7 +4681,7 @@ export function createApiApp(): express.Express {
                 mimeType: "audio/wav",
                 provider: "gemini",
                 model: modelName,
-                voice: GEMINI_TTS_VOICE,
+                voice: selectedVoice,
               });
             }
             if (!res.writableEnded) {
@@ -4712,7 +4721,7 @@ export function createApiApp(): express.Express {
             continue;
           }
           lastStatus = 502;
-          console.error(`[tts:stream] Gemini ${modelName} Aoede failed (${candidate.source}):`, detail);
+          console.error(`[tts:stream] Gemini ${modelName} ${selectedVoice} failed (${candidate.source}):`, detail);
         }
       }
     }
@@ -4721,7 +4730,7 @@ export function createApiApp(): express.Express {
       res.setHeader("Retry-After", "1");
       res.status(lastStatus).json({
         error: lastErrorMessage,
-        voice: GEMINI_TTS_VOICE,
+        voice: selectedVoice,
         retryAfterSec: 1,
       });
     }
@@ -4730,6 +4739,7 @@ export function createApiApp(): express.Express {
   app.post("/api/tts", async (req, res) => {
     const rawText = typeof req.body?.text === "string" ? req.body.text : "";
     const langHint = req.body?.lang;
+    const selectedVoice = normalizeTtsVoice(req.body?.voice);
     const requestedPitch = typeof req.body?.pitch === "number" ? req.body.pitch : 1.0;
     const requestedRate = typeof req.body?.rate === "number" ? req.body.rate : 0.85;
     const cleanText = sanitizeTtsText(rawText);
@@ -4740,7 +4750,7 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `aoede-kids-v1|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cacheKey = `vexsa-tts-v2|${selectedVoice}|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
       res.setHeader("Content-Type", cached.mimeType);
@@ -4762,12 +4772,12 @@ export function createApiApp(): express.Express {
     });
 
     const candidates = getGeminiKeyCandidates();
-    const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate);
+    const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, selectedVoice);
     let lastErrorMessage = "Gemini voice synthesis failed.";
     let lastStatus = 502;
     const now = Date.now();
 
-    // 1. Primary: Google Gemini TTS prebuilt voice "Aoede"
+    // 1. Primary: Google Gemini TTS female prebuilt voice (default "Aoede")
     for (const candidate of candidates) {
       if (clientAborted) return;
       const client = getGeminiTtsClient(candidate.apiKey);
@@ -4803,7 +4813,7 @@ export function createApiApp(): express.Express {
                 responseModalities: ["AUDIO"],
                 speechConfig: {
                   voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: GEMINI_TTS_VOICE },
+                    prebuiltVoiceConfig: { voiceName: selectedVoice },
                   },
                 },
               },
@@ -4822,13 +4832,13 @@ export function createApiApp(): express.Express {
                   mimeType,
                   provider: "gemini",
                   model: modelName,
-                  voice: GEMINI_TTS_VOICE,
+                  voice: selectedVoice,
                 });
                 res.setHeader("Content-Type", mimeType);
                 res.setHeader("Cache-Control", "no-store");
                 res.setHeader("X-TTS-Provider", "gemini");
                 res.setHeader("X-TTS-Model", modelName);
-                res.setHeader("X-TTS-Voice", GEMINI_TTS_VOICE);
+                res.setHeader("X-TTS-Voice", selectedVoice);
                 res.setHeader("X-TTS-Lang", targetLocale);
                 res.send(audioBuffer);
                 return;
@@ -4861,7 +4871,7 @@ export function createApiApp(): express.Express {
               break;
             }
             lastStatus = 502;
-            console.error(`[tts] Gemini ${modelName} Aoede attempt ${attempt + 1} failed (${candidate.source}):`, detail);
+            console.error(`[tts] Gemini ${modelName} ${selectedVoice} attempt ${attempt + 1} failed (${candidate.source}):`, detail);
             if (attempt === 0) {
               await new Promise((resolve) => setTimeout(resolve, 350));
             }
@@ -4870,12 +4880,12 @@ export function createApiApp(): express.Express {
       }
     }
 
-    // Strictly locked to Google Gemini TTS voice "Aoede" — never substitute another voice
+    // Strictly locked to selected Google Gemini TTS female voice (default "Aoede")
     const retryAfterSec = lastStatus === 429 ? 10 : 3;
     res.setHeader("Retry-After", String(retryAfterSec));
     res.status(lastStatus).json({
       error: lastErrorMessage,
-      voice: GEMINI_TTS_VOICE,
+      voice: selectedVoice,
       retryAfterSec,
     });
   });

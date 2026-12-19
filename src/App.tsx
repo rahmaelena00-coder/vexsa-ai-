@@ -67,10 +67,15 @@ import {
   getSpeechRecognitionConstructor,
   getVoiceLanguagePromptLabel,
   installGlobalAudioUnlock,
+  loadSpeechLanguagePreference,
+  loadVoicePreference,
   resolveSpeechRecognitionLocale,
   ROBOT_VOICE_PITCH,
   ROBOT_VOICE_RATE,
+  saveSpeechLanguagePreference,
+  saveVoicePreference,
   speakWithSulafat,
+  SpeechLanguagePref,
   stopSpeaking,
   unlockSpeechSynthesis,
   VoiceOrbMood,
@@ -711,6 +716,14 @@ export default function App() {
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState<boolean>(() =>
     loadVoiceReplyEnabled()
   );
+  const [selectedVoice, setSelectedVoice] = useState<string>(() =>
+    loadVoicePreference()
+  );
+  const [speechLangPref, setSpeechLangPref] = useState<SpeechLanguagePref>(() =>
+    loadSpeechLanguagePreference()
+  );
+  const selectedVoiceRef = useRef(selectedVoice);
+  selectedVoiceRef.current = selectedVoice;
   const [speechBlocked, setSpeechBlocked] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const lastUserPromptForSpeechRef = useRef<string>("");
@@ -1384,9 +1397,10 @@ export default function App() {
       .catch(() => {});
   }, [visitorId, user]);
 
-  // Always follow the device / phone language automatically and save the detected value
+  // Follow the device / phone language automatically when Language setting is "auto"
   useEffect(() => {
     const syncPhoneLang = () => {
+      if (loadSpeechLanguagePreference() !== "auto") return;
       const detected = detectPhoneLanguage();
       try {
         localStorage.removeItem(LANGUAGE_MANUAL_KEY);
@@ -1553,6 +1567,7 @@ export default function App() {
 
       speakWithSulafat(clean, {
         lang: targetLocale,
+        voice: selectedVoiceRef.current,
         userText: userPromptText,
         pitch: ROBOT_VOICE_PITCH,
         rate: ROBOT_VOICE_RATE,
@@ -1604,6 +1619,54 @@ export default function App() {
   );
   speakFromRobotFaceRef.current = speakFromRobotFace;
 
+  const handleSelectVoice = useCallback((nextVoice: string) => {
+    saveVoicePreference(nextVoice);
+    const saved = loadVoicePreference();
+    selectedVoiceRef.current = saved;
+    setSelectedVoice(saved);
+    const nativeBridge = (window as unknown as {
+      VexsaAndroid?: { setVoiceSettings?: (voice: string, lang: string) => void };
+    }).VexsaAndroid;
+    nativeBridge?.setVoiceSettings?.(saved, loadSpeechLanguagePreference());
+  }, []);
+
+  const handleSelectSpeechLangPref = useCallback((nextLang: SpeechLanguagePref) => {
+    saveSpeechLanguagePreference(nextLang);
+    setSpeechLangPref(nextLang);
+    if (nextLang === "auto") {
+      try {
+        localStorage.removeItem(LANGUAGE_MANUAL_KEY);
+        sessionStorage.removeItem(LANGUAGE_MANUAL_KEY);
+        const detected = detectPhoneLanguage();
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, detected);
+        setLanguage(detected);
+      } catch {
+        setLanguage(detectPhoneLanguage());
+      }
+    } else {
+      const uiLang: Language =
+        nextLang === "ar-EG" ? "ar" : nextLang === "fr-FR" ? "fr" : "en";
+      try {
+        localStorage.setItem(LANGUAGE_MANUAL_KEY, uiLang);
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, uiLang);
+      } catch {
+        // Ignore storage errors
+      }
+      setLanguage(uiLang);
+    }
+    const nativeBridge = (window as unknown as {
+      VexsaAndroid?: { setVoiceSettings?: (voice: string, lang: string) => void };
+    }).VexsaAndroid;
+    nativeBridge?.setVoiceSettings?.(selectedVoiceRef.current, nextLang);
+  }, []);
+
+  useEffect(() => {
+    const nativeBridge = (window as unknown as {
+      VexsaAndroid?: { setVoiceSettings?: (voice: string, lang: string) => void };
+    }).VexsaAndroid;
+    nativeBridge?.setVoiceSettings?.(selectedVoice, speechLangPref);
+  }, [selectedVoice, speechLangPref]);
+
   useEffect(() => {
     warmupSulafatVoice();
     return installGlobalAudioUnlock();
@@ -1634,35 +1697,6 @@ export default function App() {
     stopRobotSpeech,
   ]);
 
-  const handleToggleVoiceReply = useCallback(() => {
-    if (voiceReplyEnabledRef.current) {
-      voiceReplyEnabledRef.current = false;
-      setVoiceReplyEnabled(false);
-      stopRobotSpeech();
-      return;
-    }
-    voiceReplyEnabledRef.current = true;
-    setVoiceReplyEnabled(true);
-    stopRobotSpeech();
-    wakeControllerRef.current?.pauseNow();
-    unlockSpeechSynthesis(true);
-    warmupSulafatVoice();
-    const replyText = latestAssistantReply?.text?.trim();
-    if (replyText) {
-      const promptForLang =
-        latestUserMessageText || lastUserPromptForSpeechRef.current;
-      speakFromRobotFace(replyText, promptForLang);
-    } else {
-      const greeting =
-        VOICE_GREETING_BY_LANG[languageRef.current] || VOICE_GREETING_BY_LANG.en;
-      speakFromRobotFace(greeting, greeting);
-    }
-  }, [
-    latestAssistantReply?.text,
-    latestUserMessageText,
-    speakFromRobotFace,
-    stopRobotSpeech,
-  ]);
 
   // Keep the newest message smoothly scrolled into view without fighting manual upward scroll
   const prevConvIdRef = useRef<string | null>(null);
@@ -4006,6 +4040,10 @@ export default function App() {
         onOpenBlogPost={(slug) => openBlogPage(slug)}
         themePreference={themePreference}
         onSelectThemePreference={setThemePreference}
+        selectedVoice={selectedVoice}
+        onSelectVoice={handleSelectVoice}
+        speechLangPref={speechLangPref}
+        onSelectSpeechLangPref={handleSelectSpeechLangPref}
         alwaysOn={alwaysOnEnabled}
         onToggleAlwaysOn={handleToggleAlwaysOn}
       />
@@ -4072,39 +4110,12 @@ export default function App() {
               </span>
             </button>
 
-            {/* End Controls: Voice + Theme Toggle + Install App + Logout */}
+            {/* End Controls: Theme Toggle + Install App + Logout */}
             <div
               className={`flex items-center gap-1 sm:gap-2 shrink-0 ${
                 sidebarOpen ? "pointer-events-none select-none" : ""
               }`}
             >
-              <button
-                type="button"
-                onClick={handleToggleVoiceReply}
-                aria-pressed={voiceReplyEnabled}
-                aria-label={voiceReplyEnabled ? t.voiceReplyOn : t.voiceReplyOff}
-                title={voiceReplyEnabled ? t.voiceReplyOn : t.voiceReplyOff}
-                className={`${
-                  voiceReplyEnabled ? "w-btn-primary" : "w-btn-secondary"
-                } inline-flex items-center justify-center gap-1.5 rounded-full font-bold text-xs w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 lg:w-auto lg:px-3 cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation`}
-              >
-                {isVoiceLoading ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin shrink-0" />
-                    <span className="hidden lg:inline">{t.voiceLoadingLabel}</span>
-                  </>
-                ) : voiceReplyEnabled ? (
-                  <>
-                    <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                    <span className="hidden lg:inline">{t.voiceBtnLabel}</span>
-                  </>
-                ) : (
-                  <>
-                    <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                    <span className="hidden lg:inline">{t.voiceBtnLabel}</span>
-                  </>
-                )}
-              </button>
               <ThemeToggleButton
                 theme={theme}
                 preference={themePreference}

@@ -418,5 +418,10 @@ class MainActivity : AppCompatActivity() {
         fun speakEgyptian(text: String) {
             ttsSpeaker.speak(text)
         }
+
+        @JavascriptInterface
+        fun setVoiceSettings(voice: String, lang: String) {
+            EgyptianTtsSpeaker.saveVoiceSettings(this@MainActivity, voice, lang)
+        }
     }
 }
