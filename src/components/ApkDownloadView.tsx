@@ -3,7 +3,7 @@ import { Download, Loader2 } from "lucide-react";
 import { VEXSA_COVER_IMAGE_URL } from "./SplashCoverView";
 
 export const VEXSA_APK_DOWNLOAD_URL =
-  "https://github.com/rahmaelena00-coder/vexsa-ai-/releases/download/v1.0.3/app-release-signed.apk";
+  "https://github.com/rahmaelena00-coder/vexsa-ai-/releases/download/v1.0.3/vexsaai.apk";
 
 export const ApkDownloadView: React.FC = () => {
   useEffect(() => {
