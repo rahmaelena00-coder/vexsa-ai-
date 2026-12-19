@@ -124,6 +124,11 @@ class EgyptianTtsSpeaker(private val context: Context) {
     @Volatile private var fallbackInitInProgress = false
     private var pendingFallbackAction: (() -> Unit)? = null
 
+    init {
+        ensureSpeakerVolumeAudible()
+        ensureFallbackTts()
+    }
+
     private val arabicWakeReplies = listOf(
         "أهلاً يا روحي! أيوة أنا معاكي، قوليلي عاملة إيه؟",
         "عيوني ليكي يا قمر! أنا فيكسا، احكيلي عايزة إيه؟",
@@ -338,29 +343,39 @@ class EgyptianTtsSpeaker(private val context: Context) {
                         putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
                         putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
                     }
-                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-                } catch (_: Exception) {
+                    val speakRes = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                    if (speakRes == TextToSpeech.ERROR) {
+                        abandonAudioFocus()
+                        onErrorCallback?.invoke("Android Google TTS speak() returned ERROR")
+                        if (myGen == playGeneration.get()) onComplete?.invoke()
+                    }
+                } catch (e: Exception) {
                     abandonAudioFocus()
+                    onErrorCallback?.invoke(e.message ?: "Android Google TTS playback failed")
                     if (myGen == playGeneration.get()) onComplete?.invoke()
                 }
             }
         }
     }
 
-    fun speakFallbackOnly(text: String, langOverride: String? = null, onComplete: (() -> Unit)? = null) {
+    var onErrorCallback: ((String) -> Unit)? = null
+
+    fun speakFallbackOnly(text: String, langOverride: String? = null, onComplete: (() -> Unit)? = null): Boolean {
         val clean = sanitizeForSpeech(text)
         if (clean.isEmpty()) {
             mainHandler.post { onComplete?.invoke() }
-            return
+            return false
         }
         val myGen = playGeneration.incrementAndGet()
         stopActivePlaybackOnly()
+        ensureSpeakerVolumeAudible()
         val targetLang = if (!langOverride.isNullOrBlank()) {
             normalizeLangPref(langOverride)
         } else {
             resolveSpeechLocale(context)
         }
         speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
+        return true
     }
 
     private fun sanitizeForSpeech(text: String): String {
@@ -386,6 +401,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
         val myGen = playGeneration.incrementAndGet()
         stopActivePlaybackOnly()
+        ensureSpeakerVolumeAudible()
 
         val selectedVoice = loadVoice(context)
         val targetLang = resolveSpeechLocale(context)
@@ -400,11 +416,13 @@ class EgyptianTtsSpeaker(private val context: Context) {
             if (wavFile != null && wavFile.length() > 44L) {
                 playWavFile(wavFile, myGen, onComplete) {
                     if (myGen == playGeneration.get()) {
+                        onErrorCallback?.invoke("Gemini Aoede audio decode failed — using Google voice")
                         speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
                     }
                 }
             } else {
-                // Gemini Aoede failed or timed out -> fall back to female Google TTS so Vexsa never stays silent
+                // Gemini Aoede failed or timed out -> report error & fall back to female Google TTS so Vexsa never stays silent
+                onErrorCallback?.invoke("Gemini Aoede voice unavailable — using female Google TTS")
                 speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
             }
         }
@@ -561,9 +579,16 @@ class EgyptianTtsSpeaker(private val context: Context) {
         executor.shutdownNow()
     }
 
-    private fun ensureSpeakerVolumeAudible() {
+    fun ensureSpeakerVolumeAudible() {
         try {
             audioManager.mode = AudioManager.MODE_NORMAL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_UNMUTE,
+                    0
+                )
+            }
             val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             if (cur == 0 && max > 0) {

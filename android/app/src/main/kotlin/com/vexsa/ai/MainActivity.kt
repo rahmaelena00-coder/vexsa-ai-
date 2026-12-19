@@ -93,7 +93,12 @@ class MainActivity : AppCompatActivity() {
         volumeControlStream = AudioManager.STREAM_MUSIC
         setContentView(R.layout.activity_main)
 
-        ttsSpeaker = EgyptianTtsSpeaker(this)
+        ttsSpeaker = EgyptianTtsSpeaker(this).apply {
+            onErrorCallback = { msg ->
+                notifyWebViewTtsError(msg)
+            }
+        }
+        ttsSpeaker.ensureSpeakerVolumeAudible()
         btnAlwaysOn = findViewById(R.id.btnAlwaysOnNative)
         btnBatteryOpt = findViewById(R.id.btnBatteryOptimize)
         webView = findViewById(R.id.vexsaWebView)
@@ -121,6 +126,14 @@ class MainActivity : AppCompatActivity() {
 
         handleWakeIntent(intent)
         webView.loadUrl(BuildConfig.VEXSA_URL)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        ttsSpeaker.ensureSpeakerVolumeAudible()
+        webView.onResume()
+        webView.resumeTimers()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -352,6 +365,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun notifyWebViewTtsError(message: String) {
+        if (!pageLoaded) return
+        val quoted = JSONObject.quote(message)
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "window.__vexsaNativeTtsError && window.__vexsaNativeTtsError($quoted);",
+                null
+            )
+        }
+    }
+
     private fun deliverWakeToWebView(trailingCommand: String) {
         if (!pageLoaded) {
             pendingWakeCommand = trailingCommand
@@ -417,6 +441,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun ensureAudioUnmuted() {
+            ttsSpeaker.ensureSpeakerVolumeAudible()
+        }
+
+        @JavascriptInterface
+        fun speak(text: String) {
+            ttsSpeaker.speak(text)
+        }
+
+        @JavascriptInterface
         fun speakEgyptian(text: String) {
             ttsSpeaker.speak(text)
         }
@@ -425,7 +459,6 @@ class MainActivity : AppCompatActivity() {
         fun speakFallbackTts(text: String, lang: String): Boolean {
             return try {
                 ttsSpeaker.speakFallbackOnly(text, lang)
-                true
             } catch (_: Exception) {
                 false
             }

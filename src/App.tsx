@@ -74,7 +74,7 @@ import {
   ROBOT_VOICE_RATE,
   saveSpeechLanguagePreference,
   saveVoicePreference,
-  speakWithSulafat,
+  speak,
   SpeechLanguagePref,
   stopSpeaking,
   unlockSpeechSynthesis,
@@ -784,7 +784,12 @@ export default function App() {
     ) => Promise<void>
   >(async () => {});
   const speakFromRobotFaceRef = useRef<
-    (replyText: string, userPromptText: string, onComplete?: () => void) => void
+    (
+      replyText: string,
+      userPromptText: string,
+      onComplete?: () => void,
+      userInitiated?: boolean
+    ) => void
   >(() => {});
 
   useEffect(() => {
@@ -1536,7 +1541,12 @@ export default function App() {
   }, []);
 
   const speakFromRobotFace = useCallback(
-    (replyText: string, userPromptText: string, onComplete?: () => void) => {
+    (
+      replyText: string,
+      userPromptText: string,
+      onComplete?: () => void,
+      userInitiated = false
+    ) => {
       const clean = replyText.trim();
       if (!clean) {
         onComplete?.();
@@ -1557,65 +1567,84 @@ export default function App() {
         return;
       }
 
-      // Release Android microphone focus from background wake-word recognition before TTS audio plays
+      // Release Android microphone focus from background wake-word recognition & unmute speaker before TTS
       wakeControllerRef.current?.pauseNow();
       const nativeBridge = (window as unknown as {
         VexsaAndroid?: {
+          ensureAudioUnmuted?: () => void;
           pauseWakeMicForSpeech?: () => void;
           resumeWakeMic?: () => void;
         };
       }).VexsaAndroid;
+      nativeBridge?.ensureAudioUnmuted?.();
       nativeBridge?.pauseWakeMicForSpeech?.();
 
-      speakWithSulafat(clean, {
-        lang: targetLocale,
-        voice: selectedVoiceRef.current,
-        userText: userPromptText,
-        pitch: ROBOT_VOICE_PITCH,
-        rate: ROBOT_VOICE_RATE,
-        onLoadingChange: (loading) => {
-          isVoiceLoadingRef.current = loading;
-          setIsVoiceLoading(loading);
-        },
-        onStart: () => {
-          isSpeakingRef.current = true;
-          isVoiceLoadingRef.current = false;
-          setIsVoiceLoading(false);
-          setSpeechBlocked(false);
-          setSpeechError(null);
-          setIsRobotSpeaking(true);
-        },
-        onBlocked: () => {
-          isSpeakingRef.current = false;
-          isVoiceLoadingRef.current = false;
-          lastSpeechEndedAtRef.current = Date.now();
-          setIsVoiceLoading(false);
-          setIsRobotSpeaking(false);
-          setSpeechBlocked(true);
-          wakeControllerRef.current?.nudgeResume();
-          nativeBridge?.resumeWakeMic?.();
-        },
-        onError: (message) => {
-          isSpeakingRef.current = false;
-          isVoiceLoadingRef.current = false;
-          lastSpeechEndedAtRef.current = Date.now();
-          setIsVoiceLoading(false);
-          setIsRobotSpeaking(false);
-          setSpeechError(message);
-          wakeControllerRef.current?.nudgeResume();
-          nativeBridge?.resumeWakeMic?.();
-        },
-        onEnd: () => {
-          isSpeakingRef.current = false;
-          isVoiceLoadingRef.current = false;
-          lastSpeechEndedAtRef.current = Date.now();
-          setIsVoiceLoading(false);
-          setIsRobotSpeaking(false);
-          onComplete?.();
-          wakeControllerRef.current?.nudgeResume();
-          nativeBridge?.resumeWakeMic?.();
-        },
-      });
+      try {
+        speak(clean, {
+          lang: targetLocale,
+          voice: selectedVoiceRef.current || "Aoede",
+          userText: userPromptText,
+          pitch: ROBOT_VOICE_PITCH,
+          rate: ROBOT_VOICE_RATE,
+          userInitiated,
+          onLoadingChange: (loading) => {
+            isVoiceLoadingRef.current = loading;
+            setIsVoiceLoading(loading);
+          },
+          onStart: () => {
+            isSpeakingRef.current = true;
+            isVoiceLoadingRef.current = false;
+            setIsVoiceLoading(false);
+            setSpeechBlocked(false);
+            setIsRobotSpeaking(true);
+          },
+          onBlocked: () => {
+            console.error("[Vexsa Speaker] Audio playback blocked by browser autoplay policy.");
+            isSpeakingRef.current = false;
+            isVoiceLoadingRef.current = false;
+            lastSpeechEndedAtRef.current = Date.now();
+            setIsVoiceLoading(false);
+            setIsRobotSpeaking(false);
+            setSpeechBlocked(true);
+            setSpeechError("Audio playback was blocked — tap the speaker button to allow sound.");
+            wakeControllerRef.current?.nudgeResume();
+            nativeBridge?.resumeWakeMic?.();
+          },
+          onGeminiError: (message) => {
+            console.error("[Vexsa Speaker] Gemini Aoede TTS error:", message);
+            setSpeechError(message);
+          },
+          onError: (message) => {
+            console.error("[Vexsa Speaker] TTS playback error:", message);
+            isSpeakingRef.current = false;
+            isVoiceLoadingRef.current = false;
+            lastSpeechEndedAtRef.current = Date.now();
+            setIsVoiceLoading(false);
+            setIsRobotSpeaking(false);
+            setSpeechError(message);
+            wakeControllerRef.current?.nudgeResume();
+            nativeBridge?.resumeWakeMic?.();
+          },
+          onEnd: () => {
+            isSpeakingRef.current = false;
+            isVoiceLoadingRef.current = false;
+            lastSpeechEndedAtRef.current = Date.now();
+            setIsVoiceLoading(false);
+            setIsRobotSpeaking(false);
+            onComplete?.();
+            wakeControllerRef.current?.nudgeResume();
+            nativeBridge?.resumeWakeMic?.();
+          },
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Failed to start voice playback";
+        console.error("[Vexsa Speaker] speak() threw:", err);
+        isSpeakingRef.current = false;
+        isVoiceLoadingRef.current = false;
+        setIsVoiceLoading(false);
+        setIsRobotSpeaking(false);
+        setSpeechError(msg);
+      }
     },
     []
   );
@@ -1670,8 +1699,21 @@ export default function App() {
   }, [selectedVoice, speechLangPref]);
 
   useEffect(() => {
+    const win = window as unknown as {
+      __vexsaNativeTtsError?: (msg: string) => void;
+    };
+    win.__vexsaNativeTtsError = (msg: string) => {
+      console.error("[Vexsa Android TTS]", msg);
+      setSpeechError(msg);
+    };
     warmupSulafatVoice();
-    return installGlobalAudioUnlock();
+    const uninstall = installGlobalAudioUnlock();
+    return () => {
+      if (win.__vexsaNativeTtsError) {
+        delete win.__vexsaNativeTtsError;
+      }
+      uninstall();
+    };
   }, []);
 
   const handlePressRobotFace = useCallback(() => {
@@ -1681,17 +1723,21 @@ export default function App() {
     }
     setVoiceReplyEnabled(true);
     voiceReplyEnabledRef.current = true;
+    isSpeakerMutedRef.current = false;
+    setIsSpeakerMuted(false);
+    setSpeechBlocked(false);
+    setSpeechError(null);
     unlockSpeechSynthesis(true);
     const replyText = latestAssistantReply?.text?.trim();
     if (replyText) {
       const promptForLang =
         latestUserMessageText || lastUserPromptForSpeechRef.current;
-      speakFromRobotFace(replyText, promptForLang);
+      speakFromRobotFace(replyText, promptForLang, undefined, true);
       return;
     }
     const greeting =
       VOICE_GREETING_BY_LANG[languageRef.current] || VOICE_GREETING_BY_LANG.en;
-    speakFromRobotFace(greeting, greeting);
+    speakFromRobotFace(greeting, greeting, undefined, true);
   }, [
     isRobotSpeaking,
     isVoiceLoading,
@@ -4736,6 +4782,49 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
             className="max-h-[86dvh] max-w-[92vw] rounded-2xl border border-[#2A2A2A] object-contain"
           />
+        </div>
+      )}
+
+      {/* Visible Voice / Gemini TTS Error Popup */}
+      {speechError && (
+        <div
+          role="alertdialog"
+          aria-live="assertive"
+          aria-label={t.playVoiceAria}
+          className="fixed bottom-24 inset-x-3 sm:inset-x-auto sm:end-5 sm:max-w-md z-50 w-surface border border-red-500/40 bg-[#ffffff] dark:bg-[#141418] text-[var(--w-text)] rounded-2xl shadow-xl p-3.5 flex items-start gap-3"
+        >
+          <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0 text-xs sm:text-sm leading-snug">
+            <div className="font-bold text-red-600 dark:text-red-400 mb-0.5">
+              {language === "ar"
+                ? "مشكلة في صوت Gemini (Aoede)"
+                : language === "fr"
+                  ? "Erreur vocale Gemini (Aoede)"
+                  : "Gemini Voice (Aoede) Error"}
+            </div>
+            <p className="w-muted break-words">{speechError}</p>
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSpeechError(null);
+                  handlePressRobotFace();
+                }}
+                className="w-btn-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold cursor-pointer"
+              >
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{t.tapToPlayLabel}</span>
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSpeechError(null)}
+            aria-label={t.closeMenu}
+            className="w-btn-secondary w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 

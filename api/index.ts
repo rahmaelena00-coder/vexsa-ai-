@@ -4727,11 +4727,12 @@ export function createApiApp(): express.Express {
     }
 
     if (!res.headersSent) {
-      res.setHeader("Retry-After", "1");
+      const retryAfterSec = lastStatus === 429 ? 10 : 3;
+      res.setHeader("Retry-After", String(retryAfterSec));
       res.status(lastStatus).json({
         error: lastErrorMessage,
         voice: selectedVoice,
-        retryAfterSec: 1,
+        retryAfterSec,
       });
     }
   });
