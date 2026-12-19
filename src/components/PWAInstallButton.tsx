@@ -50,7 +50,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [modalOpen]);
 
-  if (isInstalled) {
+  const isApkPage =
+    typeof window !== "undefined" &&
+    (window.location.pathname.replace(/\/+$/, "") || "/") === "/apk";
+
+  if (isInstalled || isApkPage) {
     return null;
   }
 

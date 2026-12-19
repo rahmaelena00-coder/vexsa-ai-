@@ -5,8 +5,26 @@ import App from './App.tsx';
 import './index.css';
 import {initializeFirebaseApp} from './lib/firebase';
 
+const isApkPage =
+  typeof window !== 'undefined' &&
+  (window.location.pathname.replace(/\/+$/, '') || '/') === '/apk';
+
 if (typeof window !== 'undefined') {
-  void initializeFirebaseApp().catch(() => {});
+  if (isApkPage) {
+    document
+      .querySelectorAll('link[rel="manifest"]')
+      .forEach((el) => el.parentNode?.removeChild(el));
+    window.addEventListener(
+      'beforeinstallprompt',
+      (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true
+    );
+  } else {
+    void initializeFirebaseApp().catch(() => {});
+  }
 }
 
 interface ErrorBoundaryState {
@@ -57,7 +75,7 @@ class AppErrorBoundary extends React.Component<
 }
 
 try {
-  if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  if (!isApkPage && typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {

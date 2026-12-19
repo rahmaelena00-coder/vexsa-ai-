@@ -1,6 +1,7 @@
 import "dotenv/config";
 import http from "http";
 import express from "express";
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import app, { createApiApp, getImageKeyCandidates } from "./api/index.ts";
@@ -26,6 +27,7 @@ const VALID_STATIC_ROUTES = new Set([
   "/terms-of-use",
   "/terms-and-conditions",
   "/blog",
+  "/apk",
   "/admin",
   "/admin-haya",
 ]);
@@ -180,7 +182,15 @@ async function startServer() {
         send404Page(res);
         return;
       }
+      const cleanPath = (req.path || "/").replace(/\/+$/, "") || "/";
       res.setHeader("Cache-Control", "no-cache");
+      if (cleanPath === "/apk") {
+        const html = fs
+          .readFileSync(path.join(distPath, "index.html"), "utf8")
+          .replace(/<link[^>]*rel=["']manifest["'][^>]*>/gi, "");
+        res.type("html").send(html);
+        return;
+      }
       res.sendFile(path.join(distPath, "index.html"));
     });
   }

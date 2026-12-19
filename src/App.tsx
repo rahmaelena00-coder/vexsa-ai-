@@ -47,6 +47,7 @@ import { ShopWithMyCodes } from "./components/ShopWithMyCodes";
 import { VEXSA_AVATAR_SRC, VexsaRobotFace } from "./components/VexsaRobotFace";
 import { VoiceOrbModal } from "./components/VoiceOrbModal";
 import { PWAInstallButton } from "./components/PWAInstallButton";
+import { ApkDownloadView } from "./components/ApkDownloadView";
 import { ThemeToggleButton } from "./components/ThemeToggleButton";
 import { AdSenseBanner } from "./components/AdSenseBanner";
 import { useTheme } from "./hooks/useTheme";
@@ -656,6 +657,7 @@ export default function App() {
     | "terms"
     | "terms-of-use"
     | "blog"
+    | "apk"
     | "admin"
     | "admin-haya"
     | "not-found"
@@ -664,6 +666,7 @@ export default function App() {
     const path = window.location.pathname.replace(/\/+$/, "") || "/";
     if (path.toLowerCase().includes("montego")) return "not-found";
     if (path === "/") return "home";
+    if (path === "/apk") return "apk";
     if (path === "/admin-haya") return "admin-haya";
     if (path === "/admin") return "admin";
     if (path === "/about") return "about";
@@ -1291,7 +1294,7 @@ export default function App() {
 
   // Initialize Firebase & ensure Firestore collections ("users", "messages") and current user exist on app open
   useEffect(() => {
-    if (activePage === "admin-haya" || activePage === "admin" || activePage === "not-found") return;
+    if (activePage === "admin-haya" || activePage === "admin" || activePage === "not-found" || activePage === "apk") return;
 
     const memName = loadVexsaMemory().userName;
     const effectiveUserId = user?.id || visitorId;
@@ -1460,7 +1463,7 @@ export default function App() {
 
   // Real-time Firestore onSnapshot listener for chat messages (no localStorage)
   useEffect(() => {
-    if (!user || activePage === "admin-haya" || activePage === "admin" || activePage === "not-found") return;
+    if (!user || activePage === "admin-haya" || activePage === "admin" || activePage === "not-found" || activePage === "apk") return;
 
     const userIds = [user.id, visitorId].filter((v): v is string => Boolean(v && v.trim()));
     const unsubscribe = subscribeUserMessagesSnapshot(
@@ -2062,6 +2065,9 @@ export default function App() {
         setBlogSlug(null);
       } else if (path === "/") {
         setActivePage("home");
+        setBlogSlug(null);
+      } else if (path === "/apk") {
+        setActivePage("apk");
         setBlogSlug(null);
       } else if (path === "/admin-haya") {
         setActivePage("admin-haya");
@@ -3875,6 +3881,10 @@ export default function App() {
         </div>
       </div>
     );
+  }
+
+  if (activePage === "apk") {
+    return <ApkDownloadView />;
   }
 
   if (activePage === "admin-haya") {

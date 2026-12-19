@@ -22,6 +22,34 @@
     <script>
       (function () {
         try {
+          var path = (window.location.pathname || "/").replace(/\/+$/, "") || "/";
+          if (path === "/apk") {
+            window.addEventListener(
+              "beforeinstallprompt",
+              function (e) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+              },
+              true
+            );
+            var removeManifest = function () {
+              var links = document.querySelectorAll('link[rel="manifest"]');
+              for (var i = 0; i < links.length; i++) {
+                links[i].parentNode && links[i].parentNode.removeChild(links[i]);
+              }
+            };
+            removeManifest();
+            if (typeof MutationObserver === "function") {
+              new MutationObserver(removeManifest).observe(document.documentElement, {
+                childList: true,
+                subtree: true,
+              });
+            }
+            document.documentElement.classList.add("dark");
+            document.documentElement.classList.remove("light");
+            document.documentElement.style.colorScheme = "dark";
+            return;
+          }
           var pref = localStorage.getItem("vexsa_theme_preference_v1") || "auto";
           var isDark =
             pref === "dark" ||

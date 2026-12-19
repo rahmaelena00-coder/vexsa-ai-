@@ -93,7 +93,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/ads\.txt$/, /^\/app-ads\.txt$/, /^\/sitemap\.xml$/, /montego/i],
+          navigateFallbackDenylist: [/^\/api\//, /^\/ads\.txt$/, /^\/app-ads\.txt$/, /^\/sitemap\.xml$/, /^\/apk(\/|$)/, /montego/i],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

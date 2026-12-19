@@ -5,15 +5,29 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 }
 
+function isApkRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  return (window.location.pathname.replace(/\/+$/, "") || "/") === "/apk";
+}
+
 let cachedDeferredPrompt: BeforeInstallPromptEvent | null = null;
 const promptListeners = new Set<(evt: BeforeInstallPromptEvent | null) => void>();
 
 if (typeof window !== "undefined") {
-  window.addEventListener("beforeinstallprompt", (e: Event) => {
-    e.preventDefault();
-    cachedDeferredPrompt = e as BeforeInstallPromptEvent;
-    promptListeners.forEach((listener) => listener(cachedDeferredPrompt));
-  });
+  window.addEventListener(
+    "beforeinstallprompt",
+    (e: Event) => {
+      e.preventDefault();
+      if (isApkRoute()) {
+        cachedDeferredPrompt = null;
+        promptListeners.forEach((listener) => listener(null));
+        return;
+      }
+      cachedDeferredPrompt = e as BeforeInstallPromptEvent;
+      promptListeners.forEach((listener) => listener(cachedDeferredPrompt));
+    },
+    true
+  );
 
   window.addEventListener("appinstalled", () => {
     cachedDeferredPrompt = null;
@@ -22,8 +36,11 @@ if (typeof window !== "undefined") {
 }
 
 export function usePWAInstall() {
+  const onApkPage = isApkRoute();
   const [deferredPrompt, setDeferredPrompt] =
-    useState<BeforeInstallPromptEvent | null>(() => cachedDeferredPrompt);
+    useState<BeforeInstallPromptEvent | null>(() =>
+      onApkPage ? null : cachedDeferredPrompt
+    );
   const [isInstalled, setIsInstalled] = useState(false);
 
   useEffect(() => {
@@ -95,7 +112,7 @@ export function usePWAInstall() {
     );
 
   return {
-    isInstallable: Boolean(deferredPrompt ?? cachedDeferredPrompt),
+    isInstallable: !onApkPage && Boolean(deferredPrompt ?? cachedDeferredPrompt),
     isInstalled,
     isIOS,
     isAndroid,
