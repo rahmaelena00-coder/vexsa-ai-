@@ -6,7 +6,7 @@ on:
       - main
       - master
     tags:
-      - "v*"
+      - 'v*'
   pull_request:
   workflow_dispatch:
     inputs:
@@ -47,14 +47,19 @@ jobs:
         run: |
           APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
           echo "Signing $APK"
-          $ANDROID_HOME/build-tools/35.0.0/apksigner sign --ks release.keystore --ks-pass pass:vexsa123 --key-pass pass:vexsa123 --ks-key-alias vexsa --out android/app/build/outputs/apk/release/app-release-signed.apk "$APK"
+          $ANDROID_HOME/build-tools/35.0.0/apksigner sign -ks release.keystore --ks-pass pass:vexsa123 --key-pass pass:vexsa123 --out android/app/build/outputs/apk/release/app-release-signed.apk "$APK"
+          ls -lh android/app/build/outputs/apk/release/
+
+      - name: Rename APK to vexsa-ai.apk
+        run: |
+          cp android/app/build/outputs/apk/release/app-release-signed.apk android/app/build/outputs/apk/release/vexsa-ai.apk
           ls -lh android/app/build/outputs/apk/release/
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: vexsa-ai-release-apk
-          path: android/app/build/outputs/apk/release/app-release-signed.apk
+          path: android/app/build/outputs/apk/release/vexsa-ai.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -66,7 +71,7 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag || 'v1.0.1' }}
           name: Vexsa AI ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag || 'v1.0.1' }}
-          files: android/app/build/outputs/apk/release/app-release-signed.apk
+          files: android/app/build/outputs/apk/release/vexsa-ai.apk
           draft: false
           prerelease: false
           generate_release_notes: true
