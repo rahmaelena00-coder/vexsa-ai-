@@ -1,0 +1,63 @@
+{
+  "id": "/",
+  "name": "Vexsa AI",
+  "short_name": "Vexsa AI",
+  "description": "Smart multilingual AI shopping & chat companion.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/pwa-preview-narrow.png",
+      "sizes": "1080x1440",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Vexsa AI"
+    },
+    {
+      "src": "/pwa-preview-wide.png",
+      "sizes": "1920x1280",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Vexsa AI"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Ya Vexa Voice",
+      "short_name": "Ya Vexa",
+      "description": "Wake Vexsa in warm Egyptian Arabic voice mode immediately",
+      "url": "/?wake=voice",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

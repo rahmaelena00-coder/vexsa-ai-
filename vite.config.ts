@@ -17,12 +17,16 @@ export default defineConfig(() => {
           'favicon.ico',
           'apple-touch-icon.png',
           'icon.svg',
+          'icon.png',
+          'icons/icon-192.png',
+          'icons/icon-512.png',
+          'icons/icon-maskable-512.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'pwa-preview-narrow.png',
+          'pwa-preview-wide.png',
           'vexsa-icon.png',
-          'assets/aistudio/Meta_AI_916844397_2178807099666085_3191645054972267352_n_20261118_160320_48117c90.webp',
         ],
         manifest: {
           id: '/',
@@ -37,19 +41,19 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/icons/icon-192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/icons/icon-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/icons/icon-maskable-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -64,9 +68,9 @@ export default defineConfig(() => {
               label: 'Vexsa AI',
             },
             {
-              src: '/assets/aistudio/Meta_AI_916844397_2178807099666085_3191645054972267352_n_20261118_160320_48117c90.webp',
+              src: '/pwa-preview-wide.png',
               sizes: '1920x1280',
-              type: 'image/jpeg',
+              type: 'image/png',
               form_factor: 'wide',
               label: 'Vexsa AI',
             },
@@ -79,7 +83,7 @@ export default defineConfig(() => {
               url: '/?wake=voice',
               icons: [
                 {
-                  src: '/pwa-192x192.png',
+                  src: '/icons/icon-192.png',
                   sizes: '192x192',
                   type: 'image/png',
                 },
