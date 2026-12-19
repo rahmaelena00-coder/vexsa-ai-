@@ -46,9 +46,11 @@ class AppErrorBoundary extends React.Component<
       return (
         <div className="w-surface min-h-[100dvh] w-full flex items-center justify-center p-6">
           <div className="w-card w-full max-w-md rounded-3xl border p-6 space-y-4 text-center">
-            <div className="text-2xl select-none" aria-hidden="true">
-              🔮
-            </div>
+            <img
+              src="/pwa-192x192.png"
+              alt="Vexsa AI"
+              className="w-14 h-14 rounded-2xl mx-auto object-cover select-none ring-1 ring-purple-500/30"
+            />
             <h1 className="font-display text-xl font-extrabold text-[#000000] dark:text-[#FFFFFF]">
               Vexsa AI
             </h1>

@@ -32,8 +32,8 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({
             onClick={onBackHome}
             className="flex items-center gap-2 text-left cursor-pointer group whitespace-nowrap shrink-0"
           >
-            <span className="w-card w-9 h-9 rounded-full border flex items-center justify-center">
-              <span aria-hidden="true" className="text-base leading-none select-none">🔮</span>
+            <span className="w-9 h-9 rounded-full overflow-hidden bg-[#000000] ring-1 ring-purple-500/25 flex items-center justify-center">
+              <img src="/pwa-192x192.png" alt="Vexsa AI" className="w-full h-full object-cover" />
             </span>
             <span className="font-display text-xl font-extrabold tracking-wide text-[#000000] dark:text-[#FFFFFF]">
               Vexsa AI

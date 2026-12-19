@@ -298,7 +298,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
       >
         <div className="w-full max-w-2xl mx-auto flex flex-col items-center text-center space-y-5">
           <div className="w-card w-14 h-14 rounded-full border flex items-center justify-center">
-            <span aria-hidden="true" className="text-2xl leading-none select-none">🔮</span>
+            <img src="/pwa-192x192.png" alt="Vexsa AI" className="w-full h-full object-cover rounded-full" />
           </div>
           <h2 className="font-display text-4xl sm:text-5xl font-extrabold text-[#000000] dark:text-[#FFFFFF] tracking-tight">
             {t.welcomeTitle}
@@ -326,8 +326,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
         <div className="mx-auto max-w-6xl px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-3">
           {/* Center: Full App Name */}
           <div className="flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 px-0.5 sm:px-2">
-            <span className="w-card w-6 h-6 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center shrink-0">
-              <span aria-hidden="true" className="text-xs sm:text-base leading-none select-none">🔮</span>
+            <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-full overflow-hidden bg-[#000000] ring-1 ring-purple-500/25 flex items-center justify-center shrink-0">
+              <img src="/pwa-192x192.png" alt="Vexsa AI" className="w-full h-full object-cover" />
             </span>
             <span
               dir="auto"

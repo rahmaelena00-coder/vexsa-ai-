@@ -4,8 +4,7 @@ import { Language } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
 
-export const VEXSA_COVER_IMAGE_URL =
-  "/assets/aistudio/Meta_AI_916844397_2178807099666085_3191645054972267352_n_20261118_160320_48117c90.webp";
+export const VEXSA_COVER_IMAGE_URL = "/vexsa-icon.png";
 
 interface SplashCoverViewProps {
   language: Language;
@@ -35,19 +34,27 @@ export const SplashCoverView: React.FC<SplashCoverViewProps> = ({
         </div>
       </header>
 
-      {/* Center Hero: Black circle with purple orb & Vexsa AI below it */}
-      <main className="flex-1 flex flex-col items-center justify-center px-2 sm:px-6 py-3">
+      {/* Center Hero: Glowing purple globe icon & Vexsa AI below it */}
+      <main className="flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-4 gap-5">
         <div
           onClick={onContinue}
-          className="w-full max-w-4xl flex items-center justify-center bg-[#000000] cursor-pointer select-none"
+          className="flex flex-col items-center justify-center gap-4 cursor-pointer select-none"
         >
-          <img
-            src={VEXSA_COVER_IMAGE_URL}
-            alt="Vexsa AI"
-            decoding="async"
-            fetchPriority="high"
-            className="w-full max-h-[58dvh] aspect-[3/2] object-contain"
-          />
+          <div className="relative w-48 h-48 sm:w-60 sm:h-60 rounded-[2.25rem] overflow-hidden bg-[#000000] shadow-[0_0_64px_rgba(168,85,247,0.42)] ring-1 ring-purple-500/25">
+            <img
+              src={VEXSA_COVER_IMAGE_URL}
+              alt="Vexsa AI"
+              decoding="async"
+              fetchPriority="high"
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <h1
+            dir="ltr"
+            className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-[#FFFFFF]"
+          >
+            Vexsa AI
+          </h1>
         </div>
       </main>
 

@@ -375,7 +375,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   <div className="rounded-2xl border border-[#E5E5EA] dark:border-[#23232B] bg-[#F8F8FA] dark:bg-[#141419] p-4 text-center space-y-3.5">
                     <div className="flex flex-col items-center gap-1.5">
                       <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-500/15 to-fuchsia-500/15 dark:from-violet-500/25 dark:to-fuchsia-500/20 border border-purple-500/20 flex items-center justify-center text-xl shadow-xs">
-                        <span aria-hidden="true">🔮</span>
+                        <img src="/pwa-192x192.png" alt="Vexsa AI" className="w-5 h-5 rounded-full object-cover" />
                       </div>
                       <span className="font-display text-xs font-extrabold tracking-wide text-[#4B5563] dark:text-[#D4D4D8]">
                         Vexsa AI

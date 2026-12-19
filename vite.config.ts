@@ -21,6 +21,7 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'pwa-preview-narrow.png',
+          'vexsa-icon.png',
           'assets/aistudio/Meta_AI_916844397_2178807099666085_3191645054972267352_n_20261118_160320_48117c90.webp',
         ],
         manifest: {

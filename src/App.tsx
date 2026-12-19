@@ -4061,8 +4061,8 @@ export default function App() {
                 sidebarOpen ? "pointer-events-none" : ""
               }`}
             >
-              <span className="w-card w-6 h-6 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center shrink-0">
-                <span aria-hidden="true" className="text-xs sm:text-base leading-none select-none">🔮</span>
+              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-full overflow-hidden bg-[#000000] ring-1 ring-purple-500/25 flex items-center justify-center shrink-0">
+                <img src="/pwa-192x192.png" alt="Vexsa AI" className="w-full h-full object-cover" />
               </span>
               <span
                 dir="ltr"

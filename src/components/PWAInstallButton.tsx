@@ -5,8 +5,7 @@ import { Language } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { usePWAInstall } from "../hooks/usePWAInstall";
 
-const VEXSA_PREVIEW_IMAGE_URL =
-  "/assets/aistudio/Meta_AI_916844397_2178807099666085_3191645054972267352_n_20261118_160320_48117c90.webp";
+const VEXSA_PREVIEW_IMAGE_URL = "/vexsa-icon.png";
 
 interface PWAInstallButtonProps {
   language: Language;
@@ -114,10 +113,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <div className="w-card relative z-10 w-full max-w-sm rounded-3xl border shadow-2xl p-5 sm:p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
-                  <span className="w-surface w-10 h-10 rounded-full border border-[var(--w-border)] flex items-center justify-center shrink-0">
-                    <span aria-hidden="true" className="text-lg leading-none select-none">
-                      🔮
-                    </span>
+                  <span className="w-10 h-10 rounded-xl overflow-hidden bg-[#000000] ring-1 ring-purple-500/25 flex items-center justify-center shrink-0">
+                    <img
+                      src="/pwa-192x192.png"
+                      alt="Vexsa AI"
+                      className="w-full h-full object-cover"
+                    />
                   </span>
                   <div className="min-w-0">
                     <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--w-text)]">

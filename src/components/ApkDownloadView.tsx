@@ -31,17 +31,17 @@ export const ApkDownloadView: React.FC = () => {
     >
       <div className="w-full max-w-sm flex flex-col items-center text-center gap-7">
         {/* Centered Vexsa AI Logo */}
-        <div className="relative w-52 h-40 sm:w-60 sm:h-48 flex items-center justify-center">
+        <div className="relative w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center">
           <div
             aria-hidden="true"
-            className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.22)_0%,transparent_70%)] pointer-events-none"
+            className="absolute -inset-4 rounded-full bg-[radial-gradient(circle,rgba(168,85,247,0.3)_0%,transparent_70%)] pointer-events-none"
           />
           <img
             src={VEXSA_COVER_IMAGE_URL}
             alt="Vexsa AI"
             decoding="async"
             fetchPriority="high"
-            className="relative w-full h-full object-contain select-none"
+            className="relative w-full h-full rounded-[2rem] object-cover select-none ring-1 ring-purple-500/25 shadow-[0_0_48px_rgba(168,85,247,0.32)]"
           />
         </div>
 
