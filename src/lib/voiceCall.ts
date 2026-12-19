@@ -48,7 +48,7 @@ export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecogni
 
 export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export const FIXED_MULTILINGUAL_VOICE = "Sulafat";
+export const FIXED_MULTILINGUAL_VOICE = "Aoede";
 export const VOICE_PITCH = 1.0;
 export const VOICE_RATE = 0.85;
 export const ROBOT_VOICE_PITCH = 1.0;
@@ -91,10 +91,14 @@ export const WORLD_SPEECH_LANGUAGES: WorldSpeechLanguage[] = [
 const SILENT_UNLOCK_WAV =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
+export const MAX_TTS_CHARS = 500;
+const TTS_TIMEOUT_MS = 5000;
+const MAX_CLIENT_CLIP_CACHE = 6;
+
 let sharedAudioCtx: AudioContext | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
 const activeStreamSources = new Set<AudioBufferSourceNode>();
-let sharedCloudAudio: HTMLAudioElement | null = null;
+let activeCloudAudio: HTMLAudioElement | null = null;
 let userHasInteracted = false;
 let htmlAudioUnlocked = false;
 let isUnlockingHtmlAudio = false;
@@ -114,13 +118,10 @@ const ZERO_VISEME: AvatarViseme = { open: 0, spread: 0, round: 0, emphasis: 0 };
 interface CachedSpeechClip {
   buffer: ArrayBuffer;
   mimeType: string;
-  blobUrl: string;
   envelope: number[];
   visemes: AvatarViseme[];
 }
-const MAX_CLIENT_CLIP_CACHE = 30;
 const cachedSpeechClips = new Map<string, CachedSpeechClip>();
-const inFlightClipFetches = new Map<string, Promise<CachedSpeechClip | null>>();
 let activeAbortController: AbortController | null = null;
 let activeLipSyncRaf: number | null = null;
 let robotSpeechTimers: number[] = [];
@@ -551,15 +552,6 @@ if (typeof window !== "undefined") {
 }
 
 export function loadSpeechLanguagePreference(): string {
-  if (typeof window === "undefined") return "auto";
-  try {
-    const raw = localStorage.getItem(SPEECH_LANG_STORAGE_KEY)?.trim();
-    if (raw && WORLD_SPEECH_LANGUAGES.some((item) => item.code === raw)) {
-      return raw;
-    }
-  } catch {
-    // Ignore storage errors
-  }
   return "auto";
 }
 
@@ -635,65 +627,95 @@ export function stripMarkdownForSpeech(text: string): string {
     .trim();
 }
 
-function getOrCreateCloudAudio(): HTMLAudioElement | null {
-  if (typeof window === "undefined" || typeof Audio === "undefined") return null;
-  if (!sharedCloudAudio) {
-    sharedCloudAudio = new Audio();
-    sharedCloudAudio.setAttribute("playsinline", "true");
-    sharedCloudAudio.setAttribute("webkit-playsinline", "true");
-    sharedCloudAudio.preload = "auto";
+export function truncateTextForTts(rawText: string, maxChars = MAX_TTS_CHARS): string {
+  const normalized = stripMarkdownForSpeech(rawText);
+  if (!normalized) return "";
+  if (normalized.length <= maxChars) return normalized;
+  const slice = normalized.slice(0, maxChars);
+  const lastStop = Math.max(
+    slice.lastIndexOf("."),
+    slice.lastIndexOf("!"),
+    slice.lastIndexOf("?"),
+    slice.lastIndexOf("؟"),
+    slice.lastIndexOf("\n")
+  );
+  if (lastStop >= Math.floor(maxChars * 0.45)) {
+    return slice.slice(0, lastStop + 1).trim();
   }
-  return sharedCloudAudio;
-}
-
-function isBlobUrlCached(url: string): boolean {
-  for (const clip of cachedSpeechClips.values()) {
-    if (clip.blobUrl === url) return true;
+  const lastSpace = slice.lastIndexOf(" ");
+  if (lastSpace >= Math.floor(maxChars * 0.5)) {
+    return slice.slice(0, lastSpace).trim();
   }
-  return false;
+  return slice.trim();
 }
 
 function revokeActiveBlobUrl(): void {
-  if (activeBlobUrl && !isBlobUrlCached(activeBlobUrl)) {
+  const url = activeBlobUrl;
+  activeBlobUrl = null;
+  if (url) {
     try {
-      URL.revokeObjectURL(activeBlobUrl);
+      URL.revokeObjectURL(url);
     } catch {
       // Ignore revoke errors
     }
   }
-  activeBlobUrl = null;
+}
+
+function disposeActiveCloudAudio(): void {
+  const audio = activeCloudAudio;
+  activeCloudAudio = null;
+  if (audio) {
+    try {
+      audio.onplaying = null;
+      audio.onpause = null;
+      audio.onwaiting = null;
+      audio.onended = null;
+      audio.onerror = null;
+      if (!audio.paused) {
+        audio.pause();
+      }
+      audio.removeAttribute("src");
+      audio.load();
+    } catch {
+      // Ignore disposal errors
+    }
+  }
+  revokeActiveBlobUrl();
+}
+
+function createFreshCloudAudio(): HTMLAudioElement | null {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return null;
+  disposeActiveCloudAudio();
+  const audio = new Audio();
+  audio.setAttribute("playsinline", "true");
+  audio.setAttribute("webkit-playsinline", "true");
+  audio.preload = "auto";
+  activeCloudAudio = audio;
+  return audio;
+}
+
+function createCachedBlobUrl(buffer: ArrayBuffer, mimeType: string): string {
+  revokeActiveBlobUrl();
+  const url = URL.createObjectURL(new Blob([buffer], { type: mimeType || "audio/wav" }));
+  activeBlobUrl = url;
+  return url;
 }
 
 function setCachedSpeechClip(
   key: string,
   buffer: ArrayBuffer,
   mimeType: string,
-  blobUrl: string,
   envelope: number[],
   visemes: AvatarViseme[]
 ): void {
-  const existing = cachedSpeechClips.get(key);
-  if (existing && existing.blobUrl !== blobUrl) {
-    try {
-      URL.revokeObjectURL(existing.blobUrl);
-    } catch {
-      // Ignore revoke errors
-    }
+  if (cachedSpeechClips.has(key)) {
     cachedSpeechClips.delete(key);
   }
-  cachedSpeechClips.set(key, { buffer, mimeType, blobUrl, envelope, visemes });
+  cachedSpeechClips.set(key, { buffer, mimeType, envelope, visemes });
   while (cachedSpeechClips.size > MAX_CLIENT_CLIP_CACHE) {
     const oldestKey = cachedSpeechClips.keys().next().value;
     if (oldestKey === undefined) break;
-    const evicted = cachedSpeechClips.get(oldestKey);
     cachedSpeechClips.delete(oldestKey);
-    if (evicted && evicted.blobUrl !== activeBlobUrl) {
-      try {
-        URL.revokeObjectURL(evicted.blobUrl);
-      } catch {
-        // Ignore revoke errors
-      }
-    }
   }
 }
 
@@ -741,7 +763,6 @@ function stopActiveBufferSource(): void {
 export function warmupSulafatVoice(): void {
   if (typeof window === "undefined" || voiceWarmupStarted) return;
   voiceWarmupStarted = true;
-  getOrCreateCloudAudio();
   void fetch("/api/tts/warmup", { method: "GET", cache: "no-store" }).catch(() => {
     // Retry warm-up silently only if the initial network request failed
     voiceWarmupStarted = false;
@@ -769,39 +790,44 @@ export function unlockSpeechSynthesis(forceReunlock = false): void {
     // Ignore AudioContext unlock errors
   }
 
-  // 2. Unlock shared HTMLAudioElement unmuted (quiet volume) without wiping active playback
+  // 2. One-time disposable silent HTMLAudioElement unlock so we never leak a persistent Audio object
   try {
-    const audio = getOrCreateCloudAudio();
     if (
-      audio &&
+      typeof Audio !== "undefined" &&
       (forceReunlock || !htmlAudioUnlocked) &&
       !isUnlockingHtmlAudio &&
-      audio.paused &&
-      !activeBlobUrl
+      !activeCloudAudio
     ) {
       isUnlockingHtmlAudio = true;
-      audio.muted = false;
-      audio.volume = 0.001;
-      audio.src = SILENT_UNLOCK_WAV;
-      const playPromise = audio.play();
+      const unlockAudio = new Audio();
+      unlockAudio.setAttribute("playsinline", "true");
+      unlockAudio.setAttribute("webkit-playsinline", "true");
+      unlockAudio.muted = false;
+      unlockAudio.volume = 0.001;
+      unlockAudio.src = SILENT_UNLOCK_WAV;
+      const disposeUnlockAudio = () => {
+        isUnlockingHtmlAudio = false;
+        try {
+          unlockAudio.pause();
+          unlockAudio.removeAttribute("src");
+          unlockAudio.load();
+        } catch {
+          // Ignore cleanup errors
+        }
+      };
+      const playPromise = unlockAudio.play();
       if (playPromise && typeof playPromise.then === "function") {
         void playPromise
           .then(() => {
             htmlAudioUnlocked = true;
-            isUnlockingHtmlAudio = false;
-            if (audio.src === SILENT_UNLOCK_WAV) {
-              audio.pause();
-            }
-            audio.volume = 1;
+            disposeUnlockAudio();
           })
           .catch(() => {
-            isUnlockingHtmlAudio = false;
-            audio.volume = 1;
+            disposeUnlockAudio();
           });
       } else {
         htmlAudioUnlocked = true;
-        isUnlockingHtmlAudio = false;
-        audio.volume = 1;
+        disposeUnlockAudio();
       }
     }
   } catch {
@@ -863,6 +889,7 @@ if (typeof window !== "undefined") {
 export function stopSpeaking(): void {
   speakGeneration += 1;
   pendingBlockedResume = null;
+  isUnlockingHtmlAudio = false;
   clearRobotSpeechTimers();
   stopActiveBufferSource();
 
@@ -875,27 +902,7 @@ export function stopSpeaking(): void {
     activeAbortController = null;
   }
 
-  // Never call removeAttribute("src") or load() here — doing so breaks mobile Chrome's gesture unlock
-  if (sharedCloudAudio) {
-    isUnlockingHtmlAudio = false;
-    try {
-      sharedCloudAudio.onplaying = null;
-      sharedCloudAudio.onended = null;
-      sharedCloudAudio.onerror = null;
-      if (!sharedCloudAudio.paused) {
-        sharedCloudAudio.pause();
-      }
-      if (sharedCloudAudio.currentTime > 0) {
-        sharedCloudAudio.currentTime = 0;
-      }
-      sharedCloudAudio.volume = 1;
-    } catch {
-      // Ignore pause/reset errors
-    }
-  }
-
-  revokeActiveBlobUrl();
-
+  disposeActiveCloudAudio();
 }
 
 function detectCoreSpeechLocale(raw: string): string | null {
@@ -1067,7 +1074,8 @@ export interface RobotSpeechOptions {
 }
 
 function playWavViaHtmlAudio(
-  blobUrl: string,
+  arrayBuffer: ArrayBuffer,
+  mimeType: string,
   envelope: number[],
   visemes: AvatarViseme[],
   words: string[],
@@ -1076,7 +1084,13 @@ function playWavViaHtmlAudio(
   options: RobotSpeechOptions,
   onFallbackOrBlocked: (wasBlocked: boolean) => void
 ): void {
-  const audio = getOrCreateCloudAudio();
+  if (myGeneration !== speakGeneration) {
+    emitMouthLevel(0);
+    options.onAmplitude?.(0);
+    options.onEnd?.(false);
+    return;
+  }
+  const audio = createFreshCloudAudio();
   if (!audio || myGeneration !== speakGeneration) {
     emitMouthLevel(0);
     options.onAmplitude?.(0);
@@ -1084,8 +1098,8 @@ function playWavViaHtmlAudio(
     return;
   }
 
+  const blobUrl = createCachedBlobUrl(arrayBuffer, mimeType);
   isUnlockingHtmlAudio = false;
-  activeBlobUrl = blobUrl;
   const wordEndFractions = buildWordEndFractions(words, envelope);
   let started = false;
   let finished = false;
@@ -1105,20 +1119,37 @@ function playWavViaHtmlAudio(
       window.clearTimeout(safetyTimer);
       safetyTimer = null;
     }
-    audio.onplaying = null;
-    audio.onpause = null;
-    audio.onwaiting = null;
-    audio.onended = null;
-    audio.onerror = null;
+    if (activeCloudAudio === audio) {
+      disposeActiveCloudAudio();
+    } else {
+      try {
+        audio.onplaying = null;
+        audio.onpause = null;
+        audio.onwaiting = null;
+        audio.onended = null;
+        audio.onerror = null;
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      } catch {
+        // Ignore cleanup errors
+      }
+      if (activeBlobUrl === blobUrl) {
+        revokeActiveBlobUrl();
+      } else {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {
+          // Ignore revoke errors
+        }
+      }
+    }
   };
 
   const finish = (completedNaturally: boolean, blocked = false, errorMsg?: string) => {
     if (finished) return;
     finished = true;
     stopLoopAndTimers();
-    if (activeBlobUrl === blobUrl) {
-      activeBlobUrl = null;
-    }
     emitMouthLevel(0);
     options.onAmplitude?.(0);
     if (completedNaturally && words.length > 0) {
@@ -1253,7 +1284,6 @@ function playWavViaHtmlAudio(
 function playDecodedClipWithLipSync(
   arrayBuffer: ArrayBuffer,
   mimeType: string,
-  blobUrl: string,
   envelope: number[],
   visemes: AvatarViseme[],
   words: string[],
@@ -1269,7 +1299,6 @@ function playDecodedClipWithLipSync(
       playDecodedClipWithLipSync(
         arrayBuffer,
         mimeType,
-        blobUrl,
         envelope,
         visemes,
         words,
@@ -1427,10 +1456,11 @@ function playDecodedClipWithLipSync(
     })();
   };
 
-  // Primary playback via native HTMLAudioElement so mobile speakers, Bluetooth, and iOS silent mode
-  // all output full audible Gemini Sulafat audio; fall back to Web AudioContext if needed.
+  // Primary playback via fresh disposable HTMLAudioElement so mobile speakers, Bluetooth, and iOS silent mode
+  // all output full audible Gemini Aoede audio without leaking memory; fall back to Web AudioContext if needed.
   playWavViaHtmlAudio(
-    blobUrl,
+    arrayBuffer,
+    mimeType,
     envelope,
     visemes,
     words,
@@ -1545,7 +1575,7 @@ function fetchSulafatSentenceOnce(
     const timeoutController = new AbortController();
     const onParentAbort = () => timeoutController.abort();
     signal?.addEventListener("abort", onParentAbort, { once: true });
-    const fetchTimeout = window.setTimeout(() => timeoutController.abort(), 15000);
+    const fetchTimeout = window.setTimeout(() => timeoutController.abort(), TTS_TIMEOUT_MS);
     robotSpeechTimers.push(fetchTimeout);
 
     try {
@@ -1566,42 +1596,30 @@ function fetchSulafatSentenceOnce(
       signal?.removeEventListener("abort", onParentAbort);
 
       if (!res.ok) {
-        let retryAfterMs = 0;
-        try {
-          const payload = (await res.json()) as { retryAfterSec?: number };
-          if (typeof payload?.retryAfterSec === "number" && payload.retryAfterSec > 0) {
-            retryAfterMs = Math.min(5_000, Math.round(payload.retryAfterSec * 1000));
-          }
-        } catch {
-          // Keep default backoff
-        }
         return {
           clip: null,
-          retryAfterMs,
-          fatal: res.status === 400 || res.status === 403,
+          retryAfterMs: 0,
+          fatal: true,
         };
       }
 
-      // Enforce strict Gemini Sulafat lock — never play audio from any other voice
+      // Enforce strict Gemini Aoede lock — never play audio from any other voice
       const returnedVoice = (res.headers.get("X-TTS-Voice") || "").trim();
       if (returnedVoice && returnedVoice.toLowerCase() !== FIXED_MULTILINGUAL_VOICE.toLowerCase()) {
-        return { clip: null, retryAfterMs: 600, fatal: false };
+        return { clip: null, retryAfterMs: 0, fatal: true };
       }
 
       const contentType = res.headers.get("Content-Type") || "audio/wav";
       const arrayBuffer = await res.arrayBuffer();
       if (arrayBuffer.byteLength === 0) {
-        return { clip: null, retryAfterMs: 600, fatal: false };
+        return { clip: null, retryAfterMs: 0, fatal: true };
       }
 
       const { envelope, visemes } = extractWavAcousticAnalysis(arrayBuffer, SPEECH_ENVELOPE_FPS);
-      const audioBlob = new Blob([arrayBuffer], { type: contentType });
-      const blobUrl = URL.createObjectURL(audioBlob);
-      setCachedSpeechClip(clipKey, arrayBuffer, contentType, blobUrl, envelope, visemes);
-      const saved = cachedSpeechClips.get(clipKey) ?? {
+      setCachedSpeechClip(clipKey, arrayBuffer, contentType, envelope, visemes);
+      const saved: CachedSpeechClip = cachedSpeechClips.get(clipKey) ?? {
         buffer: arrayBuffer,
         mimeType: contentType,
-        blobUrl,
         envelope,
         visemes,
       };
@@ -1609,32 +1627,9 @@ function fetchSulafatSentenceOnce(
     } catch {
       window.clearTimeout(fetchTimeout);
       signal?.removeEventListener("abort", onParentAbort);
-      return { clip: null, retryAfterMs: 600, fatal: false };
+      return { clip: null, retryAfterMs: 0, fatal: true };
     }
   })();
-}
-
-function prefetchSentenceClip(
-  sentence: string,
-  targetLocale: string,
-  pitch: number,
-  rate: number,
-  signal: AbortSignal
-): Promise<CachedSpeechClip | null> {
-  const clipKey = makeClipKey(sentence, targetLocale, pitch, rate);
-  const cached = cachedSpeechClips.get(clipKey);
-  if (cached) return Promise.resolve(cached);
-
-  const existingFlight = inFlightClipFetches.get(clipKey);
-  if (existingFlight) return existingFlight;
-
-  const promise = fetchSulafatSentenceOnce(sentence, targetLocale, pitch, rate, signal)
-    .then((result) => result.clip)
-    .finally(() => {
-      inFlightClipFetches.delete(clipKey);
-    });
-  inFlightClipFetches.set(clipKey, promise);
-  return promise;
 }
 
 function playSingleClipPromise(
@@ -1661,7 +1656,6 @@ function playSingleClipPromise(
     playDecodedClipWithLipSync(
       clip.buffer,
       clip.mimeType,
-      clip.blobUrl,
       clip.envelope,
       clip.visemes,
       words,
@@ -1772,7 +1766,7 @@ async function streamSulafatSentenceAndPlay(
       firstByteTimer = null;
     }
   };
-  let firstByteTimer: number | null = window.setTimeout(() => timeoutController.abort(), 12000);
+  let firstByteTimer: number | null = window.setTimeout(() => timeoutController.abort(), TTS_TIMEOUT_MS);
   robotSpeechTimers.push(firstByteTimer);
 
   try {
@@ -1974,13 +1968,12 @@ async function streamSulafatSentenceAndPlay(
       return myGeneration !== speakGeneration ? "cancelled" : "failed";
     }
 
-    // Cache full WAV clip immediately so replay or fallback plays in 0ms
+    // Cache raw WAV bytes only (no leaked blob: URL held in memory across replies)
     try {
       const clipKey = makeClipKey(sentence, targetLocale, pitch, safeRate);
       const wavBuffer = encodePcmToWavBuffer(rawPcmChunks, sampleRate);
       const { envelope, visemes } = extractWavAcousticAnalysis(wavBuffer, SPEECH_ENVELOPE_FPS);
-      const blobUrl = URL.createObjectURL(new Blob([wavBuffer], { type: "audio/wav" }));
-      setCachedSpeechClip(clipKey, wavBuffer, "audio/wav", blobUrl, envelope, visemes);
+      setCachedSpeechClip(clipKey, wavBuffer, "audio/wav", envelope, visemes);
     } catch {
       // Caching is best-effort
     }
@@ -2036,10 +2029,11 @@ async function streamSulafatSentenceAndPlay(
 }
 
 /**
- * Speaks Vexsa's reply strictly locked to Google Gemini TTS voice "Sulafat".
- * Streams raw PCM chunks immediately on the reused AudioContext for fastest first-word playback,
- * pipelines subsequent short sentences in parallel, stops any prior audio to prevent overlap,
- * retries automatically once on failure, and cleanly leaves the replay button ready.
+ * Speaks Vexsa's latest reply strictly locked to Google Gemini TTS voice "Aoede".
+ * - Immediately stops & disposes any previous audio/request (never queues)
+ * - Caps text sent to Gemini TTS to 500 characters max (never full chat history)
+ * - Enforces a strict 5-second generation timeout so slow/failed TTS never freezes the app
+ * - Revokes temporary blob URLs immediately after playing or cancellation
  */
 export function speakWithRobotVoice(
   text: string,
@@ -2050,22 +2044,24 @@ export function speakWithRobotVoice(
     return;
   }
 
-  const cleanText = stripMarkdownForSpeech(text);
-  const sentences = splitIntoFastSentences(cleanText, 155);
-  if (!cleanText || sentences.length === 0) {
+  // Always stop & dispose previous playback/request immediately before starting a new one
+  stopSpeaking();
+
+  const cleanText = truncateTextForTts(text, MAX_TTS_CHARS);
+  if (!cleanText) {
+    options.onLoadingChange?.(false);
     options.onEnd?.(false);
     return;
   }
 
-  // Always stop previous playback before starting anything new (zero overlap)
-  stopSpeaking();
   const myGeneration = speakGeneration;
 
   // Never trigger TTS audio before the user's first tap (browsers block autoplay)
   if (!userHasInteracted) {
     pendingBlockedResume = () => {
-      speakWithRobotVoice(text, options);
+      speakWithRobotVoice(cleanText, options);
     };
+    options.onLoadingChange?.(false);
     options.onBlocked?.();
     return;
   }
@@ -2078,208 +2074,199 @@ export function speakWithRobotVoice(
   const controller = new AbortController();
   activeAbortController = controller;
 
-  const firstKey = makeClipKey(sentences[0], targetLocale, pitch, rate);
-  const firstAlreadyCached = cachedSpeechClips.has(firstKey);
-  options.onLoadingChange?.(!firstAlreadyCached);
+  const clipKey = makeClipKey(cleanText, targetLocale, pitch, rate);
+  const cachedClip = cachedSpeechClips.get(clipKey) ?? null;
+  const words = cleanText.split(/\s+/).filter(Boolean);
+  const hasNotifiedStart = { value: false };
+  let timedOutBeforePlay = false;
+
+  options.onLoadingChange?.(!cachedClip);
+
+  // Hard 5-second deadline before playback begins — stops loading and leaves text visible without freezing
+  const deadlineTimer = window.setTimeout(() => {
+    if (myGeneration !== speakGeneration || hasNotifiedStart.value) return;
+    timedOutBeforePlay = true;
+    try {
+      controller.abort();
+    } catch {
+      // Ignore abort errors
+    }
+    if (activeAbortController === controller) {
+      activeAbortController = null;
+    }
+    disposeActiveCloudAudio();
+    stopActiveBufferSource();
+    options.onLoadingChange?.(false);
+    emitMouthLevel(0);
+    options.onAmplitude?.(0);
+  }, TTS_TIMEOUT_MS);
+  robotSpeechTimers.push(deadlineTimer);
+
+  const clearDeadline = () => {
+    window.clearTimeout(deadlineTimer);
+  };
 
   void (async () => {
-    const MAX_ATTEMPTS = 2;
-    const RETRY_DELAY_MS = 1000;
-    const hasNotifiedStart = { value: false };
-    const prefetched = new Map<number, Promise<CachedSpeechClip | null>>();
-
-    const kickPrefetch = (idx: number) => {
-      if (idx >= sentences.length || prefetched.has(idx) || myGeneration !== speakGeneration) {
-        return;
-      }
-      prefetched.set(
-        idx,
-        prefetchSentenceClip(sentences[idx], targetLocale, pitch, rate, controller.signal)
-      );
-    };
-
-    // Prefetch sentence 2 in parallel while sentence 1 streams immediately
-    if (sentences.length > 1) {
-      kickPrefetch(1);
-    }
-
-    for (let i = 0; i < sentences.length; i++) {
-      if (myGeneration !== speakGeneration) {
+    try {
+      // 1. Instant replay from small raw-buffer cache (creates a short-lived blob URL revoked after play)
+      if (cachedClip) {
+        clearDeadline();
         options.onLoadingChange?.(false);
-        emitMouthLevel(0);
-        options.onAmplitude?.(0);
-        options.onEnd?.(false);
+        const outcome = await playSingleClipPromise(
+          cachedClip,
+          words,
+          rate,
+          myGeneration,
+          true,
+          {
+            ...options,
+            onStart: () => {
+              clearDeadline();
+              options.onStart?.();
+            },
+          },
+          hasNotifiedStart
+        );
+        if (outcome === "blocked" && myGeneration === speakGeneration) {
+          pendingBlockedResume = () => speakWithRobotVoice(cleanText, options);
+          options.onBlocked?.();
+          options.onEnd?.(false);
+          return;
+        }
+        if (activeAbortController === controller) activeAbortController = null;
+        if (myGeneration === speakGeneration) {
+          options.onLoadingChange?.(false);
+          emitMouthLevel(0);
+          options.onAmplitude?.(0);
+          options.onEnd?.(outcome === "ended");
+        }
         return;
       }
 
-      const sentence = sentences[i];
-      const sentenceKey = makeClipKey(sentence, targetLocale, pitch, rate);
-      const sentenceWords = sentence.split(/\s+/).filter(Boolean);
+      // 2. Progressive raw PCM streaming (first-byte capped at 5s)
+      const streamOutcome = await streamSulafatSentenceAndPlay(
+        cleanText,
+        targetLocale,
+        pitch,
+        rate,
+        myGeneration,
+        controller.signal,
+        true,
+        {
+          ...options,
+          onStart: () => {
+            clearDeadline();
+            options.onStart?.();
+          },
+        },
+        hasNotifiedStart
+      );
 
-      // Keep the next sentence downloading while the current sentence plays
-      if (i + 1 < sentences.length) {
-        kickPrefetch(i + 1);
+      if (streamOutcome === "ended") {
+        clearDeadline();
+        if (activeAbortController === controller) activeAbortController = null;
+        if (myGeneration === speakGeneration) {
+          options.onLoadingChange?.(false);
+          emitMouthLevel(0);
+          options.onAmplitude?.(0);
+          options.onEnd?.(true);
+        }
+        return;
       }
 
-      let sentenceSucceeded = false;
-      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        if (myGeneration !== speakGeneration) {
+      if (streamOutcome === "cancelled" || myGeneration !== speakGeneration || timedOutBeforePlay) {
+        clearDeadline();
+        if (activeAbortController === controller) activeAbortController = null;
+        if (myGeneration === speakGeneration) {
           options.onLoadingChange?.(false);
           emitMouthLevel(0);
           options.onAmplitude?.(0);
           options.onEnd?.(false);
+        }
+        return;
+      }
+
+      // 3. Single unary HTMLAudioElement fallback only if AudioContext was unavailable/stalled (never exceeds 5s deadline)
+      if (streamOutcome === "use-html-audio" && !timedOutBeforePlay) {
+        const cachedFallback = cachedSpeechClips.get(clipKey) ?? null;
+        const unary = cachedFallback
+          ? { clip: cachedFallback, retryAfterMs: 0, fatal: false }
+          : await fetchSulafatSentenceOnce(
+              cleanText,
+              targetLocale,
+              pitch,
+              rate,
+              controller.signal
+            );
+        if (myGeneration !== speakGeneration || timedOutBeforePlay) {
+          clearDeadline();
+          if (activeAbortController === controller) activeAbortController = null;
+          if (myGeneration === speakGeneration) {
+            options.onLoadingChange?.(false);
+            options.onEnd?.(false);
+          }
           return;
         }
-
-        // 1. Instant 0ms playback from client LRU cache (or already-prefetched sentence)
-        let clip = cachedSpeechClips.get(sentenceKey) ?? null;
-        if (!clip && attempt === 0 && prefetched.has(i)) {
-          if (!hasNotifiedStart.value) options.onLoadingChange?.(true);
-          clip = await prefetched.get(i)!;
-        }
-
-        if (myGeneration !== speakGeneration) {
-          options.onLoadingChange?.(false);
-          return;
-        }
-
-        if (clip) {
+        if (unary.clip) {
+          clearDeadline();
           options.onLoadingChange?.(false);
           const outcome = await playSingleClipPromise(
-            clip,
-            sentenceWords,
+            unary.clip,
+            words,
             rate,
             myGeneration,
-            i === 0,
-            options,
+            true,
+            {
+              ...options,
+              onStart: () => {
+                clearDeadline();
+                options.onStart?.();
+              },
+            },
             hasNotifiedStart
           );
-          if (outcome === "blocked") {
-            const remainingText = sentences.slice(i).join(" ");
-            pendingBlockedResume = () => {
-              speakWithRobotVoice(remainingText, options);
-            };
-            options.onLoadingChange?.(false);
+          if (outcome === "blocked" && myGeneration === speakGeneration) {
+            pendingBlockedResume = () => speakWithRobotVoice(cleanText, options);
             options.onBlocked?.();
             options.onEnd?.(false);
             return;
           }
-          if (outcome === "cancelled" || myGeneration !== speakGeneration) {
+          if (activeAbortController === controller) activeAbortController = null;
+          if (myGeneration === speakGeneration) {
             options.onLoadingChange?.(false);
-            return;
+            emitMouthLevel(0);
+            options.onAmplitude?.(0);
+            options.onEnd?.(outcome === "ended");
           }
-          sentenceSucceeded = true;
-          break;
-        }
-
-        // 2. Progressive raw PCM streaming so the first word starts right away
-        if (!hasNotifiedStart.value) {
-          options.onLoadingChange?.(true);
-        }
-        const streamOutcome = await streamSulafatSentenceAndPlay(
-          sentence,
-          targetLocale,
-          pitch,
-          rate,
-          myGeneration,
-          controller.signal,
-          i === 0,
-          options,
-          hasNotifiedStart
-        );
-
-        if (streamOutcome === "ended") {
-          sentenceSucceeded = true;
-          break;
-        }
-        if (streamOutcome === "cancelled" || myGeneration !== speakGeneration) {
-          options.onLoadingChange?.(false);
           return;
-        }
-
-        // 3. Fall back to unary HTMLAudioElement playback when AudioContext isn't running, stalled, or stream unavailable
-        if (streamOutcome === "use-html-audio" || streamOutcome === "failed" || attempt === 1) {
-          const cachedFallbackClip = cachedSpeechClips.get(sentenceKey) ?? null;
-          const unary = cachedFallbackClip
-            ? { clip: cachedFallbackClip, retryAfterMs: 0, fatal: false }
-            : await fetchSulafatSentenceOnce(
-                sentence,
-                targetLocale,
-                pitch,
-                rate,
-                controller.signal
-              );
-          if (myGeneration !== speakGeneration) {
-            options.onLoadingChange?.(false);
-            return;
-          }
-          if (unary.clip) {
-            options.onLoadingChange?.(false);
-            const outcome = await playSingleClipPromise(
-              unary.clip,
-              sentenceWords,
-              rate,
-              myGeneration,
-              i === 0,
-              options,
-              hasNotifiedStart
-            );
-            if (outcome === "blocked") {
-              const remainingText = sentences.slice(i).join(" ");
-              pendingBlockedResume = () => {
-                speakWithRobotVoice(remainingText, options);
-              };
-              options.onLoadingChange?.(false);
-              options.onBlocked?.();
-              options.onEnd?.(false);
-              return;
-            }
-            if (outcome === "cancelled" || myGeneration !== speakGeneration) {
-              options.onLoadingChange?.(false);
-              return;
-            }
-            sentenceSucceeded = true;
-            break;
-          }
-        }
-
-        // Retry automatically once after 350ms; after 2 attempts stop cleanly without robot fallback
-        if (attempt + 1 < MAX_ATTEMPTS) {
-          const stillActive = await waitCancelable(350, myGeneration);
-          if (!stillActive) {
-            options.onLoadingChange?.(false);
-            return;
-          }
         }
       }
 
-      if (!sentenceSucceeded) {
-        if (activeAbortController === controller) {
-          activeAbortController = null;
-        }
+      // Failed or timed out -> gracefully stop loading and keep text visible without freezing
+      clearDeadline();
+      if (activeAbortController === controller) activeAbortController = null;
+      if (myGeneration === speakGeneration) {
         options.onLoadingChange?.(false);
         emitMouthLevel(0);
         options.onAmplitude?.(0);
         options.onError?.("تعذر تشغيل صوت فيكسا");
         options.onEnd?.(false);
-        return;
       }
-    }
-
-    if (activeAbortController === controller) {
-      activeAbortController = null;
-    }
-    if (myGeneration === speakGeneration) {
-      options.onLoadingChange?.(false);
-      emitMouthLevel(0);
-      options.onAmplitude?.(0);
-      options.onEnd?.(true);
+    } catch {
+      clearDeadline();
+      if (activeAbortController === controller) activeAbortController = null;
+      if (myGeneration === speakGeneration) {
+        options.onLoadingChange?.(false);
+        emitMouthLevel(0);
+        options.onAmplitude?.(0);
+        options.onEnd?.(false);
+      }
     }
   })();
 }
 
 /**
- * Speaks Vexsa's reply strictly locked to Google Gemini TTS voice "Sulafat".
+ * Speaks Vexsa's reply strictly locked to Google Gemini TTS voice "Aoede".
  * Never falls back to any browser SpeechSynthesis, Google robot voice, or alternate voice.
  */
 export function speakWithSulafat(

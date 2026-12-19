@@ -6,7 +6,6 @@ import {
   ChevronRight,
   ChevronUp,
   FileText,
-  Globe,
   Info,
   LogOut,
   Mail,
@@ -29,12 +28,6 @@ import { ChatMode, Conversation, Language } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
 import { BLOG_POSTS } from "../data/blogPosts";
 import { ThemePreference } from "../hooks/useTheme";
-import {
-  loadSpeechLanguagePreference,
-  saveSpeechLanguagePreference,
-  VOICE_LANG_CHANGED_EVENT,
-  WORLD_SPEECH_LANGUAGES,
-} from "../lib/voiceCall";
 import { loadVexsaMemory } from "../lib/vexsaMemory";
 
 interface SidebarProps {
@@ -97,12 +90,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const [alwaysOnInfoOpen, setAlwaysOnInfoOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [settingsHighlight, setSettingsHighlight] = useState(false);
-  const [speechLang, setSpeechLang] = useState<string>(() =>
-    loadSpeechLanguagePreference()
-  );
 
   const settingsSectionRef = useRef<HTMLDivElement | null>(null);
-  const speechSelectRef = useRef<HTMLSelectElement | null>(null);
 
   const resolvedUserName = useMemo(() => {
     const raw = (userName || "").trim() || (loadVexsaMemory().userName || "").trim();
@@ -123,16 +112,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
       return conv.messages.some((m) => m.text.toLowerCase().includes(q));
     });
   }, [conversations, searchQuery]);
-
-  useEffect(() => {
-    const syncSpeechLang = () => {
-      setSpeechLang(loadSpeechLanguagePreference());
-    };
-    window.addEventListener(VOICE_LANG_CHANGED_EVENT, syncSpeechLang);
-    return () => {
-      window.removeEventListener(VOICE_LANG_CHANGED_EVENT, syncSpeechLang);
-    };
-  }, []);
 
   useEffect(() => {
     if (!isOpen) {
@@ -163,9 +142,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
     });
     setSettingsHighlight(true);
     window.setTimeout(() => setSettingsHighlight(false), 1200);
-    window.setTimeout(() => {
-      speechSelectRef.current?.focus({ preventScroll: true });
-    }, 220);
   };
 
   const handleChipClick = (chipText: string) => {
@@ -189,7 +165,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   const noSearchResultsText = t.noSearchResults;
   const logoutLabel = t.logoutBtn;
   const themeLabelText = t.themeLabel;
-  const languageLabelText = t.voiceLanguageLabel;
 
   const siteLinks = [
     onOpenAbout && {
@@ -555,38 +530,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   </div>
                 )}
 
-                {/* Language & Theme Card */}
-                <div className="rounded-2xl border border-[#E5E5EA] dark:border-[#23232B] bg-[#F8F8FA] dark:bg-[#141419] p-3 space-y-3">
-                  {/* Language Selector */}
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="vexsa-sidebar-speech-lang"
-                      className="flex items-center gap-2 text-xs font-bold text-[#111111] dark:text-[#F5F5F7]"
-                    >
-                      <Globe className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                      <span>{languageLabelText}</span>
-                    </label>
-                    <select
-                      ref={speechSelectRef}
-                      id="vexsa-sidebar-speech-lang"
-                      tabIndex={isOpen ? 0 : -1}
-                      value={speechLang}
-                      onChange={(e) => {
-                        saveSpeechLanguagePreference(e.target.value);
-                        setSpeechLang(e.target.value);
-                      }}
-                      className="w-full rounded-xl bg-[#FFFFFF] dark:bg-[#1C1C24] border border-[#E5E5EA] dark:border-[#2C2C36] px-2.5 py-2 text-xs font-semibold text-[#111111] dark:text-[#F5F5F7] min-h-[38px] cursor-pointer focus:outline-none focus:border-purple-500/60"
-                    >
-                      {WORLD_SPEECH_LANGUAGES.map((item) => (
-                        <option key={item.code} value={item.code}>
-                          {item.code === "auto" ? t.autoDetectLangLabel : item.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Theme Segmented Switch */}
-                  {onSelectThemePreference && (
+                {/* Theme Card */}
+                {onSelectThemePreference && (
+                  <div className="rounded-2xl border border-[#E5E5EA] dark:border-[#23232B] bg-[#F8F8FA] dark:bg-[#141419] p-3 space-y-3">
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2 text-xs font-bold text-[#111111] dark:text-[#F5F5F7]">
                         <Monitor className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
@@ -621,8 +567,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                         })}
                       </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {/* Clean Navigation Rows */}
                 {(siteLinks.length > 0 || onOpenBlog) && (

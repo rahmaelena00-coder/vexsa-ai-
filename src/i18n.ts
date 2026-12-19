@@ -1962,46 +1962,21 @@ export function getDetectedPhoneLocaleTag(): string {
 
 export function detectPhoneLanguage(): Language {
   if (typeof navigator === "undefined") return "en";
-  const candidates: string[] = [];
-  if (Array.isArray(navigator.languages)) {
-    candidates.push(...navigator.languages);
+  const locale = getDetectedPhoneLocaleTag().toLowerCase();
+  if (locale.startsWith("ar")) {
+    return "ar";
   }
-  if (navigator.language) {
-    candidates.push(navigator.language);
-  }
-  try {
-    const intlLocale = Intl.DateTimeFormat().resolvedOptions().locale;
-    if (intlLocale) candidates.push(intlLocale);
-  } catch {
-    // Ignore Intl errors
-  }
-
-  for (const raw of candidates) {
-    if (!raw) continue;
-    const base = raw.toLowerCase().split(/[-_]/)[0];
-    if (isSupportedLanguage(base)) {
-      return base;
-    }
-  }
-
   return "en";
 }
 
 export function detectInitialLanguage(): Language {
+  const detected = detectPhoneLanguage();
   try {
-    const savedLocal =
-      localStorage.getItem(LANGUAGE_MANUAL_KEY) ??
-      localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (isSupportedLanguage(savedLocal)) {
-      return savedLocal;
-    }
-    const sessionManual = sessionStorage.getItem(LANGUAGE_MANUAL_KEY);
-    if (isSupportedLanguage(sessionManual)) {
-      return sessionManual;
-    }
+    localStorage.removeItem(LANGUAGE_MANUAL_KEY);
+    sessionStorage.removeItem(LANGUAGE_MANUAL_KEY);
+    localStorage.setItem(LANGUAGE_STORAGE_KEY, detected);
   } catch {
     // Ignore storage errors
   }
-
-  return detectPhoneLanguage();
+  return detected;
 }

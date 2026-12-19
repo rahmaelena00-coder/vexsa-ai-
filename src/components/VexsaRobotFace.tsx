@@ -1,13 +1,14 @@
 import React from "react";
 import { Language } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
-import { Mic, Volume2, VolumeX } from "lucide-react";
+import { Loader2, Mic, Volume2, VolumeX } from "lucide-react";
 import { TalkingAvatarCanvas, VEXSA_AVATAR_SRC } from "./TalkingAvatarCanvas";
 
 export { VEXSA_AVATAR_SRC };
 
 interface VexsaRobotFaceProps {
   isSpeaking: boolean;
+  isVoiceLoading?: boolean;
   isThinking: boolean;
   hasReply: boolean;
   speechBlocked: boolean;
@@ -22,6 +23,7 @@ interface VexsaRobotFaceProps {
 
 export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
   isSpeaking,
+  isVoiceLoading = false,
   isThinking,
   speechBlocked,
   language,
@@ -33,6 +35,7 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
 }) => {
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
+  const canStopVoice = isSpeaking || isVoiceLoading;
 
   const heightClass = ultraCompact
     ? "h-0 min-h-0 max-h-0 mb-0 opacity-0 pointer-events-none"
@@ -88,10 +91,16 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
         <button
           type="button"
           onClick={onPressFace}
-          aria-label={isSpeaking ? t.stopVoiceBtnLabel : speechBlocked ? t.tapToPlayLabel : t.listenBtnLabel}
+          aria-label={canStopVoice ? t.stopVoiceBtnLabel : speechBlocked ? t.tapToPlayLabel : t.listenBtnLabel}
+          title={canStopVoice ? t.stopVoiceBtnLabel : speechBlocked ? t.tapToPlayLabel : t.listenBtnLabel}
           className="flex items-center gap-1.5 bg-white dark:bg-[#17171D] text-[#111111] dark:text-[#FFFFFF] border border-black/10 dark:border-white/15 font-extrabold text-[11px] sm:text-xs px-3 sm:px-4 py-2 min-h-[38px] sm:min-h-[42px] rounded-full shadow-lg cursor-pointer touch-manipulation whitespace-nowrap shrink-0 active:scale-95 transition-transform"
         >
-          {isSpeaking ? (
+          {isVoiceLoading ? (
+            <>
+              <Loader2 className="w-4 h-4 text-purple-600 dark:text-purple-400 animate-spin shrink-0" />
+              <span>{t.stopVoiceBtnLabel}</span>
+            </>
+          ) : isSpeaking ? (
             <>
               <VolumeX className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
               <span>{t.stopVoiceBtnLabel}</span>

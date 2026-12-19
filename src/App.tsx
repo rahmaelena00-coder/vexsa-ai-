@@ -1,9 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Check,
-  ChevronDown,
-  Globe,
   Images,
   Loader2,
   LogOut,
@@ -29,7 +26,6 @@ import {
   detectPhoneLanguage,
   getDetectedPhoneLocaleTag,
   LANGUAGE_MANUAL_KEY,
-  LANGUAGE_OPTIONS,
   LANGUAGE_STORAGE_KEY,
   UI_TRANSLATIONS,
   UiStrings,
@@ -646,7 +642,6 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
-  const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [activePage, setActivePage] = useState<
     | "home"
@@ -701,7 +696,6 @@ export default function App() {
   const visitLoggedRef = useRef(false);
   const guestVisitLoggedRef = useRef(false);
   const countedImageMsgIdsRef = useRef<Set<string>>(new Set());
-  const langMenuRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
 
   const [inCall, setInCall] = useState(false);
@@ -1168,7 +1162,6 @@ export default function App() {
   const handleToggleSidebar = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    setLangMenuOpen(false);
     setSidebarOpen((prev) => !prev);
   }, []);
 
@@ -1178,8 +1171,6 @@ export default function App() {
 
   const t = UI_TRANSLATIONS[language];
   const isRtl = language === "ar";
-  const currentLanguageOption =
-    LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0];
   const isMonthlyImageLimitReached = usedImages >= MAX_MONTHLY_IMAGES;
 
   const clearAuthLocalState = useCallback(() => {
@@ -1393,43 +1384,18 @@ export default function App() {
       .catch(() => {});
   }, [visitorId, user]);
 
-  const handleManualLanguageChange = useCallback((nextLang: Language) => {
-    try {
-      localStorage.setItem(LANGUAGE_MANUAL_KEY, nextLang);
-      localStorage.setItem(LANGUAGE_STORAGE_KEY, nextLang);
-      sessionStorage.setItem(LANGUAGE_MANUAL_KEY, nextLang);
-    } catch {
-      // Ignore storage errors
-    }
-    setLanguage(nextLang);
-  }, []);
-
-  const handleResetToPhoneLanguage = useCallback(() => {
-    try {
-      sessionStorage.removeItem(LANGUAGE_MANUAL_KEY);
-      localStorage.removeItem(LANGUAGE_STORAGE_KEY);
-      localStorage.removeItem(LANGUAGE_MANUAL_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-    setLanguage(detectPhoneLanguage());
-  }, []);
-
-  // Follow phone language dynamically when not manually overridden
+  // Always follow the device / phone language automatically and save the detected value
   useEffect(() => {
     const syncPhoneLang = () => {
+      const detected = detectPhoneLanguage();
       try {
-        if (
-          localStorage.getItem(LANGUAGE_MANUAL_KEY) ||
-          localStorage.getItem(LANGUAGE_STORAGE_KEY) ||
-          sessionStorage.getItem(LANGUAGE_MANUAL_KEY)
-        ) {
-          return;
-        }
+        localStorage.removeItem(LANGUAGE_MANUAL_KEY);
+        sessionStorage.removeItem(LANGUAGE_MANUAL_KEY);
+        localStorage.setItem(LANGUAGE_STORAGE_KEY, detected);
       } catch {
         // Ignore storage errors
       }
-      setLanguage(detectPhoneLanguage());
+      setLanguage(detected);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -1644,7 +1610,7 @@ export default function App() {
   }, []);
 
   const handlePressRobotFace = useCallback(() => {
-    if (isRobotSpeaking) {
+    if (isRobotSpeaking || isVoiceLoading) {
       stopRobotSpeech();
       return;
     }
@@ -1661,6 +1627,7 @@ export default function App() {
     speakFromRobotFace(greeting, greeting);
   }, [
     isRobotSpeaking,
+    isVoiceLoading,
     latestAssistantReply?.text,
     latestUserMessageText,
     speakFromRobotFace,
@@ -1744,27 +1711,6 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [lightboxImageUrl]);
-
-  // Close language dropdown on outside click or Escape
-  useEffect(() => {
-    if (!langMenuOpen) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
-        setLangMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLangMenuOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("touchstart", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("touchstart", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [langMenuOpen]);
 
   // Close logout confirm modal on Escape
   useEffect(() => {
@@ -3939,7 +3885,6 @@ export default function App() {
       <Suspense fallback={routeFallback}>
         <DisclaimerView
           language={language}
-          onChangeLanguage={handleManualLanguageChange}
           onBackHome={goHomePage}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -4006,7 +3951,6 @@ export default function App() {
       return (
         <SplashCoverView
           language={language}
-          onChangeLanguage={handleManualLanguageChange}
           onContinue={() => setShowSplashCover(false)}
           onOpenDisclaimer={openDisclaimerPage}
         />
@@ -4015,7 +3959,6 @@ export default function App() {
     return (
       <LoginView
         language={language}
-        onChangeLanguage={handleManualLanguageChange}
         onOpenDisclaimer={openDisclaimerPage}
         theme={theme}
         themePreference={themePreference}
@@ -4091,69 +4034,6 @@ export default function App() {
               >
                 <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
-
-              <div
-                ref={langMenuRef}
-                className={`relative shrink-0 ${
-                  sidebarOpen ? "pointer-events-none select-none" : ""
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => setLangMenuOpen((prev) => !prev)}
-                  aria-label={t.languageSelectorAria}
-                  aria-expanded={langMenuOpen}
-                  aria-haspopup="listbox"
-                  className="w-btn-secondary inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-full px-1.5 min-[375px]:px-2 sm:px-3 h-8 min-[375px]:h-9 sm:h-10 text-[11px] sm:text-xs font-bold cursor-pointer whitespace-nowrap transition-colors touch-manipulation"
-                >
-                  <Globe className="w-3.5 h-3.5 shrink-0" />
-                  <span className="sm:hidden">
-                    {language === "ar" ? "ع" : language.toUpperCase()}
-                  </span>
-                  <span className="hidden sm:inline">{currentLanguageOption.label}</span>
-                  <ChevronDown className="w-3 h-3 shrink-0 hidden sm:block" />
-                </button>
-
-                {langMenuOpen && (
-                  <div
-                    role="listbox"
-                    aria-label={t.languageSelectorAria}
-                    className="w-card absolute start-0 top-full mt-2 z-50 min-w-[176px] max-h-72 overflow-y-auto rounded-2xl border p-1.5 space-y-1 shadow-xl"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleResetToPhoneLanguage();
-                        setLangMenuOpen(false);
-                      }}
-                      className="w-btn-secondary w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold min-h-[36px] cursor-pointer whitespace-nowrap border border-dashed border-[var(--w-border)]"
-                    >
-                      <span>{t.autoPhoneLangOption}</span>
-                    </button>
-                    {LANGUAGE_OPTIONS.map((opt) => {
-                      const isActive = language === opt.code;
-                      return (
-                        <button
-                          key={opt.code}
-                          type="button"
-                          role="option"
-                          aria-selected={isActive}
-                          onClick={() => {
-                            handleManualLanguageChange(opt.code);
-                            setLangMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold min-h-[38px] cursor-pointer whitespace-nowrap ${
-                            isActive ? "w-btn-primary" : "w-btn-secondary"
-                          }`}
-                        >
-                          <span>{opt.nativeName}</span>
-                          {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
 
               {messages.length > 0 && (
                 <button
@@ -4249,6 +4129,7 @@ export default function App() {
         {/* Rectangular Robot Face at the top of the Vexsa page */}
         <VexsaRobotFace
           isSpeaking={isRobotSpeaking}
+          isVoiceLoading={isVoiceLoading}
           isThinking={isLoading && !isRobotSpeaking}
           hasReply={Boolean(latestAssistantReply)}
           speechBlocked={speechBlocked}
@@ -4572,14 +4453,37 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    const isThisActive =
+                                      lastVoiceReply === trimmedAssistantText &&
+                                      (isVoiceLoading || isRobotSpeaking);
+                                    if (isThisActive) {
+                                      stopRobotSpeech();
+                                      return;
+                                    }
                                     unlockSpeechSynthesis(true);
                                     speakFromRobotFace(trimmedAssistantText, prevUserPrompt);
                                   }}
-                                  aria-label={t.playVoiceAria}
-                                  title={t.playVoiceAria}
+                                  aria-label={
+                                    lastVoiceReply === trimmedAssistantText &&
+                                    (isVoiceLoading || isRobotSpeaking)
+                                      ? t.stopVoiceBtnLabel
+                                      : t.playVoiceAria
+                                  }
+                                  title={
+                                    lastVoiceReply === trimmedAssistantText &&
+                                    (isVoiceLoading || isRobotSpeaking)
+                                      ? t.stopVoiceBtnLabel
+                                      : t.playVoiceAria
+                                  }
                                   className="w-btn-secondary inline-flex items-center justify-center w-8 h-8 rounded-full cursor-pointer transition-colors touch-manipulation shrink-0"
                                 >
-                                  <Volume2 className="w-4 h-4" />
+                                  {isVoiceLoading && lastVoiceReply === trimmedAssistantText ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : isRobotSpeaking && lastVoiceReply === trimmedAssistantText ? (
+                                    <VolumeX className="w-4 h-4 text-red-500" />
+                                  ) : (
+                                    <Volume2 className="w-4 h-4" />
+                                  )}
                                 </button>
                               </div>
                             )}

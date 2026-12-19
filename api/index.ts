@@ -11,7 +11,7 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-lite-tts",
   "gemini-3.8-flash-tts",
 ] as const;
-const GEMINI_TTS_VOICE = "Sulafat";
+const GEMINI_TTS_VOICE = "Aoede";
 const TTS_CACHE_MAX = 80;
 const GEMINI_TTS_QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
 const GEMINI_TTS_SAMPLE_RATE = 24000;
@@ -33,8 +33,8 @@ function sanitizeTtsText(rawText: string): string {
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (normalizedText.length <= 2600) return normalizedText;
-  const slice = normalizedText.slice(0, 2600);
+  if (normalizedText.length <= 500) return normalizedText;
+  const slice = normalizedText.slice(0, 500);
   const lastStop = Math.max(
     slice.lastIndexOf("."),
     slice.lastIndexOf("!"),
@@ -42,7 +42,9 @@ function sanitizeTtsText(rawText: string): string {
     slice.lastIndexOf("؟"),
     slice.lastIndexOf("\n")
   );
-  return lastStop >= 1200 ? slice.slice(0, lastStop + 1).trim() : slice.trim();
+  if (lastStop >= 220) return slice.slice(0, lastStop + 1).trim();
+  const lastSpace = slice.lastIndexOf(" ");
+  return lastSpace >= 250 ? slice.slice(0, lastSpace).trim() : slice.trim();
 }
 
 function wrapPcmAsWav(pcm: Buffer, sampleRate = GEMINI_TTS_SAMPLE_RATE): Buffer {
@@ -106,7 +108,7 @@ const ttsAi = process.env.GEMINI_API_KEY?.trim()
       apiKey: process.env.GEMINI_API_KEY.trim(),
       apiVersion: "v1beta",
       httpOptions: {
-        timeout: 45_000,
+        timeout: 8_000,
         headers: {
           "User-Agent": "aistudio-build",
         },
@@ -125,7 +127,7 @@ function getGeminiTtsClient(apiKey: string): GoogleGenAI {
     apiKey: trimmed,
     apiVersion: "v1beta",
     httpOptions: {
-      timeout: 45_000,
+      timeout: 8_000,
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -160,7 +162,7 @@ function buildSulafatStylePrompt(
   };
   const safePitch = Number.isFinite(pitch) ? Math.min(1.15, Math.max(0.95, pitch)) : 1.0;
   const safeRate = Number.isFinite(rate) ? Math.min(0.95, Math.max(0.75, rate)) : 0.85;
-  return `Speak in ${languageLabelMap[locale]} using Google Gemini TTS voice Sulafat. Style: warm, soft, natural, Egyptian girly voice. Tone: friendly, sweet, gentle, and loving, just like a caring big sister talking to a little girl. Speed: slow, calm, unhurried, and super clear for kids (around ${safeRate.toFixed(2)}x slow pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word softly, warmly, and clearly with gentle pauses so a child can understand easily, never rushed or robotic.`;
+  return `Speak in ${languageLabelMap[locale]} using Google Gemini TTS voice Aoede. Style: warm, soft, natural, Egyptian girly voice. Tone: friendly, sweet, gentle, and loving, just like a caring big sister talking to a little girl. Speed: slow, calm, unhurried, and super clear for kids (around ${safeRate.toFixed(2)}x slow pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word softly, warmly, and clearly with gentle pauses so a child can understand easily, never rushed or robotic.`;
 }
 
 const IS_SERVERLESS = Boolean(
@@ -4558,7 +4560,7 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `sulafat-kids-v2|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cacheKey = `aoede-kids-v1|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
       const pcm = stripWavHeader(cached.buffer);
@@ -4710,7 +4712,7 @@ export function createApiApp(): express.Express {
             continue;
           }
           lastStatus = 502;
-          console.error(`[tts:stream] Gemini ${modelName} Sulafat failed (${candidate.source}):`, detail);
+          console.error(`[tts:stream] Gemini ${modelName} Aoede failed (${candidate.source}):`, detail);
         }
       }
     }
@@ -4738,7 +4740,7 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `sulafat-kids-v2|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cacheKey = `aoede-kids-v1|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
       res.setHeader("Content-Type", cached.mimeType);
@@ -4752,18 +4754,26 @@ export function createApiApp(): express.Express {
       return;
     }
 
+    let clientAborted = false;
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        clientAborted = true;
+      }
+    });
+
     const candidates = getGeminiKeyCandidates();
     const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate);
     let lastErrorMessage = "Gemini voice synthesis failed.";
     let lastStatus = 502;
     const now = Date.now();
 
-    // 1. Primary: Google Gemini TTS prebuilt voice "Sulafat"
+    // 1. Primary: Google Gemini TTS prebuilt voice "Aoede"
     for (const candidate of candidates) {
+      if (clientAborted) return;
       const client = getGeminiTtsClient(candidate.apiKey);
       let keyInvalid = false;
       for (const modelName of GEMINI_TTS_MODELS) {
-        if (keyInvalid) break;
+        if (keyInvalid || clientAborted) break;
         const cooldownKey = `${candidate.source}:${modelName}`;
         const cooldownUntil = geminiTtsQuotaCooldownUntil.get(cooldownKey) ?? 0;
         if (now < cooldownUntil) {
@@ -4771,7 +4781,8 @@ export function createApiApp(): express.Express {
           continue;
         }
 
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < 1; attempt++) {
+          if (clientAborted) return;
           try {
             const response = await client.models.generateContent({
               model: modelName,
@@ -4850,7 +4861,7 @@ export function createApiApp(): express.Express {
               break;
             }
             lastStatus = 502;
-            console.error(`[tts] Gemini ${modelName} Sulafat attempt ${attempt + 1} failed (${candidate.source}):`, detail);
+            console.error(`[tts] Gemini ${modelName} Aoede attempt ${attempt + 1} failed (${candidate.source}):`, detail);
             if (attempt === 0) {
               await new Promise((resolve) => setTimeout(resolve, 350));
             }
@@ -4859,7 +4870,7 @@ export function createApiApp(): express.Express {
       }
     }
 
-    // Strictly locked to Google Gemini TTS voice "Sulafat" — never substitute another voice
+    // Strictly locked to Google Gemini TTS voice "Aoede" — never substitute another voice
     const retryAfterSec = lastStatus === 429 ? 10 : 3;
     res.setHeader("Retry-After", String(retryAfterSec));
     res.status(lastStatus).json({

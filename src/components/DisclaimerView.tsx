@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, Globe, ShieldAlert } from "lucide-react";
+import React from "react";
+import { ArrowLeft, ArrowRight, ShieldAlert } from "lucide-react";
 import { Theme } from "../hooks/useTheme";
 import { Language } from "../types";
 
 interface DisclaimerViewProps {
   language?: Language;
-  onChangeLanguage?: (lang: Language) => void;
   theme?: Theme;
   onToggleTheme?: () => void;
   onBackHome: () => void;
@@ -18,8 +17,6 @@ const DISCLAIMER_COPY = {
     content:
       "Vexsa AI is an AI companion for entertainment and emotional support only. It is NOT a therapist, doctor, psychologist, or medical professional. The content is for informational purposes only, do not use it for medical or mental health diagnosis. If you are in crisis, please contact a professional or emergency services in your country.",
     backHome: "Back to Home",
-    switchLangLabel: "العربية",
-    switchLangTarget: "ar" as Language,
   },
   ar: {
     title: "إخلاء المسؤولية",
@@ -27,32 +24,15 @@ const DISCLAIMER_COPY = {
     content:
       "Vexsa AI هو رفيق ذكاء اصطناعي للترفيه والدعم العاطفي فقط. إنه ليس معالجًا نفسيًا أو طبيبًا أو أخصائيًا نفسيًا أو متخصصًا طبيًا. المحتوى مخصص للأغراض المعلوماتية فقط، ولا تستخدمه للتشخيص الطبي أو النفسي. إذا كنت تمر بأزمة، يرجى التواصل مع مختص أو خدمات الطوارئ في بلدك.",
     backHome: "العودة للرئيسية",
-    switchLangLabel: "English",
-    switchLangTarget: "en" as Language,
   },
 };
 
 export const DisclaimerView: React.FC<DisclaimerViewProps> = ({
   language = "en",
-  onChangeLanguage,
   onBackHome,
 }) => {
-  const [viewLang, setViewLang] = useState<"ar" | "en">(
-    language === "ar" ? "ar" : "en"
-  );
-
-  useEffect(() => {
-    setViewLang(language === "ar" ? "ar" : "en");
-  }, [language]);
-
-  const isAr = viewLang === "ar";
+  const isAr = language === "ar";
   const copy = isAr ? DISCLAIMER_COPY.ar : DISCLAIMER_COPY.en;
-
-  const handleToggleLang = () => {
-    const next: "ar" | "en" = isAr ? "en" : "ar";
-    setViewLang(next);
-    onChangeLanguage?.(next);
-  };
 
   return (
     <div
@@ -76,15 +56,6 @@ export const DisclaimerView: React.FC<DisclaimerViewProps> = ({
           </button>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleToggleLang}
-              className="w-btn-secondary inline-flex items-center gap-1.5 rounded-full text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap min-h-[40px] px-3.5"
-            >
-              <Globe className="w-4 h-4 shrink-0" />
-              <span>{copy.switchLangLabel}</span>
-            </button>
-
             <button
               type="button"
               onClick={onBackHome}

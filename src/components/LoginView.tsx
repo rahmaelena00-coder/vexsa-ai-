@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
-  Check,
   ChevronDown,
   Eye,
   EyeOff,
-  Globe,
   Loader2,
   Lock,
   LogIn,
@@ -15,7 +13,7 @@ import {
   User,
 } from "lucide-react";
 import { Language, UserProfile } from "../types";
-import { LANGUAGE_OPTIONS, UI_TRANSLATIONS } from "../i18n";
+import { UI_TRANSLATIONS } from "../i18n";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { ThemeToggleButton } from "./ThemeToggleButton";
 import { Theme, ThemePreference } from "../hooks/useTheme";
@@ -29,7 +27,6 @@ import {
 
 interface LoginViewProps {
   language: Language;
-  onChangeLanguage: (lang: Language) => void;
   onAuthSuccess: (user: UserProfile, token: string) => void;
   onOpenDisclaimer?: () => void;
   theme?: Theme;
@@ -39,7 +36,6 @@ interface LoginViewProps {
 
 export const LoginView: React.FC<LoginViewProps> = ({
   language,
-  onChangeLanguage,
   onAuthSuccess,
   onOpenDisclaimer,
   theme = "dark",
@@ -62,17 +58,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
-  const [langOpen, setLangOpen] = useState(false);
 
-  const langRef = useRef<HTMLDivElement | null>(null);
   const countryDropdownRef = useRef<HTMLDivElement | null>(null);
   const countrySearchInputRef = useRef<HTMLInputElement | null>(null);
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
-
-  const currentLangOpt =
-    LANGUAGE_OPTIONS.find((opt) => opt.code === language) ?? LANGUAGE_OPTIONS[0];
 
   const filteredCountries = useMemo(() => {
     const q = countrySearch.trim().toLowerCase();
@@ -100,26 +91,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
     () => formatInternationalPhone(selectedCountry.dialCode, phoneInput),
     [selectedCountry.dialCode, phoneInput]
   );
-
-  useEffect(() => {
-    if (!langOpen) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      if (langRef.current && !langRef.current.contains(e.target as Node)) {
-        setLangOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLangOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("touchstart", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("touchstart", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [langOpen]);
 
   useEffect(() => {
     if (!countryDropdownOpen) return;
@@ -353,55 +324,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         className="w-header relative z-20 shrink-0 w-full border-b pt-safe transition-colors"
       >
         <div className="mx-auto max-w-6xl px-2 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1 sm:gap-3">
-          {/* Left: Language Selector */}
-          <div ref={langRef} className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setLangOpen((prev) => !prev)}
-              aria-label={t.languageSelectorAria}
-              aria-expanded={langOpen}
-              aria-haspopup="listbox"
-              className="w-btn-secondary inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-3 py-1 text-[10px] sm:text-xs font-bold min-h-[34px] sm:min-h-[40px] cursor-pointer whitespace-nowrap transition-colors"
-            >
-              <Globe className="w-3.5 h-3.5 shrink-0 text-[#000000] dark:text-[#FFFFFF]" />
-              <span>{currentLangOpt.label}</span>
-              <ChevronDown className="w-3 h-3 shrink-0 hidden sm:block" />
-            </button>
-
-            {langOpen && (
-              <div
-                role="listbox"
-                aria-label={t.languageSelectorAria}
-                className="w-card absolute left-0 top-full mt-2 z-50 min-w-[144px] rounded-2xl border p-1.5 space-y-1 shadow-xl"
-              >
-                {LANGUAGE_OPTIONS.map((opt) => {
-                  const isActive = language === opt.code;
-                  return (
-                    <button
-                      key={opt.code}
-                      type="button"
-                      role="option"
-                      aria-selected={isActive}
-                      onClick={() => {
-                        onChangeLanguage(opt.code);
-                        setLangOpen(false);
-                        setError(null);
-                        setInfoNotice(null);
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold min-h-[38px] cursor-pointer whitespace-nowrap ${
-                        isActive ? "w-btn-primary" : "w-btn-secondary"
-                      }`}
-                    >
-                      <span>{opt.nativeName}</span>
-                      {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Center: Full App Name Clearly Centered */}
+          {/* Center: Full App Name */}
           <div className="flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 px-0.5 sm:px-2">
             <span className="w-card w-6 h-6 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center shrink-0">
               <span aria-hidden="true" className="text-xs sm:text-base leading-none select-none">🔮</span>

@@ -1,14 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Globe, Heart, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
+import React, { useEffect, useRef } from "react";
+import { Heart, Mic, MicOff, Volume2, VolumeX } from "lucide-react";
 import { UiStrings } from "../i18n";
 import { formatTimerSeconds } from "../lib/recordingsStore";
 import {
-  loadSpeechLanguagePreference,
-  saveSpeechLanguagePreference,
   subscribeRobotMouthLevel,
-  VOICE_LANG_CHANGED_EVENT,
   VoiceOrbMood,
-  WORLD_SPEECH_LANGUAGES,
 } from "../lib/voiceCall";
 import { TalkingAvatarCanvas } from "./TalkingAvatarCanvas";
 
@@ -45,11 +41,7 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
   onToggleSpeaker,
   onTalkClick,
   onEndCall,
-  onLanguagePreferenceChange,
 }) => {
-  const [speechLang, setSpeechLang] = useState<string>(() =>
-    loadSpeechLanguagePreference()
-  );
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mouthLevelRef = useRef(0);
   const moodRef = useRef<VoiceOrbMood>(mood);
@@ -67,16 +59,6 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
   useEffect(() => {
     isSpeakerMutedRef.current = isSpeakerMuted;
   }, [isSpeakerMuted]);
-
-  useEffect(() => {
-    const syncSpeechLang = () => {
-      setSpeechLang(loadSpeechLanguagePreference());
-    };
-    window.addEventListener(VOICE_LANG_CHANGED_EVENT, syncSpeechLang);
-    return () => {
-      window.removeEventListener(VOICE_LANG_CHANGED_EVENT, syncSpeechLang);
-    };
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -238,27 +220,6 @@ export const VoiceOrbModal: React.FC<VoiceOrbModalProps> = ({
           >
             {formatTimerSeconds(callSeconds)}
           </p>
-        </div>
-
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-[#18181B] border border-[#27272A] px-3 py-1.5 text-xs text-[#FFFFFF] shrink-0">
-          <Globe className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
-          <select
-            aria-label={t.voiceLanguageLabel}
-            value={speechLang}
-            onChange={(e) => {
-              const next = e.target.value;
-              saveSpeechLanguagePreference(next);
-              setSpeechLang(next);
-              onLanguagePreferenceChange?.(next);
-            }}
-            className="bg-transparent text-xs font-semibold text-[#FFFFFF] max-w-[130px] cursor-pointer focus:outline-none"
-          >
-            {WORLD_SPEECH_LANGUAGES.map((item) => (
-              <option key={item.code} value={item.code} className="bg-[#18181B] text-[#FFFFFF]">
-                {item.code === "auto" ? t.autoDetectLangLabel : item.label}
-              </option>
-            ))}
-          </select>
         </div>
       </div>
 
