@@ -11,8 +11,8 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-lite-tts",
   "gemini-3.8-flash-tts",
 ] as const;
-const GEMINI_TTS_VOICE = "Aoede";
-const ALLOWED_GEMINI_TTS_VOICES = new Set(["Aoede", "Kore", "Leda", "Zephyr"]);
+const GEMINI_TTS_VOICE = "Leda";
+const ALLOWED_GEMINI_TTS_VOICES = new Set(["Leda", "Kore", "Zephyr"]);
 const GEMINI_VOICE_CANONICAL_MAP = new Map(
   Array.from(ALLOWED_GEMINI_TTS_VOICES).map((v) => [v.toLowerCase(), v])
 );
@@ -4569,7 +4569,7 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `vexsa-tts-v2|${selectedVoice}|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cacheKey = `vexsa-tts-v4|${selectedVoice}|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
       const pcm = stripWavHeader(cached.buffer);
@@ -4611,6 +4611,7 @@ export function createApiApp(): express.Express {
         const cooldownUntil = geminiTtsQuotaCooldownUntil.get(cooldownKey) ?? 0;
         if (now < cooldownUntil) {
           lastStatus = 429;
+          lastErrorMessage = "Gemini TTS rate limit reached (HTTP 429). Switching to fallback voice.";
           continue;
         }
 
@@ -4751,7 +4752,7 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `vexsa-tts-v2|${selectedVoice}|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
+    const cacheKey = `vexsa-tts-v4|${selectedVoice}|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
     const cached = ttsAudioCache.get(cacheKey);
     if (cached && cached.buffer.length > 0) {
       res.setHeader("Content-Type", cached.mimeType);
@@ -4778,7 +4779,7 @@ export function createApiApp(): express.Express {
     let lastStatus = 502;
     const now = Date.now();
 
-    // 1. Primary: Google Gemini TTS female prebuilt voice (default "Aoede")
+    // 1. Primary: Google Gemini TTS female prebuilt voice (default "Leda")
     for (const candidate of candidates) {
       if (clientAborted) return;
       const client = getGeminiTtsClient(candidate.apiKey);
@@ -4789,6 +4790,7 @@ export function createApiApp(): express.Express {
         const cooldownUntil = geminiTtsQuotaCooldownUntil.get(cooldownKey) ?? 0;
         if (now < cooldownUntil) {
           lastStatus = 429;
+          lastErrorMessage = "Gemini TTS rate limit reached (HTTP 429). Switching to fallback voice.";
           continue;
         }
 
@@ -4881,7 +4883,7 @@ export function createApiApp(): express.Express {
       }
     }
 
-    // Strictly locked to selected Google Gemini TTS female voice (default "Aoede")
+    // Strictly locked to selected Google Gemini TTS female voice (default "Leda")
     const retryAfterSec = lastStatus === 429 ? 10 : 3;
     res.setHeader("Retry-After", String(retryAfterSec));
     res.status(lastStatus).json({

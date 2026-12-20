@@ -23,26 +23,25 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /**
- * Gemini TTS speaker defaulting to female Gemini voice "Aoede".
+ * Gemini TTS speaker defaulting to female Gemini voice "Leda".
  * Falls back to a female Google Android TextToSpeech voice if Gemini TTS fails or times out
  * so the assistant never stays silent.
  */
 class EgyptianTtsSpeaker(private val context: Context) {
     companion object {
-        const val DEFAULT_GEMINI_TTS_VOICE = "Aoede"
+        const val DEFAULT_GEMINI_TTS_VOICE = "Leda"
         const val DEFAULT_LANG_PREF = "auto"
         const val DEFAULT_PITCH = 1.0
         const val DEFAULT_RATE = 0.85
 
         private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
         private const val PREFS_NAME = "vexsa_tts_prefs"
-        private const val KEY_VOICE = "tts_voice"
+        private const val KEY_VOICE = "tts_voice_v3"
         private const val KEY_LANG = "tts_lang"
 
         private val ALLOWED_VOICES = mapOf(
-            "aoede" to "Aoede",
-            "kore" to "Kore",
             "leda" to "Leda",
+            "kore" to "Kore",
             "zephyr" to "Zephyr"
         )
 
@@ -416,13 +415,13 @@ class EgyptianTtsSpeaker(private val context: Context) {
             if (wavFile != null && wavFile.length() > 44L) {
                 playWavFile(wavFile, myGen, onComplete) {
                     if (myGen == playGeneration.get()) {
-                        onErrorCallback?.invoke("Gemini Aoede audio decode failed — using Google voice")
+                        onErrorCallback?.invoke("Gemini Leda audio decode failed — using Google voice")
                         speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
                     }
                 }
             } else {
-                // Gemini Aoede failed or timed out -> report error & fall back to female Google TTS so Vexsa never stays silent
-                onErrorCallback?.invoke("Gemini Aoede voice unavailable — using female Google TTS")
+                // Gemini Leda failed or timed out -> report error & fall back to female Google TTS so Vexsa never stays silent
+                onErrorCallback?.invoke("Gemini Leda voice unavailable — using female Google TTS")
                 speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
             }
         }

@@ -1582,7 +1582,7 @@ export default function App() {
       try {
         speak(clean, {
           lang: targetLocale,
-          voice: selectedVoiceRef.current || "Aoede",
+          voice: selectedVoiceRef.current || "Leda",
           userText: userPromptText,
           pitch: ROBOT_VOICE_PITCH,
           rate: ROBOT_VOICE_RATE,
@@ -1611,11 +1611,11 @@ export default function App() {
             nativeBridge?.resumeWakeMic?.();
           },
           onGeminiError: (message) => {
-            console.error("[Vexsa Speaker] Gemini Aoede TTS error:", message);
+            console.warn("[Vexsa Speaker] Gemini Leda TTS error:", message);
             setSpeechError(message);
           },
           onError: (message) => {
-            console.error("[Vexsa Speaker] TTS playback error:", message);
+            console.warn("[Vexsa Speaker] TTS playback error:", message);
             isSpeakingRef.current = false;
             isVoiceLoadingRef.current = false;
             lastSpeechEndedAtRef.current = Date.now();
@@ -4797,10 +4797,10 @@ export default function App() {
           <div className="flex-1 min-w-0 text-xs sm:text-sm leading-snug">
             <div className="font-bold text-red-600 dark:text-red-400 mb-0.5">
               {language === "ar"
-                ? "مشكلة في صوت Gemini (Aoede)"
+                ? "مشكلة في صوت Gemini (Leda)"
                 : language === "fr"
-                  ? "Erreur vocale Gemini (Aoede)"
-                  : "Gemini Voice (Aoede) Error"}
+                  ? "Erreur vocale Gemini (Leda)"
+                  : "Gemini Voice (Leda) Error"}
             </div>
             <p className="w-muted break-words">{speechError}</p>
             <div className="mt-2 flex items-center gap-2">

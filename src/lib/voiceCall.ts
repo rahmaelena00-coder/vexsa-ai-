@@ -48,14 +48,14 @@ export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecogni
 
 export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export const DEFAULT_GEMINI_VOICE = "Aoede";
+export const DEFAULT_GEMINI_VOICE = "Leda";
 export const FIXED_MULTILINGUAL_VOICE = DEFAULT_GEMINI_VOICE;
 export const VOICE_PITCH = 1.0;
 export const VOICE_RATE = 0.85;
 export const ROBOT_VOICE_PITCH = 1.0;
 export const ROBOT_VOICE_RATE = 0.85;
 
-export const VOICE_STORAGE_KEY = "vexsa_tts_voice_v1";
+export const VOICE_STORAGE_KEY = "vexsa_tts_voice_v3";
 export const VOICE_CHANGED_EVENT = "vexsa-tts-voice-changed";
 export const SPEECH_LANG_STORAGE_KEY = "vexsa_speech_language_v1";
 export const VOICE_LANG_CHANGED_EVENT = "vexsa-speech-lang-changed";
@@ -67,9 +67,8 @@ export interface GeminiVoiceOption {
 }
 
 export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = [
-  { id: "Aoede", label: "Aoede" },
-  { id: "Kore", label: "Kore" },
   { id: "Leda", label: "Leda" },
+  { id: "Kore", label: "Kore" },
   { id: "Zephyr", label: "Zephyr" },
 ];
 
@@ -115,8 +114,15 @@ const SILENT_UNLOCK_WAV =
   "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
 export const MAX_TTS_CHARS = 500;
-const TTS_TIMEOUT_MS = 5000;
+const TTS_TIMEOUT_MS = 9000;
 const MAX_CLIENT_CLIP_CACHE = 6;
+const ACCEPTED_FEMALE_GEMINI_VOICES = new Set([
+  "callirrhoe",
+  "kore",
+  "leda",
+  "zephyr",
+  "aoede",
+]);
 
 let sharedAudioCtx: AudioContext | null = null;
 let activeBufferSource: AudioBufferSourceNode | null = null;
@@ -979,7 +985,7 @@ export function stopSpeaking(): void {
 
   if (activeAbortController) {
     try {
-      activeAbortController.abort();
+      activeAbortController.abort("Speech stopped or replaced");
     } catch {
       // Ignore abort errors
     }
@@ -1552,7 +1558,7 @@ function playDecodedClipWithLipSync(
   };
 
   // Primary playback via fresh disposable HTMLAudioElement so mobile speakers, Bluetooth, and iOS silent mode
-  // all output full audible Gemini Aoede audio without leaking memory; fall back to Web AudioContext if needed.
+  // all output full audible Gemini Leda audio without leaking memory; fall back to Web AudioContext if needed.
   playWavViaHtmlAudio(
     arrayBuffer,
     mimeType,
@@ -1696,9 +1702,13 @@ function fetchSulafatSentenceOnce(
 
   return (async () => {
     const timeoutController = new AbortController();
-    const onParentAbort = () => timeoutController.abort();
+    const onParentAbort = () =>
+      timeoutController.abort(signal?.reason ?? "Speech cancelled");
     signal?.addEventListener("abort", onParentAbort, { once: true });
-    const fetchTimeout = window.setTimeout(() => timeoutController.abort(), TTS_TIMEOUT_MS);
+    const fetchTimeout = window.setTimeout(
+      () => timeoutController.abort("Gemini /api/tts request timed out"),
+      TTS_TIMEOUT_MS
+    );
     robotSpeechTimers.push(fetchTimeout);
 
     try {
@@ -1720,7 +1730,7 @@ function fetchSulafatSentenceOnce(
 
       if (!res.ok) {
         const detail = await readHttpErrorDetail(res);
-        console.error("[Vexsa Voice] /api/tts failed:", detail);
+        console.warn("[Vexsa Voice] /api/tts unavailable:", detail);
         return {
           clip: null,
           retryAfterMs: 0,
@@ -1729,11 +1739,15 @@ function fetchSulafatSentenceOnce(
         };
       }
 
-      // Enforce selected Gemini female voice lock — never play audio from an unexpected/male voice
+      // Verify returned voice is one of Vexsa's allowed female Gemini voices
       const returnedVoice = (res.headers.get("X-TTS-Voice") || "").trim();
-      if (returnedVoice && returnedVoice.toLowerCase() !== voiceName.toLowerCase()) {
+      if (
+        returnedVoice &&
+        returnedVoice.toLowerCase() !== voiceName.toLowerCase() &&
+        !ACCEPTED_FEMALE_GEMINI_VOICES.has(returnedVoice.toLowerCase())
+      ) {
         const detail = `Unexpected TTS voice returned: ${returnedVoice}`;
-        console.error("[Vexsa Voice]", detail);
+        console.warn("[Vexsa Voice]", detail);
         return { clip: null, retryAfterMs: 0, fatal: true, errorDetail: detail };
       }
 
@@ -1741,7 +1755,7 @@ function fetchSulafatSentenceOnce(
       const arrayBuffer = await res.arrayBuffer();
       if (arrayBuffer.byteLength === 0) {
         const detail = "Empty audio response from /api/tts";
-        console.error("[Vexsa Voice]", detail);
+        console.warn("[Vexsa Voice]", detail);
         return { clip: null, retryAfterMs: 0, fatal: true, errorDetail: detail };
       }
 
@@ -1757,8 +1771,24 @@ function fetchSulafatSentenceOnce(
     } catch (err) {
       window.clearTimeout(fetchTimeout);
       signal?.removeEventListener("abort", onParentAbort);
-      const detail = err instanceof Error ? err.message : "Network error during /api/tts";
-      console.error("[Vexsa Voice] /api/tts exception:", detail);
+      const isParentAborted = Boolean(signal?.aborted);
+      const isAbortErr =
+        isParentAborted ||
+        (err instanceof DOMException && err.name === "AbortError") ||
+        (typeof err === "string" && /abort|cancel/i.test(err));
+      if (isParentAborted) {
+        return { clip: null, retryAfterMs: 0, fatal: false };
+      }
+      const detail = isAbortErr
+        ? typeof timeoutController.signal.reason === "string"
+          ? timeoutController.signal.reason
+          : `Gemini /api/tts request timed out (${TTS_TIMEOUT_MS}ms)`
+        : err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Network error during /api/tts";
+      console.warn("[Vexsa Voice] /api/tts unavailable:", detail);
       return { clip: null, retryAfterMs: 0, fatal: true, errorDetail: detail };
     }
   })();
@@ -1892,7 +1922,8 @@ async function streamSulafatSentenceAndPlay(
 
   const safeRate = Number.isFinite(rate) && rate > 0.4 ? rate : ROBOT_VOICE_RATE;
   const timeoutController = new AbortController();
-  const onParentAbort = () => timeoutController.abort();
+  const onParentAbort = () =>
+    timeoutController.abort(signal.reason ?? "Stream cancelled");
   signal.addEventListener("abort", onParentAbort, { once: true });
   const clearFirstByteTimer = () => {
     if (firstByteTimer !== null) {
@@ -1900,7 +1931,10 @@ async function streamSulafatSentenceAndPlay(
       firstByteTimer = null;
     }
   };
-  let firstByteTimer: number | null = window.setTimeout(() => timeoutController.abort(), TTS_TIMEOUT_MS);
+  let firstByteTimer: number | null = window.setTimeout(
+    () => timeoutController.abort("Gemini /api/tts/stream timed out"),
+    TTS_TIMEOUT_MS
+  );
   robotSpeechTimers.push(firstByteTimer);
 
   try {
@@ -1928,17 +1962,21 @@ async function streamSulafatSentenceAndPlay(
       signal.removeEventListener("abort", onParentAbort);
       const detail = await readHttpErrorDetail(res);
       onErrorDetail?.(detail);
-      console.error("[Vexsa Voice] /api/tts/stream failed:", detail);
+      console.warn("[Vexsa Voice] /api/tts/stream unavailable:", detail);
       return res.status === 404 || res.status === 400 ? "use-html-audio" : "failed";
     }
 
     const returnedVoice = (res.headers.get("X-TTS-Voice") || "").trim();
-    if (returnedVoice && returnedVoice.toLowerCase() !== voiceName.toLowerCase()) {
+    if (
+      returnedVoice &&
+      returnedVoice.toLowerCase() !== voiceName.toLowerCase() &&
+      !ACCEPTED_FEMALE_GEMINI_VOICES.has(returnedVoice.toLowerCase())
+    ) {
       clearFirstByteTimer();
       signal.removeEventListener("abort", onParentAbort);
       const detail = `Unexpected TTS stream voice: ${returnedVoice}`;
       onErrorDetail?.(detail);
-      console.error("[Vexsa Voice]", detail);
+      console.warn("[Vexsa Voice]", detail);
       return "failed";
     }
 
@@ -2159,12 +2197,24 @@ async function streamSulafatSentenceAndPlay(
       return "use-html-audio";
     }
     return myGeneration === speakGeneration ? "ended" : "cancelled";
-  } catch {
+  } catch (err) {
     clearFirstByteTimer();
     signal.removeEventListener("abort", onParentAbort);
     stopActiveBufferSource();
     clearLipSyncLoop();
-    return myGeneration === speakGeneration ? "failed" : "cancelled";
+    if (signal.aborted || myGeneration !== speakGeneration) {
+      return "cancelled";
+    }
+    const detail =
+      typeof timeoutController.signal.reason === "string"
+        ? timeoutController.signal.reason
+        : err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Gemini voice stream error";
+    onErrorDetail?.(detail);
+    return "failed";
   }
 }
 
@@ -2174,48 +2224,74 @@ const MALE_TTS_VOICE_PATTERN =
 const FEMALE_TTS_VOICE_PATTERN =
   /\b(female|samantha|victoria|karen|moira|tessa|fiona|veena|zira|hazel|susan|aria|jenny|ava|emma|allison|amelie|audrey|aurelie|celine|charlotte|julie|marie|denise|salma|laila|layla|hoda|zariyah|fatima|amira|nora|mariam|rania|rana|sara|sarah|yasmin|yasmine|mena|aisha|reem|mona)\b/i;
 
-function pickFemaleGoogleVoice(
+function buildFemaleFallbackVoiceCandidates(
   voices: SpeechSynthesisVoice[],
-  targetLocale: string
-): SpeechSynthesisVoice | null {
-  if (!voices.length) return null;
+  targetLocale: string,
+  text: string
+): Array<SpeechSynthesisVoice | null> {
   const norm = targetLocale.replace("_", "-").toLowerCase();
   const baseLang = norm.split("-")[0] || "en";
+  const hasArabicText = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text);
 
   const isExactLang = (v: SpeechSynthesisVoice) =>
     v.lang.replace("_", "-").toLowerCase() === norm;
   const isBaseLang = (v: SpeechSynthesisVoice) =>
     v.lang.replace("_", "-").toLowerCase().startsWith(baseLang);
   const isGoogle = (v: SpeechSynthesisVoice) => /google/i.test(v.name);
+  const isNotMale = (v: SpeechSynthesisVoice) => !MALE_TTS_VOICE_PATTERN.test(v.name);
   const isFemale = (v: SpeechSynthesisVoice) =>
     FEMALE_TTS_VOICE_PATTERN.test(v.name) ||
-    (isGoogle(v) && !MALE_TTS_VOICE_PATTERN.test(v.name));
-  const isNotMale = (v: SpeechSynthesisVoice) => !MALE_TTS_VOICE_PATTERN.test(v.name);
+    (isGoogle(v) && isNotMale(v));
 
   const scoreVoice = (v: SpeechSynthesisVoice): number => {
     let score = 0;
-    if (isExactLang(v)) score += 100;
-    else if (isBaseLang(v)) score += 70;
+    if (isExactLang(v)) score += 120;
+    else if (isBaseLang(v)) score += 90;
     else if (v.lang.toLowerCase().startsWith("en")) score += 10;
-    if (isGoogle(v)) score += 45;
-    if (FEMALE_TTS_VOICE_PATTERN.test(v.name)) score += 40;
+    // Prefer localService voices slightly higher than cloud voices to avoid Chrome synthesis-failed
+    if (v.localService) score += 35;
+    if (FEMALE_TTS_VOICE_PATTERN.test(v.name)) score += 45;
     if (isFemale(v)) score += 20;
-    if (!isNotMale(v)) score -= 120;
-    if (v.localService) score += 5;
+    if (isGoogle(v)) score += 15;
+    if (!isNotMale(v)) score -= 150;
     return score;
   };
 
   const langMatches = voices.filter((v) => isExactLang(v) || isBaseLang(v));
   const nonMaleLang = langMatches.filter(isNotMale);
-  const pool =
+
+  const ordered: Array<SpeechSynthesisVoice | null> = [];
+  const pushUnique = (v: SpeechSynthesisVoice | null) => {
+    if (v === null) {
+      if (!ordered.includes(null)) ordered.push(null);
+      return;
+    }
+    if (!ordered.some((existing) => existing && existing.voiceURI === v.voiceURI && existing.name === v.name)) {
+      ordered.push(v);
+    }
+  };
+
+  const matchingPool =
     nonMaleLang.length > 0
       ? nonMaleLang
       : langMatches.length > 0
         ? langMatches
-        : voices.filter(isNotMale);
+        : !hasArabicText
+          ? voices.filter(isNotMale)
+          : [];
 
-  if (pool.length === 0) return voices[0] ?? null;
-  return pool.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a))[0] ?? null;
+  const sortedMatching = matchingPool.slice().sort((a, b) => scoreVoice(b) - scoreVoice(a));
+  // 1. Best matching local voice (if any) + best Google/remote voice
+  const bestLocal = sortedMatching.find((v) => v.localService);
+  const bestRemote = sortedMatching.find((v) => !v.localService);
+  if (bestLocal) pushUnique(bestLocal);
+  if (bestRemote) pushUnique(bestRemote);
+  if (sortedMatching[0]) pushUnique(sortedMatching[0]);
+
+  // 2. Always include OS default (`null` voice) so browser/OS chooses its native engine cleanly
+  pushUnique(null);
+
+  return ordered;
 }
 
 function speakWithFemaleGoogleFallback(
@@ -2230,7 +2306,7 @@ function speakWithFemaleGoogleFallback(
     return false;
   }
 
-  // 1. Inside native Android APK: use Android Google TextToSpeech female voice (WebView speechSynthesis has no voices)
+  // 1. Inside native Android APK: use Android native TextToSpeech engine via WebView bridge
   try {
     const nativeBridge = (window as unknown as {
       VexsaAndroid?: {
@@ -2239,7 +2315,11 @@ function speakWithFemaleGoogleFallback(
         speakFallbackTts?: (msg: string, lang: string) => boolean;
       };
     }).VexsaAndroid;
-    if (nativeBridge?.isNativeAndroid?.() && typeof nativeBridge.speakFallbackTts === "function") {
+    const isApp = Boolean(
+      nativeBridge?.isNativeAndroid?.() ||
+      /VexsaAndroidApp/i.test(navigator.userAgent || "")
+    );
+    if (isApp && typeof nativeBridge?.speakFallbackTts === "function") {
       nativeBridge.ensureAudioUnmuted?.();
       const started = nativeBridge.speakFallbackTts(text, targetLocale);
       if (started) {
@@ -2248,7 +2328,7 @@ function speakWithFemaleGoogleFallback(
         }
         options.onLoadingChange?.(false);
         options.onStart?.();
-        const estimatedMs = Math.min(20_000, Math.max(1800, text.length * 85));
+        const estimatedMs = Math.min(25_000, Math.max(2000, text.length * 90));
         let pulseStep = 0;
         const pulseTimer = window.setInterval(() => {
           if (myGeneration !== speakGeneration) {
@@ -2274,13 +2354,13 @@ function speakWithFemaleGoogleFallback(
       }
     }
   } catch (err) {
-    console.error("[Vexsa Voice] Android fallback TTS call failed:", err);
+    console.warn("[Vexsa Voice] Android native fallback TTS call failed:", err);
   }
 
-  // 2. Web / PWA / Desktop / Mobile Browser: female Google SpeechSynthesis voice
+  // 2. Web / PWA / Desktop / Mobile Browser: female Google / OS SpeechSynthesis voice with multi-attempt retry
   try {
     if (typeof window.speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") {
-      console.error("[Vexsa Voice] window.speechSynthesis is unavailable in this browser.");
+      console.warn("[Vexsa Voice] window.speechSynthesis is unavailable in this browser.");
       return false;
     }
     const synth = window.speechSynthesis;
@@ -2298,18 +2378,8 @@ function speakWithFemaleGoogleFallback(
       // Ignore resume errors
     }
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    const voices = synth.getVoices();
-    const chosen = pickFemaleGoogleVoice(voices, targetLocale);
-    if (chosen) {
-      utterance.voice = chosen;
-      utterance.lang = chosen.lang || targetLocale;
-    } else {
-      utterance.lang = targetLocale;
-    }
-    utterance.pitch = 1.08;
-    utterance.rate = Number.isFinite(rate) ? Math.min(1.05, Math.max(0.8, rate + 0.08)) : 0.95;
-    utterance.volume = 1.0;
+    // Remote Chrome Google TTS fails on long (>180 chars) strings; keep fallback concise & clean
+    const safeFallbackText = truncateTextForTts(text, 180) || text.slice(0, 180);
 
     let finished = false;
     let started = false;
@@ -2317,9 +2387,7 @@ function speakWithFemaleGoogleFallback(
     let safetyTimer: number | null = null;
     let startCheckTimer: number | null = null;
 
-    const cleanup = (completed: boolean, errMsg?: string) => {
-      if (finished) return;
-      finished = true;
+    const clearTimers = () => {
       if (startCheckTimer !== null) {
         window.clearTimeout(startCheckTimer);
         startCheckTimer = null;
@@ -2332,12 +2400,18 @@ function speakWithFemaleGoogleFallback(
         window.clearTimeout(safetyTimer);
         safetyTimer = null;
       }
+    };
+
+    const cleanup = (completed: boolean, errMsg?: string) => {
+      if (finished) return;
+      finished = true;
+      clearTimers();
       if (myGeneration === speakGeneration) {
         options.onLoadingChange?.(false);
         emitMouthLevel(0);
         options.onAmplitude?.(0);
         if (errMsg) {
-          console.error("[Vexsa Voice] Google TTS fallback failed:", errMsg);
+          console.warn("[Vexsa Voice] Google TTS fallback unavailable:", errMsg);
           options.onError?.(errMsg);
         }
         options.onEnd?.(completed);
@@ -2370,40 +2444,88 @@ function speakWithFemaleGoogleFallback(
       robotSpeechTimers.push(pulseTimer);
     };
 
-    utterance.onstart = () => {
-      markStarted();
-    };
-
-    utterance.onend = () => cleanup(true);
-    utterance.onerror = (ev) => {
-      const code = (ev as { error?: string } | undefined)?.error || "unknown";
-      cleanup(false, `Google TTS fallback error: ${code}`);
-    };
-
     if (geminiFailureReason) {
       options.onGeminiError?.(geminiFailureReason);
     }
 
-    const doSpeak = () => {
+    const maxWaitMs = Math.min(30_000, Math.max(5500, safeFallbackText.length * 140));
+    safetyTimer = window.setTimeout(() => cleanup(true), maxWaitMs);
+    robotSpeechTimers.push(safetyTimer);
+
+    const runAttempt = (candidates: Array<SpeechSynthesisVoice | null>, idx: number) => {
       if (finished || myGeneration !== speakGeneration) return;
+      const candidate = candidates[idx] ?? null;
+      const utterance = new SpeechSynthesisUtterance(safeFallbackText);
+      if (candidate) {
+        utterance.voice = candidate;
+        utterance.lang = candidate.lang || targetLocale;
+      } else {
+        utterance.lang = targetLocale;
+      }
+      utterance.pitch = 1.0;
+      utterance.rate = Number.isFinite(rate) ? Math.min(1.0, Math.max(0.85, rate + 0.05)) : 0.95;
+      utterance.volume = 1.0;
+
+      utterance.onstart = () => {
+        markStarted();
+      };
+
+      utterance.onend = () => {
+        cleanup(true);
+      };
+
+      utterance.onerror = (ev) => {
+        const code = (ev as { error?: string } | undefined)?.error || "unknown";
+        if (code === "canceled" || code === "interrupted") {
+          return;
+        }
+        if (startCheckTimer !== null) {
+          window.clearTimeout(startCheckTimer);
+          startCheckTimer = null;
+        }
+        if (!started && idx + 1 < candidates.length && myGeneration === speakGeneration && !finished) {
+          const retryId = window.setTimeout(() => runAttempt(candidates, idx + 1), 60);
+          robotSpeechTimers.push(retryId);
+          return;
+        }
+        const combined = geminiFailureReason
+          ? `${geminiFailureReason} — Browser TTS unavailable (${code})`
+          : `Browser Google TTS unavailable (${code})`;
+        cleanup(false, combined);
+      };
+
       try {
         synth.speak(utterance);
-        // Verify playback actually began rather than silently failing in headless/blocked browsers
         startCheckTimer = window.setTimeout(() => {
           if (finished || started || myGeneration !== speakGeneration) return;
           if (synth.speaking || synth.pending) {
             markStarted();
             return;
           }
+          if (idx + 1 < candidates.length) {
+            try {
+              synth.cancel();
+            } catch {
+              // Ignore cancel errors
+            }
+            const retryId = window.setTimeout(() => runAttempt(candidates, idx + 1), 60);
+            robotSpeechTimers.push(retryId);
+            return;
+          }
           cleanup(
             false,
             geminiFailureReason
-              ? `${geminiFailureReason} (No browser TTS voice output available)`
+              ? `${geminiFailureReason} — No browser TTS voice output available`
               : "Browser voice synthesis produced no audio output"
           );
-        }, 1200);
+        }, 1100);
         robotSpeechTimers.push(startCheckTimer);
       } catch (err) {
+        if (idx + 1 < candidates.length) {
+          const retryId = window.setTimeout(() => runAttempt(candidates, idx + 1), 60);
+          robotSpeechTimers.push(retryId);
+          return;
+        }
         cleanup(
           false,
           err instanceof Error ? err.message : "Failed to start browser speech synthesis"
@@ -2411,27 +2533,34 @@ function speakWithFemaleGoogleFallback(
       }
     };
 
-    const maxWaitMs = Math.min(30_000, Math.max(5000, text.length * 140));
-    safetyTimer = window.setTimeout(() => cleanup(true), maxWaitMs);
-    robotSpeechTimers.push(safetyTimer);
+    const startWithVoices = () => {
+      if (finished || myGeneration !== speakGeneration) return;
+      const voices = synth.getVoices();
+      const candidates = buildFemaleFallbackVoiceCandidates(voices, targetLocale, safeFallbackText);
+      runAttempt(candidates, 0);
+    };
 
-    // Chrome bug workaround: wait briefly after synth.cancel() so the new utterance isn't swallowed
-    if (wasBusy) {
-      const delayId = window.setTimeout(doSpeak, 45);
+    const initialVoices = synth.getVoices();
+    if (initialVoices.length === 0) {
+      // Chrome populates getVoices() asynchronously on first query; wait briefly once
+      const loadId = window.setTimeout(startWithVoices, wasBusy ? 110 : 90);
+      robotSpeechTimers.push(loadId);
+    } else if (wasBusy) {
+      const delayId = window.setTimeout(startWithVoices, 55);
       robotSpeechTimers.push(delayId);
     } else {
-      doSpeak();
+      startWithVoices();
     }
     return true;
   } catch (err) {
-    console.error("[Vexsa Voice] Browser Google TTS fallback exception:", err);
+    console.warn("[Vexsa Voice] Browser Google TTS fallback exception:", err);
     return false;
   }
 }
 
 /**
- * Speaks Vexsa's latest reply using Google Gemini TTS voice "Aoede" (default),
- * automatically falling back to a female Google TTS voice and reporting the error if Aoede fails.
+ * Speaks Vexsa's latest reply using Google Gemini TTS voice "Leda" (default),
+ * automatically falling back to a female Google TTS voice and reporting the error if Leda fails.
  */
 export function speakWithRobotVoice(
   text: string,
@@ -2495,7 +2624,7 @@ export function speakWithRobotVoice(
       reasonOverride ||
       lastGeminiFailure ||
       `Gemini ${selectedVoice} voice request failed or timed out`;
-    console.error("[Vexsa Voice] Gemini Aoede fallback triggered:", reason);
+    console.warn("[Vexsa Voice] Gemini Leda fallback triggered:", reason);
     const ok = speakWithFemaleGoogleFallback(
       cleanText,
       targetLocale,
@@ -2516,12 +2645,12 @@ export function speakWithRobotVoice(
 
   options.onLoadingChange?.(!cachedClip);
 
-  // Hard 5-second deadline before playback begins — falls back to female Google TTS + reports error
+  // Hard deadline before playback begins — falls back to female Google TTS + reports error
   const deadlineTimer = window.setTimeout(() => {
     if (myGeneration !== speakGeneration || hasNotifiedStart.value) return;
     timedOutBeforePlay = true;
     try {
-      controller.abort();
+      controller.abort(`Gemini ${selectedVoice} TTS timed out after ${TTS_TIMEOUT_MS}ms`);
     } catch {
       // Ignore abort errors
     }
@@ -2635,6 +2764,7 @@ export function speakWithRobotVoice(
       const alreadyRateLimited = lastGeminiFailure.startsWith("HTTP 429");
       if (
         !alreadyRateLimited &&
+        !controller.signal.aborted &&
         (streamOutcome === "use-html-audio" || streamOutcome === "failed") &&
         !timedOutBeforePlay
       ) {
@@ -2698,7 +2828,7 @@ export function speakWithRobotVoice(
         }
       }
 
-      // 4. Gemini Aoede failed -> fall back to female Google TTS + show error popup
+      // 4. Gemini Leda failed -> fall back to female Google TTS + show error popup
       clearDeadline();
       if (activeAbortController === controller) activeAbortController = null;
       if (myGeneration === speakGeneration) {
@@ -2716,7 +2846,7 @@ export function speakWithRobotVoice(
 }
 
 /**
- * Primary speech entry point defaulting to Google Gemini TTS voice "Aoede",
+ * Primary speech entry point defaulting to Google Gemini TTS voice "Leda",
  * with automatic female Google TTS fallback and error reporting.
  */
 export function speak(text: string, options: RobotSpeechOptions = {}): void {
@@ -2727,7 +2857,7 @@ export function speak(text: string, options: RobotSpeechOptions = {}): void {
 }
 
 /**
- * Speaks Vexsa's reply using Google Gemini TTS voice "Aoede" (default),
+ * Speaks Vexsa's reply using Google Gemini TTS voice "Leda" (default),
  * falling back to a female Google TTS voice if Gemini fails or times out.
  */
 export function speakWithSulafat(
