@@ -124,6 +124,15 @@ class MainActivity : AppCompatActivity() {
             VexsaWakeService.startService(this)
         }
 
+        val upgradePrefs = getSharedPreferences("vexsa_apk_upgrade", Context.MODE_PRIVATE)
+        val lastVersionCode = upgradePrefs.getInt("last_version_code", 0)
+        if (lastVersionCode != BuildConfig.VERSION_CODE) {
+            webView.clearCache(true)
+            webView.clearFormData()
+            ttsSpeaker.clearCachedAudio()
+            upgradePrefs.edit().putInt("last_version_code", BuildConfig.VERSION_CODE).apply()
+        }
+
         handleWakeIntent(intent)
         webView.loadUrl(BuildConfig.VEXSA_URL)
     }
@@ -244,6 +253,39 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 pageLoaded = true
+                val targetApkVersion = BuildConfig.VERSION_CODE
+                view?.evaluateJavascript(
+                    """
+                    (function(){
+                      try {
+                        var v = String($targetApkVersion);
+                        if (localStorage.getItem('vexsa_apk_cache_ver') !== v) {
+                          localStorage.setItem('vexsa_apk_cache_ver', v);
+                          localStorage.removeItem('vexsa_tts_voice_v1');
+                          localStorage.removeItem('vexsa_tts_voice_v2');
+                          localStorage.removeItem('vexsa_tts_voice_v3');
+                          localStorage.removeItem('vexsa_selected_voice_uri_v1');
+                          localStorage.setItem('vexsa_tts_voice_v4', 'Aoede');
+                          var tasks = [];
+                          if (window.caches && caches.keys) {
+                            tasks.push(caches.keys().then(function(keys){
+                              return Promise.all(keys.map(function(k){ return caches.delete(k); }));
+                            }));
+                          }
+                          if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+                            tasks.push(navigator.serviceWorker.getRegistrations().then(function(regs){
+                              return Promise.all(regs.map(function(r){ return r.unregister(); }));
+                            }));
+                          }
+                          if (tasks.length > 0) {
+                            Promise.all(tasks).finally(function(){ location.reload(); });
+                          }
+                        }
+                      } catch (e) {}
+                    })();
+                    """.trimIndent(),
+                    null
+                )
                 syncNativeStateToWebView(VexsaWakeService.isAlwaysOnSaved(this@MainActivity))
                 val queuedWake = pendingWakeCommand
                 if (queuedWake != null) {

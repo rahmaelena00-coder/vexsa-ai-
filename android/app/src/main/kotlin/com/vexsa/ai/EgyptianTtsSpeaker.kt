@@ -23,26 +23,27 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /**
- * Gemini TTS speaker defaulting to female Gemini voice "Leda".
+ * Gemini TTS speaker defaulting to female Gemini voice "Aoede".
  * Falls back to a female Google Android TextToSpeech voice if Gemini TTS fails or times out
  * so the assistant never stays silent.
  */
 class EgyptianTtsSpeaker(private val context: Context) {
     companion object {
-        const val DEFAULT_GEMINI_TTS_VOICE = "Leda"
+        const val DEFAULT_GEMINI_TTS_VOICE = "Aoede"
         const val DEFAULT_LANG_PREF = "auto"
         const val DEFAULT_PITCH = 1.0
         const val DEFAULT_RATE = 0.85
 
         private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
         private const val PREFS_NAME = "vexsa_tts_prefs"
-        private const val KEY_VOICE = "tts_voice_v3"
+        private const val KEY_VOICE = "tts_voice_v4"
         private const val KEY_LANG = "tts_lang"
 
         private val ALLOWED_VOICES = mapOf(
-            "leda" to "Leda",
+            "aoede" to "Aoede",
             "kore" to "Kore",
-            "zephyr" to "Zephyr"
+            "zephyr" to "Zephyr",
+            "leda" to "Leda"
         )
 
         private val ALLOWED_LANGS = setOf("auto", "ar-EG", "en-US", "fr-FR")
@@ -88,6 +89,13 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
         fun loadVoice(context: Context): String {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.contains("tts_voice_v3") || prefs.contains("tts_voice_v2") || prefs.contains("tts_voice_v1")) {
+                prefs.edit()
+                    .remove("tts_voice_v1")
+                    .remove("tts_voice_v2")
+                    .remove("tts_voice_v3")
+                    .apply()
+            }
             return normalizeVoice(prefs.getString(KEY_VOICE, DEFAULT_GEMINI_TTS_VOICE))
         }
 
@@ -418,15 +426,15 @@ class EgyptianTtsSpeaker(private val context: Context) {
             if (wavFile != null && wavFile.length() > 44L) {
                 playWavFile(wavFile, myGen, onComplete) {
                     if (myGen == playGeneration.get()) {
-                        onErrorCallback?.invoke("Gemini Leda audio decode failed — using Google voice")
+                        onErrorCallback?.invoke("Gemini Aoede audio decode failed — using Google voice")
                         speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
                     }
                 }
             } else {
-                // Gemini Leda failed or timed out -> fall back to female Google TTS so Vexsa never stays silent.
+                // Gemini Aoede failed or timed out -> fall back to female Google TTS so Vexsa never stays silent.
                 // Do not show 429 quota popups to the user.
                 if (lastHttpStatus != 429) {
-                    onErrorCallback?.invoke("Gemini Leda voice unavailable — using female Google TTS")
+                    onErrorCallback?.invoke("Gemini Aoede voice unavailable — using female Google TTS")
                 }
                 speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
             }
@@ -441,8 +449,10 @@ class EgyptianTtsSpeaker(private val context: Context) {
                 requestMethod = "POST"
                 connectTimeout = 9000
                 readTimeout = 9000
+                useCaches = false
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Cache-Control", "no-cache, no-store")
             }
             activeConnection = conn
 
@@ -461,6 +471,11 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
             lastHttpStatus = conn.responseCode
             if (lastHttpStatus != HttpURLConnection.HTTP_OK) {
+                return null
+            }
+
+            val contentType = conn.getHeaderField("Content-Type")?.lowercase(Locale.ROOT) ?: ""
+            if (contentType.contains("text/html") || contentType.contains("application/json")) {
                 return null
             }
 
@@ -563,6 +578,17 @@ class EgyptianTtsSpeaker(private val context: Context) {
                 fallbackTts?.stop()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    fun clearCachedAudio() {
+        try {
+            context.cacheDir?.listFiles()?.forEach { file ->
+                if (file.name.startsWith("vexsa_gemini_") && file.name.endsWith(".wav")) {
+                    file.delete()
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 

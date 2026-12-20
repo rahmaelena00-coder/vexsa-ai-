@@ -48,14 +48,14 @@ export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecogni
 
 export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export const DEFAULT_GEMINI_VOICE = "Leda";
+export const DEFAULT_GEMINI_VOICE = "Aoede";
 export const FIXED_MULTILINGUAL_VOICE = DEFAULT_GEMINI_VOICE;
 export const VOICE_PITCH = 1.0;
 export const VOICE_RATE = 0.85;
 export const ROBOT_VOICE_PITCH = 1.0;
 export const ROBOT_VOICE_RATE = 0.85;
 
-export const VOICE_STORAGE_KEY = "vexsa_tts_voice_v3";
+export const VOICE_STORAGE_KEY = "vexsa_tts_voice_v4";
 export const VOICE_CHANGED_EVENT = "vexsa-tts-voice-changed";
 export const SPEECH_LANG_STORAGE_KEY = "vexsa_speech_language_v1";
 export const VOICE_LANG_CHANGED_EVENT = "vexsa-speech-lang-changed";
@@ -67,9 +67,10 @@ export interface GeminiVoiceOption {
 }
 
 export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = [
-  { id: "Leda", label: "Leda" },
+  { id: "Aoede", label: "Aoede" },
   { id: "Kore", label: "Kore" },
   { id: "Zephyr", label: "Zephyr" },
+  { id: "Leda", label: "Leda" },
 ];
 
 export type SpeechLanguagePref = "auto" | "ar-EG" | "en-US" | "fr-FR";
@@ -575,9 +576,17 @@ function decodeAudioDataSafe(ctx: AudioContext, data: ArrayBuffer): Promise<Audi
 if (typeof window !== "undefined") {
   try {
     localStorage.removeItem(LEGACY_SAVED_VOICE_KEY);
+    localStorage.removeItem("vexsa_tts_voice_v1");
+    localStorage.removeItem("vexsa_tts_voice_v2");
+    localStorage.removeItem("vexsa_tts_voice_v3");
+    cachedSpeechClips.clear();
   } catch {
     // Ignore storage errors
   }
+}
+
+export function clearAllCachedSpeechAudio(): void {
+  cachedSpeechClips.clear();
 }
 
 export function normalizeGeminiVoice(raw?: string | null): string {
@@ -1583,6 +1592,20 @@ function isRateLimit429Error(message?: string | null): boolean {
   return /\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(message);
 }
 
+function sanitizeVoiceErrorMessage(raw: string, status?: number): string {
+  const trimmed = (raw || "").trim();
+  const isHtml = /<!doctype|<html|<head|<body|<script|<title|<style/i.test(trimmed);
+  if (!trimmed || isHtml) {
+    if (status === 502) return "Gemini voice server temporarily unavailable (HTTP 502)";
+    if (status === 503) return "Gemini voice service temporarily busy (HTTP 503)";
+    if (status === 504) return "Gemini voice request timed out (HTTP 504)";
+    if (status === 429) return "HTTP 429: Gemini voice rate limit reached";
+    return status ? `Voice service temporarily unavailable (HTTP ${status})` : "Voice service temporarily unavailable";
+  }
+  const clean = trimmed.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return clean ? clean.slice(0, 220) : "Voice service temporarily unavailable";
+}
+
 function waitCancelable(ms: number, myGeneration: number): Promise<boolean> {
   return new Promise((resolve) => {
     const id = window.setTimeout(() => {
@@ -1662,13 +1685,16 @@ function makeClipKey(
   pitch: number,
   rate: number
 ): string {
-  return `${voiceName}|${targetLocale}|${pitch}|${rate}|${sentence}`;
+  return `v5|${voiceName}|${targetLocale}|${pitch}|${rate}|${sentence}`;
 }
 
 async function readHttpErrorDetail(res: Response): Promise<string> {
   try {
+    const contentType = (res.headers.get("Content-Type") || "").toLowerCase();
     const raw = (await res.text()).trim();
-    if (!raw) return `HTTP ${res.status}`;
+    if (!raw || contentType.includes("text/html") || /<!doctype|<html|<head|<body/i.test(raw)) {
+      return sanitizeVoiceErrorMessage("", res.status);
+    }
     try {
       const parsed = JSON.parse(raw) as { error?: unknown; message?: unknown };
       const msg =
@@ -1677,12 +1703,12 @@ async function readHttpErrorDetail(res: Response): Promise<string> {
           : typeof parsed?.message === "string"
             ? parsed.message
             : raw;
-      return `HTTP ${res.status}: ${msg.slice(0, 220)}`;
+      return `HTTP ${res.status}: ${sanitizeVoiceErrorMessage(msg, res.status)}`;
     } catch {
-      return `HTTP ${res.status}: ${raw.slice(0, 220)}`;
+      return `HTTP ${res.status}: ${sanitizeVoiceErrorMessage(raw, res.status)}`;
     }
   } catch {
-    return `HTTP ${res.status}`;
+    return sanitizeVoiceErrorMessage("", res.status);
   }
 }
 
@@ -2329,7 +2355,7 @@ function speakWithFemaleGoogleFallback(
       const started = nativeBridge.speakFallbackTts(text, targetLocale);
       if (started) {
         if (geminiFailureReason && !isRateLimit429Error(geminiFailureReason)) {
-          options.onGeminiError?.(geminiFailureReason);
+          options.onGeminiError?.(sanitizeVoiceErrorMessage(geminiFailureReason));
         }
         options.onLoadingChange?.(false);
         options.onStart?.();
@@ -2433,7 +2459,7 @@ function speakWithFemaleGoogleFallback(
         startCheckTimer = null;
       }
       if (geminiFailureReason && !isGeminiRateLimited) {
-        options.onGeminiError?.(geminiFailureReason);
+        options.onGeminiError?.(sanitizeVoiceErrorMessage(geminiFailureReason));
       }
       options.onLoadingChange?.(false);
       options.onStart?.();
@@ -2452,7 +2478,7 @@ function speakWithFemaleGoogleFallback(
     };
 
     if (geminiFailureReason && !isGeminiRateLimited) {
-      options.onGeminiError?.(geminiFailureReason);
+      options.onGeminiError?.(sanitizeVoiceErrorMessage(geminiFailureReason));
     }
 
     const maxWaitMs = Math.min(30_000, Math.max(5500, safeFallbackText.length * 140));
@@ -2628,11 +2654,14 @@ export function speakWithRobotVoice(
       return false;
     }
     fallbackTriggered = true;
-    const reason =
+    const rawReason =
       reasonOverride ||
       lastGeminiFailure ||
       `Gemini ${selectedVoice} voice request failed or timed out`;
-    console.warn("[Vexsa Voice] Gemini Leda fallback triggered:", reason);
+    const reason = isRateLimit429Error(rawReason)
+      ? rawReason
+      : sanitizeVoiceErrorMessage(rawReason);
+    console.warn("[Vexsa Voice] Gemini Aoede fallback triggered:", reason);
     const ok = speakWithFemaleGoogleFallback(
       cleanText,
       targetLocale,

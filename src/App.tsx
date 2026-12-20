@@ -1582,7 +1582,7 @@ export default function App() {
       try {
         speak(clean, {
           lang: targetLocale,
-          voice: selectedVoiceRef.current || "Leda",
+          voice: selectedVoiceRef.current || "Aoede",
           userText: userPromptText,
           pitch: ROBOT_VOICE_PITCH,
           rate: ROBOT_VOICE_RATE,
@@ -1611,20 +1611,26 @@ export default function App() {
             nativeBridge?.resumeWakeMic?.();
           },
           onGeminiError: (message) => {
-            console.warn("[Vexsa Speaker] Gemini Leda TTS notice:", message);
-            if (!/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(message)) {
-              setSpeechError(message);
+            const cleanMsg = /<!doctype|<html|<head|<body|<script/i.test(message)
+              ? "Gemini Aoede voice unavailable — using female fallback voice."
+              : message.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+            console.warn("[Vexsa Speaker] Gemini Aoede TTS notice:", cleanMsg);
+            if (cleanMsg && !/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(cleanMsg)) {
+              setSpeechError(cleanMsg);
             }
           },
           onError: (message) => {
-            console.warn("[Vexsa Speaker] TTS playback notice:", message);
+            const cleanMsg = /<!doctype|<html|<head|<body|<script/i.test(message)
+              ? "Gemini Aoede voice unavailable — using female fallback voice."
+              : message.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+            console.warn("[Vexsa Speaker] TTS playback notice:", cleanMsg);
             isSpeakingRef.current = false;
             isVoiceLoadingRef.current = false;
             lastSpeechEndedAtRef.current = Date.now();
             setIsVoiceLoading(false);
             setIsRobotSpeaking(false);
-            if (!/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(message)) {
-              setSpeechError(message);
+            if (cleanMsg && !/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(cleanMsg)) {
+              setSpeechError(cleanMsg);
             }
             wakeControllerRef.current?.nudgeResume();
             nativeBridge?.resumeWakeMic?.();
@@ -1707,9 +1713,12 @@ export default function App() {
       __vexsaNativeTtsError?: (msg: string) => void;
     };
     win.__vexsaNativeTtsError = (msg: string) => {
-      console.warn("[Vexsa Android TTS]", msg);
-      if (!/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(msg)) {
-        setSpeechError(msg);
+      const cleanMsg = /<!doctype|<html|<head|<body|<script/i.test(msg)
+        ? "Gemini Aoede voice unavailable — using female Google TTS."
+        : msg.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      console.warn("[Vexsa Android TTS]", cleanMsg);
+      if (cleanMsg && !/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(cleanMsg)) {
+        setSpeechError(cleanMsg);
       }
     };
     warmupSulafatVoice();
@@ -4803,10 +4812,10 @@ export default function App() {
           <div className="flex-1 min-w-0 text-xs sm:text-sm leading-snug">
             <div className="font-bold text-red-600 dark:text-red-400 mb-0.5">
               {language === "ar"
-                ? "مشكلة في صوت Gemini (Leda)"
+                ? "مشكلة في صوت Gemini (Aoede)"
                 : language === "fr"
-                  ? "Erreur vocale Gemini (Leda)"
-                  : "Gemini Voice (Leda) Error"}
+                  ? "Erreur vocale Gemini (Aoede)"
+                  : "Gemini Voice (Aoede) Error"}
             </div>
             <p className="w-muted break-words">{speechError}</p>
             <div className="mt-2 flex items-center gap-2">
