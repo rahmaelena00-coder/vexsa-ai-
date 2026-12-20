@@ -1578,6 +1578,11 @@ function isRetryableTtsStatus(status: number): boolean {
   return status === 408 || status === 429 || status >= 500;
 }
 
+function isRateLimit429Error(message?: string | null): boolean {
+  if (!message) return false;
+  return /\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(message);
+}
+
 function waitCancelable(ms: number, myGeneration: number): Promise<boolean> {
   return new Promise((resolve) => {
     const id = window.setTimeout(() => {
@@ -2323,7 +2328,7 @@ function speakWithFemaleGoogleFallback(
       nativeBridge.ensureAudioUnmuted?.();
       const started = nativeBridge.speakFallbackTts(text, targetLocale);
       if (started) {
-        if (geminiFailureReason) {
+        if (geminiFailureReason && !isRateLimit429Error(geminiFailureReason)) {
           options.onGeminiError?.(geminiFailureReason);
         }
         options.onLoadingChange?.(false);
@@ -2418,6 +2423,8 @@ function speakWithFemaleGoogleFallback(
       }
     };
 
+    const isGeminiRateLimited = isRateLimit429Error(geminiFailureReason);
+
     const markStarted = () => {
       if (started || finished || myGeneration !== speakGeneration) return;
       started = true;
@@ -2425,7 +2432,7 @@ function speakWithFemaleGoogleFallback(
         window.clearTimeout(startCheckTimer);
         startCheckTimer = null;
       }
-      if (geminiFailureReason) {
+      if (geminiFailureReason && !isGeminiRateLimited) {
         options.onGeminiError?.(geminiFailureReason);
       }
       options.onLoadingChange?.(false);
@@ -2444,7 +2451,7 @@ function speakWithFemaleGoogleFallback(
       robotSpeechTimers.push(pulseTimer);
     };
 
-    if (geminiFailureReason) {
+    if (geminiFailureReason && !isGeminiRateLimited) {
       options.onGeminiError?.(geminiFailureReason);
     }
 
@@ -2488,9 +2495,10 @@ function speakWithFemaleGoogleFallback(
           robotSpeechTimers.push(retryId);
           return;
         }
-        const combined = geminiFailureReason
-          ? `${geminiFailureReason} — Browser TTS unavailable (${code})`
-          : `Browser Google TTS unavailable (${code})`;
+        const combined =
+          geminiFailureReason && !isGeminiRateLimited
+            ? `${geminiFailureReason} — Browser TTS unavailable (${code})`
+            : `Browser Google TTS unavailable (${code})`;
         cleanup(false, combined);
       };
 
@@ -2514,7 +2522,7 @@ function speakWithFemaleGoogleFallback(
           }
           cleanup(
             false,
-            geminiFailureReason
+            geminiFailureReason && !isGeminiRateLimited
               ? `${geminiFailureReason} — No browser TTS voice output available`
               : "Browser voice synthesis produced no audio output"
           );
@@ -2637,7 +2645,9 @@ export function speakWithRobotVoice(
       options.onLoadingChange?.(false);
       emitMouthLevel(0);
       options.onAmplitude?.(0);
-      options.onError?.(reason);
+      if (!isRateLimit429Error(reason)) {
+        options.onError?.(reason);
+      }
       options.onEnd?.(false);
     }
     return ok;
@@ -2761,7 +2771,7 @@ export function speakWithRobotVoice(
       }
 
       // 3. Unary HTMLAudioElement fallback if streaming wasn't available or failed (skip duplicate 429 wait if already 429)
-      const alreadyRateLimited = lastGeminiFailure.startsWith("HTTP 429");
+      const alreadyRateLimited = isRateLimit429Error(lastGeminiFailure);
       if (
         !alreadyRateLimited &&
         !controller.signal.aborted &&

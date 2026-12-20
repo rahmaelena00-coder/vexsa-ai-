@@ -1541,6 +1541,68 @@ function getTextKeyCandidates(): Array<{ apiKey: string; source: string }> {
   return getGeminiKeyCandidates();
 }
 
+type GeminiApiChannel = "text" | "tts" | "image";
+const GEMINI_KEY_ROTATION_COOLDOWN_MS = 60 * 1000;
+const geminiChannelActiveKeyIndex = new Map<GeminiApiChannel, number>();
+const geminiChannelKeyCooldownUntil = new Map<string, number>();
+
+function isQuotaOrRateLimitError(err: unknown): boolean {
+  const raw = extractRealGeminiError(err).toLowerCase();
+  const status = (err as { status?: unknown })?.status;
+  return (
+    status === 429 ||
+    raw.includes("429") ||
+    raw.includes("resource_exhausted") ||
+    raw.includes("quota") ||
+    raw.includes("rate limit") ||
+    raw.includes("too many requests") ||
+    raw.includes("limit: 0")
+  );
+}
+
+function getRotatedGeminiKeyCandidates(
+  channel: GeminiApiChannel
+): Array<{ apiKey: string; source: string }> {
+  const all = getGeminiKeyCandidates();
+  if (all.length <= 1) return all;
+
+  const startIdx = (geminiChannelActiveKeyIndex.get(channel) ?? 0) % all.length;
+  const rotated: Array<{ apiKey: string; source: string }> = [];
+  for (let i = 0; i < all.length; i++) {
+    rotated.push(all[(startIdx + i) % all.length]);
+  }
+
+  const now = Date.now();
+  const healthy = rotated.filter(
+    (entry) => (geminiChannelKeyCooldownUntil.get(`${channel}:${entry.source}`) ?? 0) <= now
+  );
+  const coolingDown = rotated.filter(
+    (entry) => (geminiChannelKeyCooldownUntil.get(`${channel}:${entry.source}`) ?? 0) > now
+  );
+  return [...healthy, ...coolingDown];
+}
+
+function markGeminiKeyRateLimited(
+  channel: GeminiApiChannel,
+  source: string,
+  allCandidates: Array<{ apiKey: string; source: string }>
+): void {
+  geminiChannelKeyCooldownUntil.set(
+    `${channel}:${source}`,
+    Date.now() + GEMINI_KEY_ROTATION_COOLDOWN_MS
+  );
+  const canonical = getGeminiKeyCandidates();
+  if (canonical.length > 1) {
+    const failedIdx = canonical.findIndex((c) => c.source === source);
+    if (failedIdx >= 0) {
+      geminiChannelActiveKeyIndex.set(channel, (failedIdx + 1) % canonical.length);
+    } else if (allCandidates.length > 1) {
+      const current = geminiChannelActiveKeyIndex.get(channel) ?? 0;
+      geminiChannelActiveKeyIndex.set(channel, (current + 1) % canonical.length);
+    }
+  }
+}
+
 const GEMINI_TEXT_TIMEOUT_MS = 15_000;
 const GEMINI_IMAGE_TIMEOUT_MS = 45_000;
 const GEMINI_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
@@ -1637,8 +1699,12 @@ async function executeWithKeyAndModelFallback<T>(
   shouldAbortImmediately?: () => boolean
 ): Promise<{ result: T; model: TextModelId; source: string }> {
   let lastErr: unknown;
+  const rotatedCandidates =
+    candidates.length > 1 ? getRotatedGeminiKeyCandidates("text") : candidates;
 
-  for (const candidate of candidates) {
+  for (let keyIdx = 0; keyIdx < rotatedCandidates.length; keyIdx++) {
+    const candidate = rotatedCandidates[keyIdx];
+    const hasRemainingKey = keyIdx + 1 < rotatedCandidates.length;
     const ai = createGeminiClient(candidate.apiKey, GEMINI_TEXT_TIMEOUT_MS);
     const unavailableForKey = new Set<TextModelId>();
     let transientRetries = 0;
@@ -1674,7 +1740,14 @@ async function executeWithKeyAndModelFallback<T>(
         if (!isFallbackEligibleTextError(err)) {
           break;
         }
-        if (is503OrTransientUnavailable(err)) {
+        if (isQuotaOrRateLimitError(err)) {
+          markGeminiKeyRateLimited("text", candidate.source, rotatedCandidates);
+          if (hasRemainingKey) {
+            console.warn(`[${label}] Key ${candidate.source} hit 429 quota; rotating to next API key.`);
+            break;
+          }
+          unavailableForKey.add(model);
+        } else if (is503OrTransientUnavailable(err)) {
           if (transientRetries >= GEMINI_RETRY_DELAYS_MS.length) {
             break;
           }
@@ -2834,16 +2907,21 @@ async function generateImageWithGemini(
     "gemini-nano-banana-2.1",
     "gemini-3-pro-image",
   ];
-  const keyCandidates = getImageKeyCandidates();
-  const keysToTry =
+  const keyCandidates = getRotatedGeminiKeyCandidates("image");
+  const candidateList =
     keyCandidates.length > 0
-      ? keyCandidates.map((k) => k.apiKey)
-      : [undefined];
+      ? keyCandidates
+      : [{ apiKey: undefined as unknown as string, source: "default" }];
 
   let lastError: unknown;
-  for (const apiKey of keysToTry) {
+  for (let keyIdx = 0; keyIdx < candidateList.length; keyIdx++) {
+    const candidate = candidateList[keyIdx];
+    const hasNextKey = keyIdx + 1 < candidateList.length;
+    const apiKey = candidate.apiKey;
     let retriesOn503 = 0;
+    let rotateToNextKey = false;
     for (const model of models) {
+      if (rotateToNextKey) break;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const useConfig = attempt === 0;
@@ -2858,6 +2936,14 @@ async function generateImageWithGemini(
         } catch (err) {
           lastError = err;
           const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+          if (isQuotaOrRateLimitError(err)) {
+            markGeminiKeyRateLimited("image", candidate.source, candidateList);
+            if (hasNextKey) {
+              console.warn(`[image] Key ${candidate.source} hit 429 quota; rotating to next API key.`);
+              rotateToNextKey = true;
+            }
+            break;
+          }
           if (isNonRetryableQuotaOrKeyError(err)) {
             break;
           }
@@ -4531,7 +4617,7 @@ export function createApiApp(): express.Express {
 
   // Zero-quota singleton client warm-up called once when the page opens
   app.get("/api/tts/warmup", (_req, res) => {
-    const candidates = getGeminiKeyCandidates();
+    const candidates = getRotatedGeminiKeyCandidates("tts");
     const now = Date.now();
     let activeModel: string = GEMINI_TTS_MODELS[0];
     if (candidates.length > 0) {
@@ -4594,7 +4680,7 @@ export function createApiApp(): express.Express {
       }
     });
 
-    const candidates = getGeminiKeyCandidates();
+    const candidates = getRotatedGeminiKeyCandidates("tts");
     const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, selectedVoice);
     let lastErrorMessage = "Gemini voice streaming failed.";
     let lastStatus = 502;
@@ -4703,7 +4789,12 @@ export function createApiApp(): express.Express {
           if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
             lastStatus = 429;
             geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
-            console.warn(`[tts:stream] Gemini ${modelName} quota reached (${candidate.source}), switching fallback.`);
+            markGeminiKeyRateLimited("tts", candidate.source, candidates);
+            console.warn(`[tts:stream] Gemini ${modelName} quota reached (${candidate.source}), rotating key/fallback.`);
+            if (candidates.length > 1) {
+              keyInvalid = true;
+              break;
+            }
             continue;
           }
           if (
@@ -4773,7 +4864,7 @@ export function createApiApp(): express.Express {
       }
     });
 
-    const candidates = getGeminiKeyCandidates();
+    const candidates = getRotatedGeminiKeyCandidates("tts");
     const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, selectedVoice);
     let lastErrorMessage = "Gemini voice synthesis failed.";
     let lastStatus = 502;
@@ -4855,7 +4946,11 @@ export function createApiApp(): express.Express {
             if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
               lastStatus = 429;
               geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
-              console.warn(`[tts] Gemini ${modelName} quota reached (${candidate.source}), switching fallback.`);
+              markGeminiKeyRateLimited("tts", candidate.source, candidates);
+              console.warn(`[tts] Gemini ${modelName} quota reached (${candidate.source}), rotating key/fallback.`);
+              if (candidates.length > 1) {
+                keyInvalid = true;
+              }
               break;
             }
             if (

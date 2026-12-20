@@ -391,6 +391,8 @@ class EgyptianTtsSpeaker(private val context: Context) {
         else slice.substringBeforeLast(' ', slice).trim()
     }
 
+    @Volatile private var lastHttpStatus: Int = 0
+
     fun speak(text: String, onComplete: (() -> Unit)? = null) {
         val clean = sanitizeForSpeech(text)
         if (clean.isEmpty()) {
@@ -406,6 +408,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
         val targetLang = resolveSpeechLocale(context)
 
         executor.execute {
+            lastHttpStatus = 0
             val wavFile = fetchGeminiWav(clean, selectedVoice, targetLang)
             if (myGen != playGeneration.get()) {
                 wavFile?.delete()
@@ -420,8 +423,11 @@ class EgyptianTtsSpeaker(private val context: Context) {
                     }
                 }
             } else {
-                // Gemini Leda failed or timed out -> report error & fall back to female Google TTS so Vexsa never stays silent
-                onErrorCallback?.invoke("Gemini Leda voice unavailable — using female Google TTS")
+                // Gemini Leda failed or timed out -> fall back to female Google TTS so Vexsa never stays silent.
+                // Do not show 429 quota popups to the user.
+                if (lastHttpStatus != 429) {
+                    onErrorCallback?.invoke("Gemini Leda voice unavailable — using female Google TTS")
+                }
                 speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
             }
         }
@@ -433,8 +439,8 @@ class EgyptianTtsSpeaker(private val context: Context) {
             val endpoint = URL("${BuildConfig.VEXSA_URL.trimEnd('/')}/api/tts")
             conn = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 5000
-                readTimeout = 5000
+                connectTimeout = 9000
+                readTimeout = 9000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             }
@@ -453,12 +459,14 @@ class EgyptianTtsSpeaker(private val context: Context) {
                 os.flush()
             }
 
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+            lastHttpStatus = conn.responseCode
+            if (lastHttpStatus != HttpURLConnection.HTTP_OK) {
                 return null
             }
 
             val returnedVoice = conn.getHeaderField("X-TTS-Voice")?.trim()
-            if (!returnedVoice.isNullOrEmpty() && !returnedVoice.equals(voice, ignoreCase = true)) {
+            val validVoices = setOf("leda", "kore", "zephyr", "callirrhoe", "aoede")
+            if (!returnedVoice.isNullOrEmpty() && !returnedVoice.equals(voice, ignoreCase = true) && returnedVoice.lowercase(Locale.ROOT) !in validVoices) {
                 return null
             }
 

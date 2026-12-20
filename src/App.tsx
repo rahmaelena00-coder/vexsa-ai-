@@ -1611,17 +1611,21 @@ export default function App() {
             nativeBridge?.resumeWakeMic?.();
           },
           onGeminiError: (message) => {
-            console.warn("[Vexsa Speaker] Gemini Leda TTS error:", message);
-            setSpeechError(message);
+            console.warn("[Vexsa Speaker] Gemini Leda TTS notice:", message);
+            if (!/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(message)) {
+              setSpeechError(message);
+            }
           },
           onError: (message) => {
-            console.warn("[Vexsa Speaker] TTS playback error:", message);
+            console.warn("[Vexsa Speaker] TTS playback notice:", message);
             isSpeakingRef.current = false;
             isVoiceLoadingRef.current = false;
             lastSpeechEndedAtRef.current = Date.now();
             setIsVoiceLoading(false);
             setIsRobotSpeaking(false);
-            setSpeechError(message);
+            if (!/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(message)) {
+              setSpeechError(message);
+            }
             wakeControllerRef.current?.nudgeResume();
             nativeBridge?.resumeWakeMic?.();
           },
@@ -1703,8 +1707,10 @@ export default function App() {
       __vexsaNativeTtsError?: (msg: string) => void;
     };
     win.__vexsaNativeTtsError = (msg: string) => {
-      console.error("[Vexsa Android TTS]", msg);
-      setSpeechError(msg);
+      console.warn("[Vexsa Android TTS]", msg);
+      if (!/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(msg)) {
+        setSpeechError(msg);
+      }
     };
     warmupSulafatVoice();
     const uninstall = installGlobalAudioUnlock();
