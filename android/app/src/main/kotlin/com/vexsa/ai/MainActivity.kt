@@ -507,6 +507,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun playGeminiWavBase64(base64Wav: String): Boolean {
+            return try {
+                ttsSpeaker.playGeminiWavBase64(base64Wav)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
         fun stopNativeSpeech() {
             ttsSpeaker.stop()
         }

@@ -1852,6 +1852,153 @@ function fetchSulafatSentenceOnce(
   })();
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(parts.join(""));
+}
+
+function getWavDurationMs(buffer: ArrayBuffer): number {
+  if (buffer.byteLength > 44) {
+    const view = new DataView(buffer);
+    const riff = String.fromCharCode(
+      view.getUint8(0),
+      view.getUint8(1),
+      view.getUint8(2),
+      view.getUint8(3)
+    );
+    if (riff === "RIFF") {
+      const byteRate = view.getUint32(28, true);
+      if (byteRate > 0) {
+        return Math.max(400, Math.ceil(((buffer.byteLength - 44) / byteRate) * 1000));
+      }
+    }
+  }
+  return 4000;
+}
+
+function tryPlayGeminiWavViaAndroidNative(
+  clip: CachedSpeechClip,
+  words: string[],
+  myGeneration: number,
+  isFirstSentence: boolean,
+  options: RobotSpeechOptions,
+  hasNotifiedStart: { value: boolean }
+): Promise<"ended" | "failed" | "cancelled"> {
+  if (typeof window === "undefined" || myGeneration !== speakGeneration) {
+    return Promise.resolve("cancelled");
+  }
+  const nativeBridge = (window as unknown as {
+    VexsaAndroid?: {
+      isNativeAndroid?: () => boolean;
+      ensureAudioUnmuted?: () => void;
+      playGeminiWavBase64?: (base64Wav: string) => boolean;
+    };
+  }).VexsaAndroid;
+  const isApp = Boolean(
+    nativeBridge?.isNativeAndroid?.() || /VexsaAndroidApp/i.test(navigator.userAgent || "")
+  );
+  if (!isApp || typeof nativeBridge?.playGeminiWavBase64 !== "function") {
+    return Promise.resolve("failed");
+  }
+  try {
+    nativeBridge.ensureAudioUnmuted?.();
+    const b64 = arrayBufferToBase64(clip.buffer);
+    const ok = nativeBridge.playGeminiWavBase64(b64);
+    if (!ok) {
+      return Promise.resolve("failed");
+    }
+  } catch (err) {
+    console.warn("[Vexsa Voice] playGeminiWavBase64 failed:", err);
+    return Promise.resolve("failed");
+  }
+
+  return new Promise((resolve) => {
+    const durationMs = getWavDurationMs(clip.buffer);
+    const durationSec = durationMs / 1000;
+    const startedAt = performance.now();
+    const wordEndFractions = buildWordEndFractions(words, clip.envelope);
+    let lastWordIdx = -1;
+    let lastSyllablePeak = 0;
+    let finished = false;
+
+    options.onLoadingChange?.(false);
+    if (!hasNotifiedStart.value || isFirstSentence) {
+      hasNotifiedStart.value = true;
+      options.onStart?.();
+    }
+    if (words.length > 0) {
+      lastWordIdx = 0;
+      options.onWordProgress?.(0, words);
+    }
+
+    const finish = (completed: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearLipSyncLoop();
+      emitMouthLevel(0);
+      options.onAmplitude?.(0);
+      if (completed && words.length > 0) {
+        options.onWordProgress?.(words.length - 1, words);
+      }
+      resolve(completed ? "ended" : "cancelled");
+    };
+
+    const tick = () => {
+      if (finished || myGeneration !== speakGeneration) {
+        finish(false);
+        return;
+      }
+      const elapsedSec = (performance.now() - startedAt) / 1000;
+      if (elapsedSec >= durationSec) {
+        finish(true);
+        return;
+      }
+      if (clip.envelope.length > 0) {
+        const sampled = sampleVisemeFrame(
+          clip.envelope,
+          clip.visemes,
+          elapsedSec,
+          SPEECH_ENVELOPE_FPS
+        );
+        emitMouthLevel(sampled.level, sampled.viseme);
+        options.onAmplitude?.(sampled.level);
+        const now = performance.now();
+        if (sampled.level > 0.42 && now - lastSyllablePeak > 150) {
+          lastSyllablePeak = now;
+          options.onBoundary?.();
+        }
+      }
+      if (words.length > 0 && durationSec > 0) {
+        const progress = Math.min(1, Math.max(0, elapsedSec / durationSec));
+        let idx = wordEndFractions.length - 1;
+        for (let i = 0; i < wordEndFractions.length; i++) {
+          if (progress <= wordEndFractions[i]) {
+            idx = i;
+            break;
+          }
+        }
+        if (idx !== lastWordIdx) {
+          lastWordIdx = idx;
+          options.onWordProgress?.(idx, words);
+        }
+      }
+      activeLipSyncRaf = window.requestAnimationFrame(tick);
+    };
+    activeLipSyncRaf = window.requestAnimationFrame(tick);
+
+    const endTimer = window.setTimeout(
+      () => finish(myGeneration === speakGeneration),
+      durationMs + 120
+    );
+    robotSpeechTimers.push(endTimer);
+  });
+}
+
 function playSingleClipPromise(
   clip: CachedSpeechClip,
   words: string[],
@@ -2381,7 +2528,7 @@ function speakWithFemaleGoogleFallback(
       nativeBridge.ensureAudioUnmuted?.();
       const started = nativeBridge.speakFallbackTts(text, targetLocale);
       if (started) {
-        if (geminiFailureReason && !isRateLimit429Error(geminiFailureReason)) {
+        if (geminiFailureReason) {
           options.onGeminiError?.(sanitizeVoiceErrorMessage(geminiFailureReason));
         }
         options.onLoadingChange?.(false);
@@ -2476,8 +2623,6 @@ function speakWithFemaleGoogleFallback(
       }
     };
 
-    const isGeminiRateLimited = isRateLimit429Error(geminiFailureReason);
-
     const markStarted = () => {
       if (started || finished || myGeneration !== speakGeneration) return;
       started = true;
@@ -2485,7 +2630,7 @@ function speakWithFemaleGoogleFallback(
         window.clearTimeout(startCheckTimer);
         startCheckTimer = null;
       }
-      if (geminiFailureReason && !isGeminiRateLimited) {
+      if (geminiFailureReason) {
         options.onGeminiError?.(sanitizeVoiceErrorMessage(geminiFailureReason));
       }
       options.onLoadingChange?.(false);
@@ -2504,7 +2649,7 @@ function speakWithFemaleGoogleFallback(
       robotSpeechTimers.push(pulseTimer);
     };
 
-    if (geminiFailureReason && !isGeminiRateLimited) {
+    if (geminiFailureReason) {
       options.onGeminiError?.(sanitizeVoiceErrorMessage(geminiFailureReason));
     }
 
@@ -2548,10 +2693,9 @@ function speakWithFemaleGoogleFallback(
           robotSpeechTimers.push(retryId);
           return;
         }
-        const combined =
-          geminiFailureReason && !isGeminiRateLimited
-            ? `${geminiFailureReason} — Browser TTS unavailable (${code})`
-            : `Browser Google TTS unavailable (${code})`;
+        const combined = geminiFailureReason
+          ? `${sanitizeVoiceErrorMessage(geminiFailureReason)} — Browser TTS unavailable (${code})`
+          : `Browser Google TTS unavailable (${code})`;
         cleanup(false, combined);
       };
 
@@ -2575,8 +2719,8 @@ function speakWithFemaleGoogleFallback(
           }
           cleanup(
             false,
-            geminiFailureReason && !isGeminiRateLimited
-              ? `${geminiFailureReason} — No browser TTS voice output available`
+            geminiFailureReason
+              ? `${sanitizeVoiceErrorMessage(geminiFailureReason)} — No browser TTS voice output available`
               : "Browser voice synthesis produced no audio output"
           );
         }, 1100);
@@ -2685,11 +2829,9 @@ export function speakWithRobotVoice(
       reasonOverride ||
       lastGeminiFailure ||
       `Gemini ${selectedVoice} voice request failed or timed out`;
-    const reason = isRateLimit429Error(rawReason)
-      ? rawReason
-      : sanitizeVoiceErrorMessage(rawReason);
+    const reason = sanitizeVoiceErrorMessage(rawReason);
     if (isRateLimit429Error(reason)) {
-      console.error("[Vexsa Voice] Gemini Aoede 429 quota exhausted (switching to fallback):", reason);
+      console.error("[Vexsa Voice] Gemini Aoede 429 quota exhausted:", reason);
     } else {
       console.warn("[Vexsa Voice] Gemini Aoede fallback triggered:", reason);
     }
@@ -2705,9 +2847,7 @@ export function speakWithRobotVoice(
       options.onLoadingChange?.(false);
       emitMouthLevel(0);
       options.onAmplitude?.(0);
-      if (!isRateLimit429Error(reason)) {
-        options.onError?.(reason);
-      }
+      options.onError?.(reason);
       options.onEnd?.(false);
     }
     return ok;
@@ -2741,10 +2881,34 @@ export function speakWithRobotVoice(
 
   void (async () => {
     try {
-      // 1. Instant replay from small raw-buffer cache (creates a short-lived blob URL revoked after play)
+      // 1. Instant replay from small raw-buffer cache (native MediaPlayer/AudioTrack on Android APK, blob URL on web)
       if (cachedClip) {
         clearDeadline();
         options.onLoadingChange?.(false);
+        const nativeOutcome = await tryPlayGeminiWavViaAndroidNative(
+          cachedClip,
+          words,
+          myGeneration,
+          true,
+          {
+            ...options,
+            onStart: () => {
+              clearDeadline();
+              options.onStart?.();
+            },
+          },
+          hasNotifiedStart
+        );
+        if (nativeOutcome !== "failed") {
+          if (activeAbortController === controller) activeAbortController = null;
+          if (myGeneration === speakGeneration) {
+            options.onLoadingChange?.(false);
+            emitMouthLevel(0);
+            options.onAmplitude?.(0);
+            options.onEnd?.(nativeOutcome === "ended");
+          }
+          return;
+        }
         const outcome = await playSingleClipPromise(
           cachedClip,
           words,
@@ -2865,6 +3029,30 @@ export function speakWithRobotVoice(
         if (unary.clip) {
           clearDeadline();
           options.onLoadingChange?.(false);
+          const nativeOutcome = await tryPlayGeminiWavViaAndroidNative(
+            unary.clip,
+            words,
+            myGeneration,
+            true,
+            {
+              ...options,
+              onStart: () => {
+                clearDeadline();
+                options.onStart?.();
+              },
+            },
+            hasNotifiedStart
+          );
+          if (nativeOutcome !== "failed") {
+            if (activeAbortController === controller) activeAbortController = null;
+            if (myGeneration === speakGeneration) {
+              options.onLoadingChange?.(false);
+              emitMouthLevel(0);
+              options.onAmplitude?.(0);
+              options.onEnd?.(nativeOutcome === "ended");
+            }
+            return;
+          }
           const outcome = await playSingleClipPromise(
             unary.clip,
             words,

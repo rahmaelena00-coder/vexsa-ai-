@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { VEXSA_COVER_IMAGE_URL } from "./SplashCoverView";
 
-export const VEXSA_APK_VERSION = "1.0.9";
+export const VEXSA_APK_VERSION = "1.0.10";
 export const VEXSA_APK_DOWNLOAD_URL =
   `https://github.com/rahmaelena00-coder/vexsa-ai-/releases/download/v${VEXSA_APK_VERSION}/vexsa-ai-v${VEXSA_APK_VERSION}.apk`;
 const VEXSA_APK_LATEST_FALLBACK_URL =

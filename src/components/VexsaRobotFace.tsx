@@ -1,7 +1,7 @@
 import React from "react";
 import { Language } from "../types";
 import { UI_TRANSLATIONS } from "../i18n";
-import { Loader2, Volume2, VolumeX } from "lucide-react";
+import { Loader2, Square, Volume2 } from "lucide-react";
 import { TalkingAvatarCanvas, VEXSA_AVATAR_SRC } from "./TalkingAvatarCanvas";
 
 export { VEXSA_AVATAR_SRC };
@@ -80,7 +80,7 @@ export const VexsaRobotFace: React.FC<VexsaRobotFaceProps> = ({
             </>
           ) : isSpeaking ? (
             <>
-              <VolumeX className="w-3.5 h-3.5 text-red-500 shrink-0" />
+              <Square className="w-3.5 h-3.5 fill-current text-red-500 shrink-0" />
               <span>{t.stopVoiceBtnLabel}</span>
             </>
           ) : (

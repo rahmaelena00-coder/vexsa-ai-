@@ -199,9 +199,10 @@ const AUTH_TOKEN_STORAGE_KEY = "wameed_auth_token_v1";
 const IMAGE_COUNT_STORAGE_KEY = "wameed_image_count";
 const IMAGE_MONTH_STORAGE_KEY = "wameed_image_month";
 const VISITOR_ID_STORAGE_KEY = "wameed_visitor_id";
-const VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v3";
+const VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v4";
 const LEGACY_VOICE_REPLY_STORAGE_KEY = "vexsa_voice_reply_enabled_v1";
 const LEGACY_VOICE_REPLY_STORAGE_KEY_V2 = "vexsa_voice_reply_enabled_v2";
+const LEGACY_VOICE_REPLY_STORAGE_KEY_V3 = "vexsa_voice_reply_enabled_v3";
 const MAX_MONTHLY_IMAGES = 50;
 const MAX_ATTACHED_IMAGES = MAX_MONTHLY_IMAGES;
 const MAX_IMAGE_DIMENSION = 800;
@@ -223,6 +224,7 @@ function loadVoiceReplyEnabled(): boolean {
   try {
     localStorage.removeItem(LEGACY_VOICE_REPLY_STORAGE_KEY);
     localStorage.removeItem(LEGACY_VOICE_REPLY_STORAGE_KEY_V2);
+    localStorage.removeItem(LEGACY_VOICE_REPLY_STORAGE_KEY_V3);
     const saved = localStorage.getItem(VOICE_REPLY_STORAGE_KEY);
     if (saved === "false") return false;
     return true;
@@ -1615,7 +1617,7 @@ export default function App() {
               ? "Gemini Aoede voice unavailable — using female fallback voice."
               : message.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
             console.warn("[Vexsa Speaker] Gemini Aoede TTS notice:", cleanMsg);
-            if (cleanMsg && !/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(cleanMsg)) {
+            if (cleanMsg) {
               setSpeechError(cleanMsg);
             }
           },
@@ -1629,8 +1631,10 @@ export default function App() {
             lastSpeechEndedAtRef.current = Date.now();
             setIsVoiceLoading(false);
             setIsRobotSpeaking(false);
-            if (cleanMsg && !/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(cleanMsg)) {
-              setSpeechError(cleanMsg);
+            if (cleanMsg) {
+              setSpeechError((prev) =>
+                prev && !prev.includes(cleanMsg) ? `${prev} — ${cleanMsg}` : cleanMsg
+              );
             }
             wakeControllerRef.current?.nudgeResume();
             nativeBridge?.resumeWakeMic?.();
@@ -1711,14 +1715,18 @@ export default function App() {
   useEffect(() => {
     const win = window as unknown as {
       __vexsaNativeTtsError?: (msg: string) => void;
+      VexsaAndroid?: { ensureAudioUnmuted?: () => void };
     };
+    win.VexsaAndroid?.ensureAudioUnmuted?.();
     win.__vexsaNativeTtsError = (msg: string) => {
       const cleanMsg = /<!doctype|<html|<head|<body|<script/i.test(msg)
         ? "Gemini Aoede voice unavailable — using female Google TTS."
         : msg.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
       console.warn("[Vexsa Android TTS]", cleanMsg);
-      if (cleanMsg && !/\b429\b|quota|resource_exhausted|too many requests|rate limit/i.test(cleanMsg)) {
-        setSpeechError(cleanMsg);
+      if (cleanMsg) {
+        setSpeechError((prev) =>
+          prev && !prev.includes(cleanMsg) ? `${prev} — ${cleanMsg}` : cleanMsg
+        );
       }
     };
     warmupSulafatVoice();
@@ -4184,6 +4192,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handlePressRobotFace}
+                aria-pressed={!isSpeakerMuted && voiceReplyEnabled}
                 aria-label={
                   isRobotSpeaking || isVoiceLoading
                     ? t.stopVoiceBtnLabel
@@ -4195,13 +4204,19 @@ export default function App() {
                     : t.voiceReplyOn
                 }
                 className={`w-btn-secondary inline-flex items-center justify-center rounded-full w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-10 sm:h-10 cursor-pointer shrink-0 transition-colors touch-manipulation ${
-                  isRobotSpeaking ? "ring-2 ring-purple-500 text-purple-600 dark:text-purple-400" : ""
+                  isRobotSpeaking
+                    ? "ring-2 ring-purple-500 bg-purple-500/15 text-purple-600 dark:text-purple-400"
+                    : !isSpeakerMuted && voiceReplyEnabled
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/40"
+                      : "text-red-500"
                 }`}
               >
                 {isVoiceLoading ? (
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                ) : isRobotSpeaking ? (
+                ) : isSpeakerMuted || !voiceReplyEnabled ? (
                   <VolumeX className="w-4 h-4 text-red-500 shrink-0" />
+                ) : isRobotSpeaking ? (
+                  <Volume2 className="w-4 h-4 animate-pulse shrink-0" />
                 ) : (
                   <Volume2 className="w-4 h-4 shrink-0" />
                 )}

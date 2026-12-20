@@ -4646,7 +4646,7 @@ export function createApiApp(): express.Express {
 
   app.get("/api/apk/latest", async (_req, res) => {
     const fallbackUrl =
-      "https://github.com/rahmaelena00-coder/vexsa-ai-/releases/latest/download/vexsa-ai.apk?v=1.0.9";
+      "https://github.com/rahmaelena00-coder/vexsa-ai-/releases/latest/download/vexsa-ai.apk?v=1.0.10";
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     try {
@@ -4683,7 +4683,7 @@ export function createApiApp(): express.Express {
             typeof a?.browser_download_url === "string"
         );
         const chosen = versionedApk ?? defaultApk;
-        const version = (data.tag_name || "v1.0.9").trim();
+        const version = (data.tag_name || "v1.0.10").trim();
         if (chosen?.browser_download_url) {
           const sep = chosen.browser_download_url.includes("?") ? "&" : "?";
           const url = `${chosen.browser_download_url}${sep}t=${encodeURIComponent(data.published_at || version)}`;
@@ -4700,7 +4700,7 @@ export function createApiApp(): express.Express {
     }
     res.json({
       url: fallbackUrl,
-      version: "v1.0.9",
+      version: "v1.0.10",
       publishedAt: null,
     });
   });

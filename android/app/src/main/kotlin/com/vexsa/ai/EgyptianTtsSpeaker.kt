@@ -1,9 +1,12 @@
 package com.vexsa.ai
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
@@ -12,10 +15,14 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.util.Base64
+import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -122,6 +129,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
     private val playGeneration = AtomicInteger(0)
 
     private var mediaPlayer: MediaPlayer? = null
+    private var activeAudioTrack: AudioTrack? = null
     private var activeTempFile: File? = null
     @Volatile private var activeConnection: HttpURLConnection? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -129,7 +137,9 @@ class EgyptianTtsSpeaker(private val context: Context) {
     private var fallbackTts: TextToSpeech? = null
     @Volatile private var fallbackTtsReady = false
     @Volatile private var fallbackInitInProgress = false
-    private var pendingFallbackAction: (() -> Unit)? = null
+    @Volatile private var activeTtsEnginePackage: String? = null
+    private val pendingFallbackActions = mutableListOf<() -> Unit>()
+    private val fallbackLock = Any()
 
     init {
         ensureSpeakerVolumeAudible()
@@ -174,77 +184,107 @@ class EgyptianTtsSpeaker(private val context: Context) {
         return list[Random.nextInt(list.size)]
     }
 
+    private fun isPackageInstalled(packageName: String): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0)
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(packageName, 0)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun drainPendingFallbackActions(ready: Boolean) {
+        val actions = synchronized(fallbackLock) {
+            val copy = pendingFallbackActions.toList()
+            pendingFallbackActions.clear()
+            fallbackInitInProgress = false
+            copy
+        }
+        if (ready) {
+            actions.forEach { action -> mainHandler.post(action) }
+        } else {
+            actions.forEach { action -> mainHandler.post(action) }
+        }
+    }
+
     private fun ensureFallbackTts(onReady: (() -> Unit)? = null) {
-        if (fallbackTtsReady && fallbackTts != null) {
-            onReady?.invoke()
-            return
+        synchronized(fallbackLock) {
+            if (fallbackTtsReady && fallbackTts != null) {
+                if (onReady != null) mainHandler.post(onReady)
+                return
+            }
+            if (onReady != null) {
+                pendingFallbackActions.add(onReady)
+            }
+            if (fallbackInitInProgress) return
+            fallbackInitInProgress = true
         }
-        if (onReady != null) {
-            pendingFallbackAction = onReady
-        }
-        if (fallbackInitInProgress) return
-        fallbackInitInProgress = true
 
         mainHandler.post {
-            try {
-                val initListener = TextToSpeech.OnInitListener { status ->
-                    fallbackInitInProgress = false
-                    if (status == TextToSpeech.SUCCESS) {
-                        fallbackTtsReady = true
-                        fallbackTts?.setAudioAttributes(buildSpeechAudioAttributes())
-                        val action = pendingFallbackAction
-                        pendingFallbackAction = null
-                        action?.invoke()
-                    } else {
-                        fallbackTtsReady = false
-                        // Retry with default system engine if Google TTS package was unavailable
-                        if (fallbackTts != null) {
-                            try {
-                                fallbackTts?.shutdown()
-                            } catch (_: Exception) {
-                            }
-                            fallbackTts = null
-                        }
-                        try {
-                            fallbackTts = TextToSpeech(context.applicationContext) { fallbackStatus ->
-                                fallbackTtsReady = fallbackStatus == TextToSpeech.SUCCESS
-                                if (fallbackTtsReady) {
-                                    fallbackTts?.setAudioAttributes(buildSpeechAudioAttributes())
-                                    val action = pendingFallbackAction
-                                    pendingFallbackAction = null
-                                    action?.invoke()
-                                } else {
-                                    pendingFallbackAction = null
-                                }
-                            }
-                        } catch (_: Exception) {
-                            pendingFallbackAction = null
-                        }
-                    }
-                }
-                fallbackTts = TextToSpeech(context.applicationContext, initListener, GOOGLE_TTS_PACKAGE)
-            } catch (_: Exception) {
-                fallbackInitInProgress = false
+            val initDefaultEngine: () -> Unit = {
                 try {
-                    fallbackTts = TextToSpeech(context.applicationContext) { status ->
-                        fallbackTtsReady = status == TextToSpeech.SUCCESS
-                        if (fallbackTtsReady) {
+                    fallbackTts?.shutdown()
+                } catch (_: Exception) {
+                }
+                fallbackTts = null
+                try {
+                    fallbackTts = TextToSpeech(context.applicationContext) { fallbackStatus ->
+                        if (fallbackStatus == TextToSpeech.SUCCESS && fallbackTts != null) {
+                            fallbackTtsReady = true
+                            activeTtsEnginePackage = fallbackTts?.defaultEngine
                             fallbackTts?.setAudioAttributes(buildSpeechAudioAttributes())
-                            val action = pendingFallbackAction
-                            pendingFallbackAction = null
-                            action?.invoke()
+                            Log.i("VexsaTTS", "Fallback TTS initialized with default engine=$activeTtsEnginePackage")
+                            drainPendingFallbackActions(true)
                         } else {
-                            pendingFallbackAction = null
+                            fallbackTtsReady = false
+                            activeTtsEnginePackage = null
+                            Log.e("VexsaTTS", "Fallback TTS failed to initialize (status=$fallbackStatus)")
+                            drainPendingFallbackActions(false)
                         }
                     }
-                } catch (_: Exception) {
-                    pendingFallbackAction = null
+                } catch (e: Exception) {
+                    fallbackTtsReady = false
+                    activeTtsEnginePackage = null
+                    Log.e("VexsaTTS", "Fallback TTS constructor exception: ${e.message}")
+                    drainPendingFallbackActions(false)
                 }
+            }
+
+            if (isPackageInstalled(GOOGLE_TTS_PACKAGE)) {
+                try {
+                    fallbackTts = TextToSpeech(context.applicationContext, { status ->
+                        if (status == TextToSpeech.SUCCESS && fallbackTts != null) {
+                            fallbackTtsReady = true
+                            activeTtsEnginePackage = GOOGLE_TTS_PACKAGE
+                            fallbackTts?.setAudioAttributes(buildSpeechAudioAttributes())
+                            Log.i("VexsaTTS", "Fallback TTS initialized with Google TTS ($GOOGLE_TTS_PACKAGE)")
+                            drainPendingFallbackActions(true)
+                        } else {
+                            Log.w("VexsaTTS", "Google TTS init returned status=$status, retrying default engine")
+                            fallbackTtsReady = false
+                            initDefaultEngine()
+                        }
+                    }, GOOGLE_TTS_PACKAGE)
+                } catch (e: Exception) {
+                    Log.w("VexsaTTS", "Google TTS init threw ${e.message}, retrying default engine")
+                    initDefaultEngine()
+                }
+            } else {
+                Log.w("VexsaTTS", "$GOOGLE_TTS_PACKAGE not installed, using system default TTS engine")
+                initDefaultEngine()
             }
         }
     }
 
-    private fun pickFemaleVoiceForLocale(tts: TextToSpeech, targetLang: String): Voice? {
+    private fun pickInstalledFemaleVoice(tts: TextToSpeech, targetLocale: Locale): Voice? {
         val voices = try {
             tts.voices ?: return null
         } catch (_: Exception) {
@@ -252,33 +292,71 @@ class EgyptianTtsSpeaker(private val context: Context) {
         }
         if (voices.isEmpty()) return null
 
-        val norm = targetLang.replace('_', '-').lowercase(Locale.ROOT)
-        val baseLang = norm.substringBefore('-')
+        val norm = targetLocale.toLanguageTag().replace('_', '-').lowercase(Locale.ROOT)
+        val baseLang = targetLocale.language.lowercase(Locale.ROOT)
+
+        val installedForLang = voices.filter { v ->
+            val vLang = v.locale?.language?.lowercase(Locale.ROOT) ?: ""
+            val features = try { v.features ?: emptySet() } catch (_: Exception) { emptySet() }
+            val notInstalled = features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+            vLang == baseLang && !notInstalled
+        }
+        if (installedForLang.isEmpty()) return null
 
         fun score(v: Voice): Int {
             val vLocale = v.locale?.toLanguageTag()?.lowercase(Locale.ROOT) ?: ""
-            val vLang = v.locale?.language?.lowercase(Locale.ROOT) ?: ""
             val vName = v.name.lowercase(Locale.ROOT)
             val isMale = MALE_VOICE_TOKENS.any { vName.contains(it) }
             val isFemale = FEMALE_VOICE_TOKENS.any { vName.contains(it) }
 
             var s = 0
-            if (vLocale == norm) s += 100
-            else if (vLang == baseLang) s += 70
-            else if (vLang == "en") s += 10
+            if (vLocale == norm) s += 100 else s += 60
             if (isFemale) s += 55
             if (!isMale) s += 25 else s -= 120
             if (v.quality >= Voice.QUALITY_HIGH) s += 15
-            if (!v.isNetworkConnectionRequired) s += 5
+            if (!v.isNetworkConnectionRequired) s += 10
             return s
         }
 
-        val matching = voices.filter {
-            val vLang = it.locale?.language?.lowercase(Locale.ROOT) ?: ""
-            vLang == baseLang
+        return installedForLang.maxByOrNull { score(it) }
+    }
+
+    private fun resolveBestInstalledLocale(tts: TextToSpeech, targetLang: String): Pair<Locale, Int> {
+        val pref = normalizeLangPref(targetLang)
+        val candidates = when (pref) {
+            "ar-EG" -> listOf(
+                Locale("ar", "EG"),
+                Locale("ar", "SA"),
+                Locale("ar"),
+                Locale.US
+            )
+            "fr-FR" -> listOf(Locale.FRANCE, Locale.FRENCH, Locale.US)
+            else -> listOf(Locale.US, Locale.ENGLISH)
         }
-        val pool = if (matching.isNotEmpty()) matching else voices.toList()
-        return pool.maxByOrNull { score(it) }
+        for (loc in candidates) {
+            val avail = try {
+                tts.isLanguageAvailable(loc)
+            } catch (_: Exception) {
+                TextToSpeech.LANG_NOT_SUPPORTED
+            }
+            if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                val res = try {
+                    tts.setLanguage(loc)
+                } catch (_: Exception) {
+                    TextToSpeech.LANG_NOT_SUPPORTED
+                }
+                if (res >= TextToSpeech.LANG_AVAILABLE) {
+                    return Pair(loc, res)
+                }
+            }
+        }
+        val fallbackLoc = tts.defaultVoice?.locale ?: Locale.getDefault()
+        val fallbackRes = try {
+            tts.setLanguage(fallbackLoc)
+        } catch (_: Exception) {
+            TextToSpeech.LANG_NOT_SUPPORTED
+        }
+        return Pair(fallbackLoc, fallbackRes)
     }
 
     private fun speakViaGoogleFallback(
@@ -290,33 +368,37 @@ class EgyptianTtsSpeaker(private val context: Context) {
         ensureFallbackTts {
             mainHandler.post {
                 if (myGen != playGeneration.get()) return@post
-                val tts = fallbackTts ?: run {
+                val tts = fallbackTts
+                if (!fallbackTtsReady || tts == null) {
+                    val enginesCount = try { fallbackTts?.engines?.size ?: 0 } catch (_: Exception) { 0 }
+                    val msg = "Android TTS engine not ready (engines=$enginesCount, pkg=${activeTtsEnginePackage ?: "none"})"
+                    Log.e("VexsaTTS", msg)
+                    if (lastErrorDetail.isEmpty()) {
+                        onErrorCallback?.invoke(msg)
+                    }
                     onComplete?.invoke()
                     return@post
                 }
                 try {
-                    val locale = when (normalizeLangPref(targetLang)) {
-                        "ar-EG" -> Locale("ar", "EG")
-                        "fr-FR" -> Locale.FRANCE
-                        else -> Locale.US
-                    }
-                    tts.setAudioAttributes(buildSpeechAudioAttributes())
-                    val langResult = tts.setLanguage(locale)
-                    if (langResult == TextToSpeech.LANG_MISSING_DATA ||
-                        langResult == TextToSpeech.LANG_NOT_SUPPORTED
-                    ) {
-                        val baseLocale = Locale(locale.language)
-                        val baseResult = tts.setLanguage(baseLocale)
-                        if (baseResult == TextToSpeech.LANG_MISSING_DATA ||
-                            baseResult == TextToSpeech.LANG_NOT_SUPPORTED
-                        ) {
-                            tts.setLanguage(Locale.US)
+                    val installedEngines = try { tts.engines ?: emptyList() } catch (_: Exception) { emptyList() }
+                    if (installedEngines.isEmpty() && !isPackageInstalled(GOOGLE_TTS_PACKAGE)) {
+                        val msg = "No Android TTS engine installed on device"
+                        Log.e("VexsaTTS", msg)
+                        if (lastErrorDetail.isEmpty()) {
+                            onErrorCallback?.invoke(msg)
                         }
+                        onComplete?.invoke()
+                        return@post
                     }
 
-                    val femaleVoice = pickFemaleVoiceForLocale(tts, targetLang)
+                    tts.setAudioAttributes(buildSpeechAudioAttributes())
+                    val (activeLocale, langResult) = resolveBestInstalledLocale(tts, targetLang)
+                    val femaleVoice = pickInstalledFemaleVoice(tts, activeLocale)
                     if (femaleVoice != null) {
-                        tts.voice = femaleVoice
+                        try {
+                            tts.voice = femaleVoice
+                        } catch (_: Exception) {
+                        }
                     }
 
                     tts.setPitch(1.08f)
@@ -350,15 +432,36 @@ class EgyptianTtsSpeaker(private val context: Context) {
                         putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
                         putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
                     }
-                    val speakRes = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+
+                    // Attempt 1: Selected locale + installed female voice
+                    var speakRes = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                    // Attempt 2: Retry using engine default voice for activeLocale (without custom Voice override)
+                    if (speakRes == TextToSpeech.ERROR) {
+                        tts.setLanguage(activeLocale)
+                        speakRes = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                    }
+                    // Attempt 3: Retry with Locale.US if regional voice data was incomplete
+                    if (speakRes == TextToSpeech.ERROR && activeLocale.language != "en") {
+                        tts.setLanguage(Locale.US)
+                        speakRes = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                    }
+
                     if (speakRes == TextToSpeech.ERROR) {
                         abandonAudioFocus()
-                        onErrorCallback?.invoke("Android Google TTS speak() returned ERROR")
+                        val msg = "Android TTS speak() failed (engine=${activeTtsEnginePackage ?: "default"}, locale=${activeLocale.toLanguageTag()}, langAvail=$langResult)"
+                        Log.e("VexsaTTS", msg)
+                        if (lastErrorDetail.isEmpty()) {
+                            onErrorCallback?.invoke(msg)
+                        }
                         if (myGen == playGeneration.get()) onComplete?.invoke()
                     }
                 } catch (e: Exception) {
                     abandonAudioFocus()
-                    onErrorCallback?.invoke(e.message ?: "Android Google TTS playback failed")
+                    val msg = e.message ?: "Android Google TTS playback failed"
+                    Log.e("VexsaTTS", "Android TTS exception: $msg")
+                    if (lastErrorDetail.isEmpty()) {
+                        onErrorCallback?.invoke(msg)
+                    }
                     if (myGen == playGeneration.get()) onComplete?.invoke()
                 }
             }
@@ -400,6 +503,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
     }
 
     @Volatile private var lastHttpStatus: Int = 0
+    @Volatile private var lastErrorDetail: String = ""
 
     fun speak(text: String, onComplete: (() -> Unit)? = null) {
         val clean = sanitizeForSpeech(text)
@@ -417,6 +521,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
         executor.execute {
             lastHttpStatus = 0
+            lastErrorDetail = ""
             val wavFile = fetchGeminiWav(clean, selectedVoice, targetLang)
             if (myGen != playGeneration.get()) {
                 wavFile?.delete()
@@ -426,18 +531,56 @@ class EgyptianTtsSpeaker(private val context: Context) {
             if (wavFile != null && wavFile.length() > 44L) {
                 playWavFile(wavFile, myGen, onComplete) {
                     if (myGen == playGeneration.get()) {
-                        onErrorCallback?.invoke("Gemini Aoede audio decode failed — using Google voice")
+                        onErrorCallback?.invoke("Gemini Aoede audio playback failed (MediaPlayer/AudioTrack)")
                         speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
                     }
                 }
             } else {
-                // Gemini Aoede failed or timed out -> fall back to female Google TTS so Vexsa never stays silent.
-                // Do not show 429 quota popups to the user.
-                if (lastHttpStatus != 429) {
-                    onErrorCallback?.invoke("Gemini Aoede voice unavailable — using female Google TTS")
+                // Report real Gemini failure reason (429 quota / key exhaustion / network error), never generic text
+                val realReason = lastErrorDetail.ifBlank {
+                    if (lastHttpStatus > 0) "Gemini Aoede failed (HTTP $lastHttpStatus)"
+                    else "Gemini Aoede request failed or timed out"
                 }
+                onErrorCallback?.invoke(realReason)
                 speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
             }
+        }
+    }
+
+    fun playGeminiWavBase64(base64Wav: String): Boolean {
+        if (base64Wav.isBlank()) return false
+        return try {
+            val cleanB64 = base64Wav.substringAfter("base64,", base64Wav)
+            val bytes = Base64.decode(cleanB64, Base64.DEFAULT)
+            if (bytes.size <= 44) return false
+            val myGen = playGeneration.incrementAndGet()
+            stopActivePlaybackOnly()
+            ensureSpeakerVolumeAudible()
+            val outFile = File.createTempFile("vexsa_gemini_web_", ".wav", context.cacheDir)
+            outFile.writeBytes(bytes)
+            playWavFile(outFile, myGen, null) {
+                Log.e("VexsaTTS", "Native MediaPlayer and AudioTrack both failed to play Gemini WAV")
+            }
+            true
+        } catch (e: Exception) {
+            Log.e("VexsaTTS", "playGeminiWavBase64 decode failed: ${e.message}")
+            false
+        }
+    }
+
+    private fun parseServerErrorDetail(statusCode: Int, errBody: String): String {
+        if (errBody.isBlank()) return "HTTP $statusCode: Gemini voice request failed"
+        if (errBody.contains("<!doctype", ignoreCase = true) || errBody.contains("<html", ignoreCase = true)) {
+            return "HTTP $statusCode: Gemini voice server temporarily unavailable"
+        }
+        return try {
+            val json = JSONObject(errBody)
+            val msg = json.optString("error").ifBlank { json.optString("message") }.trim()
+            val keyCount = json.optInt("keyCount", -1)
+            val suffix = if (keyCount >= 0) " [keys=$keyCount]" else ""
+            if (msg.isNotEmpty()) "HTTP $statusCode$suffix: $msg" else "HTTP $statusCode: ${errBody.take(220)}"
+        } catch (_: Exception) {
+            "HTTP $statusCode: ${errBody.take(220)}"
         }
     }
 
@@ -473,13 +616,14 @@ class EgyptianTtsSpeaker(private val context: Context) {
             lastHttpStatus = conn.responseCode
             if (lastHttpStatus != HttpURLConnection.HTTP_OK) {
                 val errBody = try {
-                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }?.take(500) ?: ""
+                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }?.take(600) ?: ""
                 } catch (_: Exception) {
                     ""
                 }
-                android.util.Log.e(
+                lastErrorDetail = parseServerErrorDetail(lastHttpStatus, errBody)
+                Log.e(
                     "VexsaTTS",
-                    "APK /api/tts failed HTTP $lastHttpStatus url=$endpoint body=$errBody"
+                    "APK /api/tts failed HTTP $lastHttpStatus url=$endpoint detail=$lastErrorDetail"
                 )
                 return null
             }
@@ -544,9 +688,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
                     setOnErrorListener { mp, _, _ ->
                         mp.release()
                         if (mediaPlayer === mp) mediaPlayer = null
-                        cleanupTempFile(file)
-                        abandonAudioFocus()
-                        onDecodeFailed()
+                        playWavViaAudioTrack(file, myGen, onComplete, onDecodeFailed)
                         true
                     }
                     prepare()
@@ -554,9 +696,131 @@ class EgyptianTtsSpeaker(private val context: Context) {
                 }
                 mediaPlayer = player
             } catch (_: Exception) {
+                playWavViaAudioTrack(file, myGen, onComplete, onDecodeFailed)
+            }
+        }
+    }
+
+    private fun playWavViaAudioTrack(
+        file: File,
+        myGen: Int,
+        onComplete: (() -> Unit)?,
+        onDecodeFailed: () -> Unit
+    ) {
+        executor.execute {
+            if (myGen != playGeneration.get() || !file.exists()) {
                 cleanupTempFile(file)
-                abandonAudioFocus()
-                onDecodeFailed()
+                return@execute
+            }
+            var track: AudioTrack? = null
+            try {
+                val bytes = file.readBytes()
+                if (bytes.size <= 44) {
+                    cleanupTempFile(file)
+                    mainHandler.post {
+                        abandonAudioFocus()
+                        onDecodeFailed()
+                    }
+                    return@execute
+                }
+                val isRiff = bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+                    bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte()
+                var sampleRate = 24000
+                var channels = 1
+                var dataOffset = 0
+                var dataSize = bytes.size
+
+                if (isRiff && bytes.size >= 44) {
+                    val hdr = ByteBuffer.wrap(bytes, 0, 44).order(ByteOrder.LITTLE_ENDIAN)
+                    channels = hdr.getShort(22).toInt().coerceIn(1, 2)
+                    sampleRate = hdr.getInt(24).coerceIn(8000, 48000)
+                    var pos = 12
+                    while (pos + 8 <= bytes.size) {
+                        val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
+                        val chunkSize = ByteBuffer.wrap(bytes, pos + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                        if (chunkId == "data") {
+                            dataOffset = pos + 8
+                            dataSize = chunkSize.coerceIn(0, bytes.size - dataOffset)
+                            break
+                        }
+                        val nextPos = pos + 8 + chunkSize + (chunkSize and 1)
+                        if (nextPos <= pos) break
+                        pos = nextPos
+                    }
+                    if (dataOffset == 0) {
+                        dataOffset = 44
+                        dataSize = bytes.size - 44
+                    }
+                }
+
+                if (dataSize <= 0) {
+                    cleanupTempFile(file)
+                    mainHandler.post {
+                        abandonAudioFocus()
+                        onDecodeFailed()
+                    }
+                    return@execute
+                }
+
+                val channelMask = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+                val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
+                val bufSize = maxOf(minBuf, 4096)
+
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(buildSpeechAudioAttributes())
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(channelMask)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(bufSize)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+
+                activeAudioTrack = track
+                ensureSpeakerVolumeAudible()
+                track.setVolume(1.0f)
+                track.play()
+
+                var offset = dataOffset
+                val end = dataOffset + dataSize
+                val chunkLen = 4096
+                while (offset < end && myGen == playGeneration.get()) {
+                    val toWrite = minOf(chunkLen, end - offset)
+                    val written = track.write(bytes, offset, toWrite)
+                    if (written <= 0) break
+                    offset += written
+                }
+
+                try {
+                    if (myGen == playGeneration.get()) track.stop()
+                } catch (_: Exception) {
+                }
+                track.release()
+                if (activeAudioTrack === track) activeAudioTrack = null
+                cleanupTempFile(file)
+                mainHandler.post {
+                    abandonAudioFocus()
+                    if (myGen == playGeneration.get()) {
+                        onComplete?.invoke()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("VexsaTTS", "AudioTrack playback failed: ${e.message}")
+                try {
+                    track?.release()
+                } catch (_: Exception) {
+                }
+                if (activeAudioTrack === track) activeAudioTrack = null
+                cleanupTempFile(file)
+                mainHandler.post {
+                    abandonAudioFocus()
+                    if (myGen == playGeneration.get()) {
+                        onDecodeFailed()
+                    }
+                }
             }
         }
     }
@@ -573,6 +837,17 @@ class EgyptianTtsSpeaker(private val context: Context) {
         } catch (_: Exception) {
         }
         activeConnection = null
+        try {
+            activeAudioTrack?.let { at ->
+                if (at.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    at.pause()
+                    at.flush()
+                }
+                at.release()
+            }
+        } catch (_: Exception) {
+        }
+        activeAudioTrack = null
         mainHandler.post {
             try {
                 mediaPlayer?.let { mp ->
