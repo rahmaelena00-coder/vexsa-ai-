@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag name"
+        description: "Optional override tag name (defaults to v{versionName})"
         required: false
-        default: "latest"
+        default: ""
 
 permissions:
   contents: write
@@ -43,19 +43,30 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
+      - name: Read app version
+        id: app_version
+        run: |
+          VERSION_NAME=$(grep 'versionName' android/app/build.gradle.kts | head -n 1 | cut -d '"' -f2)
+          echo "version=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Detected APK version: $VERSION_NAME"
+
       - name: Sign Release APK
         run: |
-          APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "vexsa-ai.apk" | head -n 1)
+          VERSION_NAME="${{ steps.app_version.outputs.version }}"
+          APK=$(find android/app/build/outputs/apk/release -name "*.apk" ! -name "vexsa-ai*.apk" | head -n 1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
-          echo "Signing $APK -> vexsa-ai.apk using $APKSIGNER"
+          echo "Signing $APK -> vexsa-ai.apk & vexsa-ai-v${VERSION_NAME}.apk using $APKSIGNER"
           "$APKSIGNER" sign --ks release.keystore --ks-pass pass:vexsa123 --key-pass pass:vexsa123 --ks-key-alias vexsa --out android/app/build/outputs/apk/release/vexsa-ai.apk "$APK"
+          cp android/app/build/outputs/apk/release/vexsa-ai.apk "android/app/build/outputs/apk/release/vexsa-ai-v${VERSION_NAME}.apk"
           ls -lh android/app/build/outputs/apk/release/
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: vexsa-ai-release-apk
-          path: android/app/build/outputs/apk/release/vexsa-ai.apk
+          path: |
+            android/app/build/outputs/apk/release/vexsa-ai.apk
+            android/app/build/outputs/apk/release/vexsa-ai-v${{ steps.app_version.outputs.version }}.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -65,9 +76,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag || 'latest' }}
-          name: Vexsa AI (${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag || 'latest' }})
-          files: android/app/build/outputs/apk/release/vexsa-ai.apk
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag || format('v{0}', steps.app_version.outputs.version) }}
+          name: Vexsa AI v${{ steps.app_version.outputs.version }}
+          files: |
+            android/app/build/outputs/apk/release/vexsa-ai-v${{ steps.app_version.outputs.version }}.apk
+            android/app/build/outputs/apk/release/vexsa-ai.apk
           draft: false
           prerelease: false
           make_latest: "true"

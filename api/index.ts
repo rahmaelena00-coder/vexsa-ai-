@@ -4635,6 +4635,67 @@ export function createApiApp(): express.Express {
   });
 
 
+  app.get("/api/apk/latest", async (_req, res) => {
+    const fallbackUrl =
+      "https://github.com/rahmaelena00-coder/vexsa-ai-/releases/latest/download/vexsa-ai.apk?v=1.0.9";
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const ghRes = await fetch(
+        "https://api.github.com/repos/rahmaelena00-coder/vexsa-ai-/releases/latest",
+        {
+          headers: {
+            Accept: "application/vnd.github+json",
+            "User-Agent": "vexsa-ai-server",
+          },
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (ghRes.ok) {
+        const data = (await ghRes.json()) as {
+          tag_name?: string;
+          published_at?: string;
+          assets?: Array<{ name?: string; browser_download_url?: string }>;
+        };
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const versionedApk = assets.find(
+          (a) =>
+            typeof a?.name === "string" &&
+            /^vexsa-ai-v.*\.apk$/i.test(a.name) &&
+            typeof a?.browser_download_url === "string"
+        );
+        const defaultApk = assets.find(
+          (a) =>
+            typeof a?.name === "string" &&
+            a.name.toLowerCase().endsWith(".apk") &&
+            typeof a?.browser_download_url === "string"
+        );
+        const chosen = versionedApk ?? defaultApk;
+        const version = (data.tag_name || "v1.0.9").trim();
+        if (chosen?.browser_download_url) {
+          const sep = chosen.browser_download_url.includes("?") ? "&" : "?";
+          const url = `${chosen.browser_download_url}${sep}t=${encodeURIComponent(data.published_at || version)}`;
+          res.json({
+            url,
+            version,
+            publishedAt: data.published_at || null,
+          });
+          return;
+        }
+      }
+    } catch {
+      // Fall back to direct GitHub latest release URL
+    }
+    res.json({
+      url: fallbackUrl,
+      version: "v1.0.9",
+      publishedAt: null,
+    });
+  });
+
   // Zero-quota singleton client warm-up called once when the page opens
   app.get("/api/tts/warmup", (_req, res) => {
     const candidates = getRotatedGeminiKeyCandidates("tts");
