@@ -1696,20 +1696,47 @@ async function readHttpErrorDetail(res: Response): Promise<string> {
       return sanitizeVoiceErrorMessage("", res.status);
     }
     try {
-      const parsed = JSON.parse(raw) as { error?: unknown; message?: unknown };
+      const parsed = JSON.parse(raw) as {
+        error?: unknown;
+        message?: unknown;
+        keyCount?: unknown;
+        triedKeys?: Array<{ key?: string; model?: string; status?: number | string }>;
+      };
       const msg =
         typeof parsed?.error === "string"
           ? parsed.error
           : typeof parsed?.message === "string"
             ? parsed.message
             : raw;
-      return `HTTP ${res.status}: ${sanitizeVoiceErrorMessage(msg, res.status)}`;
+      const keyMeta =
+        typeof parsed?.keyCount === "number"
+          ? ` [keys=${parsed.keyCount}${
+              Array.isArray(parsed.triedKeys) && parsed.triedKeys.length > 0
+                ? `: ${parsed.triedKeys.map((k) => `${k.key}/${k.model}=${k.status}`).join(", ")}`
+                : ""
+            }]`
+          : "";
+      return `HTTP ${res.status}: ${sanitizeVoiceErrorMessage(msg, res.status)}${keyMeta}`;
     } catch {
       return `HTTP ${res.status}: ${sanitizeVoiceErrorMessage(raw, res.status)}`;
     }
   } catch {
     return sanitizeVoiceErrorMessage("", res.status);
   }
+}
+
+function buildTtsRequestHeaders(): Record<string, string> {
+  let clientTag = "web";
+  if (typeof window !== "undefined") {
+    const bridge = (window as unknown as { VexsaAndroid?: { isNativeAndroid?: () => boolean } }).VexsaAndroid;
+    if (bridge?.isNativeAndroid?.() || /VexsaAndroidApp/i.test(navigator.userAgent || "")) {
+      clientTag = "android-apk-webview";
+    }
+  }
+  return {
+    "Content-Type": "application/json",
+    "X-Vexsa-Client": clientTag,
+  };
 }
 
 function fetchSulafatSentenceOnce(
@@ -1745,7 +1772,7 @@ function fetchSulafatSentenceOnce(
     try {
       const res = await fetch("/api/tts", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: buildTtsRequestHeaders(),
         body: JSON.stringify({
           text: sentence,
           lang: targetLocale,
@@ -1971,7 +1998,7 @@ async function streamSulafatSentenceAndPlay(
   try {
     const res = await fetch("/api/tts/stream", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildTtsRequestHeaders(),
       body: JSON.stringify({
         text: sentence,
         lang: targetLocale,
@@ -2661,7 +2688,11 @@ export function speakWithRobotVoice(
     const reason = isRateLimit429Error(rawReason)
       ? rawReason
       : sanitizeVoiceErrorMessage(rawReason);
-    console.warn("[Vexsa Voice] Gemini Aoede fallback triggered:", reason);
+    if (isRateLimit429Error(reason)) {
+      console.error("[Vexsa Voice] Gemini Aoede 429 quota exhausted (switching to fallback):", reason);
+    } else {
+      console.warn("[Vexsa Voice] Gemini Aoede fallback triggered:", reason);
+    }
     const ok = speakWithFemaleGoogleFallback(
       cleanText,
       targetLocale,

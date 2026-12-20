@@ -453,6 +453,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 setRequestProperty("Cache-Control", "no-cache, no-store")
+                setRequestProperty("X-Vexsa-Client", "android-apk-v${BuildConfig.VERSION_CODE}")
             }
             activeConnection = conn
 
@@ -471,6 +472,15 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
             lastHttpStatus = conn.responseCode
             if (lastHttpStatus != HttpURLConnection.HTTP_OK) {
+                val errBody = try {
+                    conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }?.take(500) ?: ""
+                } catch (_: Exception) {
+                    ""
+                }
+                android.util.Log.e(
+                    "VexsaTTS",
+                    "APK /api/tts failed HTTP $lastHttpStatus url=$endpoint body=$errBody"
+                )
                 return null
             }
 

@@ -30,6 +30,15 @@ const ttsAudioCache = new Map<
   { buffer: Buffer; mimeType: string; provider: string; model: string; voice: string }
 >();
 const geminiTtsQuotaCooldownUntil = new Map<string, number>();
+const geminiTtsLastQuotaError = new Map<string, string>();
+
+function detectTtsClientTag(req: express.Request): string {
+  const explicit = typeof req.headers["x-vexsa-client"] === "string" ? req.headers["x-vexsa-client"].trim() : "";
+  if (explicit) return explicit.slice(0, 64);
+  const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : "";
+  if (/VexsaAndroidApp|Dalvik/i.test(ua)) return "android-apk";
+  return "web";
+}
 
 function sanitizeTtsText(rawText: string): string {
   const normalizedText = rawText
@@ -4719,6 +4728,8 @@ export function createApiApp(): express.Express {
       model: activeModel,
       streaming: true,
       keyCount: candidates.length,
+      keySources: candidates.map((c) => c.source),
+      hasSecondKey: candidates.length >= 2,
     });
   });
 
@@ -4762,12 +4773,21 @@ export function createApiApp(): express.Express {
       }
     });
 
+    const clientTag = detectTtsClientTag(req);
     const candidates = getRotatedGeminiKeyCandidates("tts");
     const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, selectedVoice);
-    let lastErrorMessage = "Gemini voice streaming failed.";
+    let lastErrorMessage =
+      candidates.length === 0
+        ? "No GEMINI_API_KEY configured in server environment."
+        : "Gemini voice streaming failed.";
     let lastStatus = 502;
     const now = Date.now();
     const invalidKeySources = new Set<string>();
+    const attemptsLog: Array<{ key: string; model: string; status: number | string }> = [];
+
+    console.info(
+      `[tts:stream] Request client=${clientTag} host=${req.headers.host || "unknown"} voice=${selectedVoice} keyCount=${candidates.length} keys=[${candidates.map((c) => c.source).join(",")}]`
+    );
 
     for (const modelName of GEMINI_TTS_MODELS) {
       if (clientAborted) return;
@@ -4780,12 +4800,21 @@ export function createApiApp(): express.Express {
         const cooldownUntil = geminiTtsQuotaCooldownUntil.get(cooldownKey) ?? 0;
         if (now < cooldownUntil) {
           lastStatus = 429;
-          lastErrorMessage = "Gemini TTS rate limit reached (HTTP 429). Switching to fallback voice.";
+          lastErrorMessage =
+            geminiTtsLastQuotaError.get(cooldownKey) ||
+            `Gemini API quota exceeded (HTTP 429) on ${candidate.source} (${modelName}).`;
+          attemptsLog.push({ key: candidate.source, model: modelName, status: "429-cooldown" });
+          console.warn(
+            `[tts:stream] Cooldown skip client=${clientTag} key=${candidate.source} model=${modelName} status=429`
+          );
           continue;
         }
 
         const client = getGeminiTtsClient(candidate.apiKey);
         try {
+          console.info(
+            `[tts:stream] Trying client=${clientTag} key=${candidate.source} model=${modelName} voice=${selectedVoice}`
+          );
           const responseStream = await client.models.generateContentStream({
             model: modelName,
             contents: [
@@ -4835,6 +4864,8 @@ export function createApiApp(): express.Express {
                 res.setHeader("X-TTS-Model", modelName);
                 res.setHeader("X-TTS-Voice", selectedVoice);
                 res.setHeader("X-TTS-Lang", targetLocale);
+                res.setHeader("X-TTS-Key-Source", candidate.source);
+                res.setHeader("X-TTS-Key-Count", String(candidates.length));
                 res.setHeader("X-TTS-Format", "pcm_s16le");
                 res.setHeader("X-TTS-Sample-Rate", String(GEMINI_TTS_SAMPLE_RATE));
                 res.flushHeaders?.();
@@ -4845,6 +4876,9 @@ export function createApiApp(): express.Express {
           }
 
           if (startedStreaming) {
+            console.info(
+              `[tts:stream] Success client=${clientTag} key=${candidate.source} model=${modelName} status=200`
+            );
             if (!clientAborted && pcmChunks.length > 0) {
               const fullPcm = Buffer.concat(pcmChunks);
               putTtsAudioCache(cacheKey, {
@@ -4861,6 +4895,7 @@ export function createApiApp(): express.Express {
             return;
           }
 
+          attemptsLog.push({ key: candidate.source, model: modelName, status: "empty-audio" });
           lastErrorMessage = "Gemini TTS stream returned empty audio.";
         } catch (err) {
           if (res.headersSent) {
@@ -4868,13 +4903,18 @@ export function createApiApp(): express.Express {
             return;
           }
           const detail = extractRealGeminiError(err);
+          const errCode = extractErrorCode(err, detail);
           lastErrorMessage = detail || lastErrorMessage;
           const lower = detail.toLowerCase();
           if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
             lastStatus = 429;
+            attemptsLog.push({ key: candidate.source, model: modelName, status: 429 });
             geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
+            geminiTtsLastQuotaError.set(cooldownKey, detail);
             markGeminiKeyRateLimited("tts", candidate.source, candidates);
-            console.warn(`[tts:stream] Gemini ${modelName} quota reached (${candidate.source}), rotating to next key/model.`);
+            console.error(
+              `[tts:stream] 429 QUOTA client=${clientTag} key=${candidate.source} model=${modelName} code=${errCode}: ${detail}`
+            );
             continue;
           }
           if (
@@ -4884,21 +4924,38 @@ export function createApiApp(): express.Express {
             lower.includes("permission_denied")
           ) {
             lastStatus = 403;
+            attemptsLog.push({ key: candidate.source, model: modelName, status: 403 });
             invalidKeySources.add(candidate.source);
+            console.error(
+              `[tts:stream] 403 AUTH client=${clientTag} key=${candidate.source} model=${modelName}: ${detail}`
+            );
             continue;
           }
           if (lower.includes("404") || lower.includes("not_found")) {
             lastStatus = 404;
+            attemptsLog.push({ key: candidate.source, model: modelName, status: 404 });
             geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
             continue;
           }
           lastStatus = 502;
-          console.error(`[tts:stream] Gemini ${modelName} ${selectedVoice} failed (${candidate.source}):`, detail);
+          attemptsLog.push({ key: candidate.source, model: modelName, status: errCode });
+          console.error(
+            `[tts:stream] FAILED client=${clientTag} key=${candidate.source} model=${modelName} voice=${selectedVoice} code=${errCode}:`,
+            detail
+          );
         }
       }
     }
 
     const safeError = sanitizeServerErrorText(lastErrorMessage, "Gemini voice streaming failed.");
+    console.error("[tts:stream] ALL KEYS EXHAUSTED:", {
+      client: clientTag,
+      status: lastStatus,
+      keyCount: candidates.length,
+      keysPresent: candidates.map((c) => c.source),
+      attempts: attemptsLog,
+      error: safeError,
+    });
     if (!res.headersSent) {
       const retryAfterSec = lastStatus === 429 ? 10 : 3;
       res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -4908,6 +4965,8 @@ export function createApiApp(): express.Express {
         error: safeError,
         voice: selectedVoice,
         retryAfterSec,
+        keyCount: candidates.length,
+        triedKeys: attemptsLog,
       });
     }
   });
@@ -4947,12 +5006,21 @@ export function createApiApp(): express.Express {
       }
     });
 
+    const clientTag = detectTtsClientTag(req);
     const candidates = getRotatedGeminiKeyCandidates("tts");
     const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, selectedVoice);
-    let lastErrorMessage = "Gemini voice synthesis failed.";
+    let lastErrorMessage =
+      candidates.length === 0
+        ? "No GEMINI_API_KEY configured in server environment."
+        : "Gemini voice synthesis failed.";
     let lastStatus = 502;
     const now = Date.now();
     const invalidKeySources = new Set<string>();
+    const attemptsLog: Array<{ key: string; model: string; status: number | string }> = [];
+
+    console.info(
+      `[tts] Request client=${clientTag} host=${req.headers.host || "unknown"} voice=${selectedVoice} keyCount=${candidates.length} keys=[${candidates.map((c) => c.source).join(",")}]`
+    );
 
     // 1. Primary: Google Gemini TTS female prebuilt voice (default "Aoede")
     for (const modelName of GEMINI_TTS_MODELS) {
@@ -4966,13 +5034,22 @@ export function createApiApp(): express.Express {
         const cooldownUntil = geminiTtsQuotaCooldownUntil.get(cooldownKey) ?? 0;
         if (now < cooldownUntil) {
           lastStatus = 429;
-          lastErrorMessage = "Gemini TTS rate limit reached (HTTP 429). Switching to fallback voice.";
+          lastErrorMessage =
+            geminiTtsLastQuotaError.get(cooldownKey) ||
+            `Gemini API quota exceeded (HTTP 429) on ${candidate.source} (${modelName}).`;
+          attemptsLog.push({ key: candidate.source, model: modelName, status: "429-cooldown" });
+          console.warn(
+            `[tts] Cooldown skip client=${clientTag} key=${candidate.source} model=${modelName} status=429`
+          );
           continue;
         }
 
         const client = getGeminiTtsClient(candidate.apiKey);
         if (clientAborted) return;
         try {
+          console.info(
+            `[tts] Trying client=${clientTag} key=${candidate.source} model=${modelName} voice=${selectedVoice}`
+          );
           const response = await client.models.generateContent({
             model: modelName,
             contents: [
@@ -5006,6 +5083,9 @@ export function createApiApp(): express.Express {
           if (base64Audio) {
             const audioBuffer = Buffer.from(base64Audio, "base64");
             if (audioBuffer.length > 0) {
+              console.info(
+                `[tts] Success client=${clientTag} key=${candidate.source} model=${modelName} status=200 bytes=${audioBuffer.length}`
+              );
               putTtsAudioCache(cacheKey, {
                 buffer: audioBuffer,
                 mimeType,
@@ -5019,20 +5099,28 @@ export function createApiApp(): express.Express {
               res.setHeader("X-TTS-Model", modelName);
               res.setHeader("X-TTS-Voice", selectedVoice);
               res.setHeader("X-TTS-Lang", targetLocale);
+              res.setHeader("X-TTS-Key-Source", candidate.source);
+              res.setHeader("X-TTS-Key-Count", String(candidates.length));
               res.send(audioBuffer);
               return;
             }
           }
+          attemptsLog.push({ key: candidate.source, model: modelName, status: "empty-audio" });
           lastErrorMessage = "Gemini TTS returned an empty audio response.";
         } catch (err) {
           const detail = extractRealGeminiError(err);
+          const errCode = extractErrorCode(err, detail);
           lastErrorMessage = detail || lastErrorMessage;
           const lower = detail.toLowerCase();
           if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
             lastStatus = 429;
+            attemptsLog.push({ key: candidate.source, model: modelName, status: 429 });
             geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
+            geminiTtsLastQuotaError.set(cooldownKey, detail);
             markGeminiKeyRateLimited("tts", candidate.source, candidates);
-            console.warn(`[tts] Gemini ${modelName} quota reached (${candidate.source}), rotating to next key/model.`);
+            console.error(
+              `[tts] 429 QUOTA client=${clientTag} key=${candidate.source} model=${modelName} code=${errCode}: ${detail}`
+            );
             continue;
           }
           if (
@@ -5042,24 +5130,41 @@ export function createApiApp(): express.Express {
             lower.includes("permission_denied")
           ) {
             lastStatus = 403;
+            attemptsLog.push({ key: candidate.source, model: modelName, status: 403 });
             invalidKeySources.add(candidate.source);
+            console.error(
+              `[tts] 403 AUTH client=${clientTag} key=${candidate.source} model=${modelName}: ${detail}`
+            );
             continue;
           }
           if (lower.includes("404") || lower.includes("not_found")) {
             lastStatus = 404;
+            attemptsLog.push({ key: candidate.source, model: modelName, status: 404 });
             geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
             continue;
           }
           lastStatus = 502;
-          console.error(`[tts] Gemini ${modelName} ${selectedVoice} failed (${candidate.source}):`, detail);
+          attemptsLog.push({ key: candidate.source, model: modelName, status: errCode });
+          console.error(
+            `[tts] FAILED client=${clientTag} key=${candidate.source} model=${modelName} voice=${selectedVoice} code=${errCode}:`,
+            detail
+          );
         }
       }
     }
 
     // Strictly locked to selected Google Gemini TTS female voice (default "Aoede")
+    const safeError = sanitizeServerErrorText(lastErrorMessage, "Gemini voice synthesis failed.");
+    console.error("[tts] ALL KEYS EXHAUSTED:", {
+      client: clientTag,
+      status: lastStatus,
+      keyCount: candidates.length,
+      keysPresent: candidates.map((c) => c.source),
+      attempts: attemptsLog,
+      error: safeError,
+    });
     if (!res.headersSent) {
       const retryAfterSec = lastStatus === 429 ? 10 : 3;
-      const safeError = sanitizeServerErrorText(lastErrorMessage, "Gemini voice synthesis failed.");
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Retry-After", String(retryAfterSec));
@@ -5067,6 +5172,8 @@ export function createApiApp(): express.Express {
         error: safeError,
         voice: selectedVoice,
         retryAfterSec,
+        keyCount: candidates.length,
+        triedKeys: attemptsLog,
       });
     }
   });
