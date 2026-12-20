@@ -554,7 +554,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                           <Volume2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
                           <span>{t.voiceSettingLabel}</span>
                         </div>
-                        <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EFEFF4] dark:bg-[#1B1B23] p-1">
+                        <div className="flex flex-col gap-1 rounded-xl bg-[#EFEFF4] dark:bg-[#1B1B23] p-1">
                           {GEMINI_VOICE_OPTIONS.map((v) => {
                             const active = selectedVoice === v.id;
                             const isDefault = v.id === DEFAULT_GEMINI_VOICE;
@@ -565,15 +565,18 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                                 tabIndex={isOpen ? 0 : -1}
                                 aria-pressed={active}
                                 onClick={() => onSelectVoice(v.id)}
-                                className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold min-h-[34px] cursor-pointer transition-all whitespace-nowrap ${
+                                className={`inline-flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-bold min-h-[34px] cursor-pointer transition-all ${
                                   active
                                     ? "bg-[#FFFFFF] dark:bg-[#2C2C38] text-[#111111] dark:text-[#FFFFFF] shadow-xs"
                                     : "text-[#6B7280] dark:text-[#A1A1AA] hover:text-[#111111] dark:hover:text-white"
                                 }`}
                               >
-                                <span className="truncate">
-                                  {isDefault ? `${v.label} (${t.voiceDefaultBadge})` : v.label}
-                                </span>
+                                <span className="truncate">{v.label}</span>
+                                {isDefault && (
+                                  <span className="text-[10px] font-semibold opacity-75 shrink-0">
+                                    {t.voiceDefaultBadge}
+                                  </span>
+                                )}
                               </button>
                             );
                           })}

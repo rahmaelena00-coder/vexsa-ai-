@@ -6,31 +6,188 @@ import path from "path";
 import fs from "fs/promises";
 import { existsSync, readFileSync } from "fs";
 import { type FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
+import { Constants as EdgeTTSConstants, EdgeTTS } from "@andresaya/edge-tts";
 
 const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-lite-tts",
   "gemini-3.8-flash-tts",
 ] as const;
-const GEMINI_TTS_VOICE = "Aoede";
-const ALLOWED_GEMINI_TTS_VOICES = new Set(["Aoede", "Leda", "Kore", "Zephyr"]);
-const GEMINI_VOICE_CANONICAL_MAP = new Map(
-  Array.from(ALLOWED_GEMINI_TTS_VOICES).map((v) => [v.toLowerCase(), v])
+const GEMINI_TTS_VOICE_FALLBACK_ORDER = [
+  "Leda",
+  "Aoede",
+  "Zephyr",
+  "Callirrhoe",
+  "Kore",
+] as const;
+const GEMINI_TTS_DEFAULT_VOICE = GEMINI_TTS_VOICE_FALLBACK_ORDER[0];
+const EDGE_TTS_ARABIC_FALLBACK_VOICE = "ar-SA-ZariyahNeural";
+const EDGE_TTS_ENGLISH_FALLBACK_VOICE = "en-US-AriaNeural";
+const ALLOWED_TTS_VOICES = new Set<string>(GEMINI_TTS_VOICE_FALLBACK_ORDER);
+const TTS_VOICE_CANONICAL_MAP = new Map<string, string>(
+  GEMINI_TTS_VOICE_FALLBACK_ORDER.map((v) => [v.toLowerCase(), v])
 );
 
-function normalizeTtsVoice(rawVoice: unknown): string {
-  if (typeof rawVoice !== "string") return GEMINI_TTS_VOICE;
-  const key = rawVoice.trim().toLowerCase();
-  return GEMINI_VOICE_CANONICAL_MAP.get(key) ?? GEMINI_TTS_VOICE;
+function pickEdgeFallbackVoice(targetLocale: string): string | null {
+  const lower = targetLocale.toLowerCase();
+  if (lower.startsWith("ar")) return EDGE_TTS_ARABIC_FALLBACK_VOICE;
+  if (lower.startsWith("en")) return EDGE_TTS_ENGLISH_FALLBACK_VOICE;
+  return null;
 }
-const TTS_CACHE_MAX = 80;
+
+function normalizeTtsVoice(_rawVoice: unknown): string {
+  return GEMINI_TTS_DEFAULT_VOICE;
+}
+
 const GEMINI_TTS_QUOTA_COOLDOWN_MS = 60 * 1000;
+const GEMINI_TTS_TIMEOUT_COOLDOWN_MS = 15 * 1000;
+const GEMINI_TTS_CALL_TIMEOUT_MS = 5_000;
+const GEMINI_TTS_OVERALL_BUDGET_MS = 12_000;
 const GEMINI_TTS_SAMPLE_RATE = 24000;
-const ttsAudioCache = new Map<
-  string,
-  { buffer: Buffer; mimeType: string; provider: string; model: string; voice: string }
->();
+const AOEDE_DAILY_LIMIT_PER_USER = Math.max(
+  1,
+  Math.min(10, Number(process.env.AOEDE_DAILY_LIMIT || 5) || 5)
+);
+const aoedeDailyUsage = new Map<string, { dateKey: string; count: number }>();
+
 const geminiTtsQuotaCooldownUntil = new Map<string, number>();
 const geminiTtsLastQuotaError = new Map<string, string>();
+
+function getTtsUserKey(req: express.Request): string {
+  const headerUserId =
+    typeof req.headers["x-vexsa-user-id"] === "string"
+      ? req.headers["x-vexsa-user-id"].trim().slice(0, 64)
+      : "";
+  if (headerUserId) return `uid:${headerUserId}`;
+  const fwd =
+    typeof req.headers["x-forwarded-for"] === "string"
+      ? req.headers["x-forwarded-for"].split(",")[0]?.trim()
+      : "";
+  const ip = (fwd || req.ip || "anon").slice(0, 64);
+  return `ip:${ip}`;
+}
+
+function checkAndConsumeAoedeQuota(req: express.Request): {
+  allowed: boolean;
+  remaining: number;
+  limit: number;
+} {
+  const userKey = getTtsUserKey(req);
+  const dateKey = new Date().toISOString().slice(0, 10);
+  const existing = aoedeDailyUsage.get(userKey);
+  const currentCount = existing && existing.dateKey === dateKey ? existing.count : 0;
+  if (currentCount >= AOEDE_DAILY_LIMIT_PER_USER) {
+    return { allowed: false, remaining: 0, limit: AOEDE_DAILY_LIMIT_PER_USER };
+  }
+  const nextCount = currentCount + 1;
+  aoedeDailyUsage.set(userKey, { dateKey, count: nextCount });
+  if (aoedeDailyUsage.size > 2000) {
+    for (const [k, entry] of aoedeDailyUsage.entries()) {
+      if (entry.dateKey !== dateKey) {
+        aoedeDailyUsage.delete(k);
+      }
+    }
+  }
+  return {
+    allowed: true,
+    remaining: Math.max(0, AOEDE_DAILY_LIMIT_PER_USER - nextCount),
+    limit: AOEDE_DAILY_LIMIT_PER_USER,
+  };
+}
+
+const EDGE_TTS_429_COOLDOWN_MS = 30 * 1000;
+let edgeTts429CooldownUntil = 0;
+const edgeTtsInFlight = new Map<
+  string,
+  Promise<{ ok: true; buffer: Buffer; mimeType: string } | { ok: false; status: number; error: string }>
+>();
+
+async function synthesizeWithEdgeTts(
+  text: string,
+  voiceName: string,
+  clientTag: string
+): Promise<{ ok: true; buffer: Buffer; mimeType: string } | { ok: false; status: number; error: string }> {
+  if (Date.now() < edgeTts429CooldownUntil) {
+    return {
+      ok: false,
+      status: 429,
+      error: "Microsoft Edge TTS temporarily rate-limited (cooldown active).",
+    };
+  }
+
+  const inFlightKey = `${voiceName}|${text}`;
+  const existing = edgeTtsInFlight.get(inFlightKey);
+  if (existing) {
+    return existing;
+  }
+
+  const task = (async (): Promise<
+    { ok: true; buffer: Buffer; mimeType: string } | { ok: false; status: number; error: string }
+  > => {
+    const maxAttempts = 2;
+    let lastStatus = 502;
+    let lastError = "Microsoft Edge TTS synthesis failed.";
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const tts = new EdgeTTS({ timeout: 8500 });
+        const result = await tts.generate(text, voiceName, {
+          outputFormat: EdgeTTSConstants.OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3,
+          timeout: 8500,
+        });
+        const buf = Buffer.isBuffer(result.audio) ? result.audio : Buffer.from(result.audio);
+        if (buf.length > 0) {
+          edgeTts429CooldownUntil = 0;
+          console.info(
+            `[tts:edge] Success client=${clientTag} voice=${voiceName} attempt=${attempt} bytes=${buf.length}`
+          );
+          return { ok: true, buffer: buf, mimeType: "audio/mpeg" };
+        }
+        lastStatus = 502;
+        lastError = "Microsoft Edge TTS returned empty audio.";
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Microsoft Edge TTS failed.";
+        const rawStatus = (err as { status?: unknown })?.status;
+        const is429 =
+          rawStatus === 429 || /\b429\b|too many requests|rate.?limit/i.test(msg);
+        const errStatus = is429
+          ? 429
+          : typeof rawStatus === "number"
+            ? rawStatus
+            : 502;
+        lastStatus = errStatus;
+        lastError = msg;
+
+        if (is429) {
+          console.info(
+            `[tts:edge] Rate-limited (429) client=${clientTag} voice=${voiceName} attempt=${attempt}/${maxAttempts}`
+          );
+          if (attempt < maxAttempts) {
+            const backoffMs = 1500 + Math.floor(Math.random() * 600);
+            await new Promise((resolve) => setTimeout(resolve, backoffMs));
+            continue;
+          }
+          edgeTts429CooldownUntil = Date.now() + EDGE_TTS_429_COOLDOWN_MS;
+        } else {
+          console.info(
+            `[tts:edge] Attempt ${attempt}/${maxAttempts} failed client=${clientTag} voice=${voiceName} status=${errStatus}: ${msg}`
+          );
+          if (attempt < maxAttempts) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+          }
+        }
+      }
+    }
+
+    return { ok: false, status: lastStatus, error: lastError };
+  })();
+
+  edgeTtsInFlight.set(inFlightKey, task);
+  try {
+    return await task;
+  } finally {
+    edgeTtsInFlight.delete(inFlightKey);
+  }
+}
 
 function detectTtsClientTag(req: express.Request): string {
   const explicit = typeof req.headers["x-vexsa-client"] === "string" ? req.headers["x-vexsa-client"].trim() : "";
@@ -52,8 +209,8 @@ function sanitizeTtsText(rawText: string): string {
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
-  if (normalizedText.length <= 500) return normalizedText;
-  const slice = normalizedText.slice(0, 500);
+  if (normalizedText.length <= 3000) return normalizedText;
+  const slice = normalizedText.slice(0, 3000);
   const lastStop = Math.max(
     slice.lastIndexOf("."),
     slice.lastIndexOf("!"),
@@ -61,9 +218,9 @@ function sanitizeTtsText(rawText: string): string {
     slice.lastIndexOf("؟"),
     slice.lastIndexOf("\n")
   );
-  if (lastStop >= 220) return slice.slice(0, lastStop + 1).trim();
+  if (lastStop >= 1500) return slice.slice(0, lastStop + 1).trim();
   const lastSpace = slice.lastIndexOf(" ");
-  return lastSpace >= 250 ? slice.slice(0, lastSpace).trim() : slice.trim();
+  return lastSpace >= 1500 ? slice.slice(0, lastSpace).trim() : slice.trim();
 }
 
 function wrapPcmAsWav(pcm: Buffer, sampleRate = GEMINI_TTS_SAMPLE_RATE): Buffer {
@@ -106,28 +263,14 @@ function stripWavHeader(buffer: Buffer): Buffer {
   return buffer;
 }
 
-function putTtsAudioCache(
-  key: string,
-  entry: { buffer: Buffer; mimeType: string; provider: string; model: string; voice: string }
-): void {
-  if (ttsAudioCache.has(key)) {
-    ttsAudioCache.delete(key);
-  }
-  ttsAudioCache.set(key, entry);
-  while (ttsAudioCache.size > TTS_CACHE_MAX) {
-    const oldestKey = ttsAudioCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    ttsAudioCache.delete(oldestKey);
-  }
-}
-
 const ttsClientCache = new Map<string, GoogleGenAI>();
 const ttsAi = process.env.GEMINI_API_KEY?.trim()
   ? new GoogleGenAI({
       apiKey: process.env.GEMINI_API_KEY.trim(),
       apiVersion: "v1beta",
       httpOptions: {
-        timeout: 4_500,
+        timeout: GEMINI_TTS_CALL_TIMEOUT_MS,
+        retryOptions: { attempts: 1 },
         headers: {
           "User-Agent": "aistudio-build",
         },
@@ -146,7 +289,8 @@ function getGeminiTtsClient(apiKey: string): GoogleGenAI {
     apiKey: trimmed,
     apiVersion: "v1beta",
     httpOptions: {
-      timeout: 4_500,
+      timeout: GEMINI_TTS_CALL_TIMEOUT_MS,
+      retryOptions: { attempts: 1 },
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -156,30 +300,169 @@ function getGeminiTtsClient(apiKey: string): GoogleGenAI {
   return created;
 }
 
-function normalizeSulafatLocale(rawLang: unknown, text: string): "ar-EG" | "en-US" | "fr-FR" {
-  const hint = typeof rawLang === "string" ? rawLang.trim().replace(/_/g, "-").toLowerCase() : "";
-  if (hint.startsWith("ar")) return "ar-EG";
-  if (hint.startsWith("fr")) return "fr-FR";
-  if (hint.startsWith("en")) return "en-US";
-  if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text)) return "ar-EG";
+const TTS_LOCALE_LANGUAGE_NAMES: Record<string, string> = {
+  "ar-EG": "Egyptian Arabic",
+  "en-US": "English",
+  "fr-FR": "French",
+  "de-DE": "German",
+  "tr-TR": "Turkish",
+  "es-ES": "Spanish",
+  "it-IT": "Italian",
+  "pt-BR": "Portuguese",
+  "nl-NL": "Dutch",
+  "pl-PL": "Polish",
+  "sv-SE": "Swedish",
+  "id-ID": "Indonesian",
+  "ru-RU": "Russian",
+  "el-GR": "Greek",
+  "ja-JP": "Japanese",
+  "ko-KR": "Korean",
+  "zh-CN": "Chinese",
+  "hi-IN": "Hindi",
+  "ur-PK": "Urdu",
+};
+
+function detectSpeechLocaleFromText(text: string): string | null {
+  const clean = text.trim();
+  if (!clean) return null;
+
+  if (/[\u067E\u0686\u0698\u06AF\u06BA\u06C1\u06D2\u0679\u0688\u0691]/.test(clean)) return "ur-PK";
+  if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(clean)) return "ar-EG";
+  if (/[\u0400-\u04FF]/.test(clean)) return "ru-RU";
+  if (/[\u0370-\u03FF]/.test(clean)) return "el-GR";
+  if (/[\u3040-\u30FF]/.test(clean)) return "ja-JP";
+  if (/[\uAC00-\uD7AF]/.test(clean)) return "ko-KR";
+  if (/[\u4E00-\u9FFF]/.test(clean)) return "zh-CN";
+  if (/[\u0900-\u097F]/.test(clean)) return "hi-IN";
+
+  const lower = clean.toLowerCase();
+  const scores: Record<
+    "tr-TR" | "de-DE" | "fr-FR" | "es-ES" | "it-IT" | "pt-BR" | "nl-NL" | "pl-PL" | "sv-SE" | "id-ID",
+    number
+  > = {
+    "tr-TR": 0,
+    "de-DE": 0,
+    "fr-FR": 0,
+    "es-ES": 0,
+    "it-IT": 0,
+    "pt-BR": 0,
+    "nl-NL": 0,
+    "pl-PL": 0,
+    "sv-SE": 0,
+    "id-ID": 0,
+  };
+
+  if (/[ğışİ]/.test(clean)) scores["tr-TR"] += 3.5;
+  if (/[çöü]/i.test(clean)) scores["tr-TR"] += 0.7;
+  if (/ß/.test(clean)) scores["de-DE"] += 3.5;
+  if (/[äöü]/i.test(clean)) scores["de-DE"] += 1.4;
+  if (/[œæàâèêëîïôùûÿ]/i.test(clean)) scores["fr-FR"] += 2.2;
+  if (/[¿¡ñ]/i.test(clean)) scores["es-ES"] += 3.5;
+  if (/[áíóú]/i.test(clean)) scores["es-ES"] += 1.2;
+  if (/[ãõ]/i.test(clean)) scores["pt-BR"] += 3.0;
+  if (/[ąćęłńśźż]/i.test(clean)) scores["pl-PL"] += 3.5;
+  if (/å/i.test(clean)) scores["sv-SE"] += 2.5;
+  if (/é/i.test(clean)) {
+    scores["fr-FR"] += 0.7;
+    scores["es-ES"] += 0.5;
+    scores["pt-BR"] += 0.4;
+  }
+
+  const addMatches = (
+    key: keyof typeof scores,
+    re: RegExp,
+    weight = 1.4
+  ) => {
+    const m = lower.match(re);
+    if (m) scores[key] += m.length * weight;
+  };
+
+  addMatches(
+    "tr-TR",
+    /\b(merhaba|selam|nasılsın|nasilsin|teşekkür|teşekkürler|tesekkur|lütfen|lutfen|evet|hayır|hayir|ben|sen|biz|siz|bir|bu|şu|çok|cok|iyi|güzel|guzel|günaydın|gunaydin|akşamlar|aksamlar|nasıl|nasil|neden|için|icin|ama|ve|ile|tamam|istiyorum|lazım|yardım|ne|var|yok|harika|görüşürüz)\b/g
+  );
+  addMatches(
+    "de-DE",
+    /\b(hallo|guten|morgen|tag|abend|nacht|tschüss|tschuss|danke|bitte|schön|schon|wie|geht|gehts|ich|bin|habe|hast|bist|ist|sind|wir|ihr|sie|du|nicht|und|oder|aber|weil|warum|wann|wo|wer|was|sehr|gut|schlecht|mein|meine|dein|deine|ein|eine|der|die|das|den|dem|mit|für|fur|auf|aus|von|zu|kann|kannst|möchte|mochte|will|deutsch|sprechen|hilfe|gerne|natürlich)\b/g
+  );
+  addMatches(
+    "fr-FR",
+    /\b(bonjour|bonsoir|salut|coucou|merci|beaucoup|comment|ça|ca|je|suis|j'ai|c'est|est-ce|tu|es|vous|nous|avec|pour|dans|sur|pas|oui|non|pourquoi|quand|qui|très|tres|bien|mal|mon|ma|mes|ton|ta|une|des|les|du|au|aux|mais|donc|alors|parce|veux|peux|plait|plaît|aujourd'hui|demain|amie|ami|parle|français|francais)\b/g
+  );
+  addMatches(
+    "es-ES",
+    /\b(hola|buenos|buenas|días|dias|tardes|noches|gracias|muchas|cómo|como|estás|estas|está|esta|qué|que|tal|por|favor|quiero|puedo|tengo|estoy|eres|soy|somos|con|para|pero|porque|dónde|donde|cuándo|cuando|quién|quien|muy|bien|mal|adiós|adios|sí|si|también|tambien|todo|todos|nada|algo|mi|mis|tu|tus|una|uno|los|las|del|amiga|amigo|español|espanol)\b/g
+  );
+  addMatches(
+    "it-IT",
+    /\b(ciao|salve|buongiorno|buonasera|grazie|prego|per|favore|come|stai|sto|bene|male|sono|sei|siamo|con|non|sì|molto|perché|perche|quando|dove|chi|che|cosa|questo|questa|amico|amica|italiano|aiuto)\b/g
+  );
+  addMatches(
+    "pt-BR",
+    /\b(olá|ola|oi|tudo|bem|bom|boa|dia|noite|tarde|obrigado|obrigada|por|favor|eu|você|voce|estou|está|esta|não|nao|sim|com|para|muito|porque|como|quando|onde|quem|isso|amigo|amiga|português|portugues|ajuda)\b/g
+  );
+  addMatches(
+    "nl-NL",
+    /\b(hallo|hoi|goedemorgen|goedenavond|dank|bedankt|alstublieft|alsjeblieft|hoe|gaat|het|met|jou|ik|ben|jij|wij|goed|niet|ja|nee|voor|maar|waarom|wat|wie|nederlands|hulp)\b/g
+  );
+  addMatches(
+    "pl-PL",
+    /\b(cześć|czesc|hej|dzień|dobry|dziękuję|dziekuje|proszę|prosze|jak|się|sie|masz|jestem|dobrze|tak|nie|dlaczego|co|kto|gdzie|bardzo|polski|pomoc)\b/g
+  );
+  addMatches(
+    "sv-SE",
+    /\b(hej|hallå|god|morgon|tack|snälla|hur|mår|du|jag|är|bra|inte|ja|nej|för|med|och|varför|vad|vem|var|svenska|hjälp)\b/g
+  );
+  addMatches(
+    "id-ID",
+    /\b(halo|hai|selamat|pagi|malam|terima|kasih|apa|kabar|saya|aku|kamu|anda|baik|tidak|ya|tolong|bagaimana|kenapa|apa|siapa|dimana|indonesia)\b/g
+  );
+
+  const ranked = (Object.entries(scores) as Array<[keyof typeof scores, number]>).sort(
+    (a, b) => b[1] - a[1]
+  );
+  if (ranked[0][1] >= 1.4 && ranked[0][1] > ranked[1][1]) {
+    return ranked[0][0];
+  }
+
+  if (/[a-zA-Z]/.test(clean)) {
+    return "en-US";
+  }
+
+  return null;
+}
+
+function normalizeSulafatLocale(rawLang: unknown, text: string): string {
+  const detectedFromText = detectSpeechLocaleFromText(text);
+  if (detectedFromText) {
+    return detectedFromText;
+  }
+
+  const hint = typeof rawLang === "string" ? rawLang.trim().replace(/_/g, "-") : "";
+  if (hint && hint.toLowerCase() !== "auto") {
+    const lower = hint.toLowerCase();
+    const knownMatch = Object.keys(TTS_LOCALE_LANGUAGE_NAMES).find(
+      (k) => k.toLowerCase() === lower || k.toLowerCase().startsWith(`${lower.split("-")[0]}-`)
+    );
+    if (knownMatch) return knownMatch;
+    if (/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(hint)) return hint;
+  }
   return "en-US";
 }
 
 function buildSulafatStylePrompt(
-  locale: "ar-EG" | "en-US" | "fr-FR",
+  locale: string,
   pitch: number,
   rate: number,
-  voiceName: string = GEMINI_TTS_VOICE
+  voiceName: string = GEMINI_TTS_DEFAULT_VOICE
 ): string {
   const safePitch = Number.isFinite(pitch) ? Math.min(1.15, Math.max(0.95, pitch)) : 1.0;
   const safeRate = Number.isFinite(rate) ? Math.min(0.95, Math.max(0.75, rate)) : 0.85;
   if (locale === "ar-EG") {
     return `Speak in natural Egyptian Arabic (ar-EG) using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural, Egyptian girly voice. Tone: friendly, sweet, gentle, and loving. Speed: calm, unhurried, and super clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word softly and warmly with gentle pauses, never rushed or robotic.`;
   }
-  if (locale === "fr-FR") {
-    return `Speak in natural French (fr-FR) using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural female voice. Tone: friendly, sweet, gentle, and expressive. Speed: calm, unhurried, and clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word warmly and clearly, never rushed or robotic.`;
-  }
-  return `Speak in natural English (en-US) using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural female voice. Tone: friendly, sweet, gentle, and expressive. Speed: calm, unhurried, and clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word warmly and clearly, never rushed or robotic.`;
+  const langName = TTS_LOCALE_LANGUAGE_NAMES[locale] || locale;
+  return `Speak in natural ${langName} (${locale}) matching the exact language of the text using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural female voice. Tone: friendly, sweet, gentle, and expressive. Speed: calm, unhurried, and clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word naturally in ${langName} with warmth and clarity, never rushed or robotic.`;
 }
 
 const IS_SERVERLESS = Boolean(
@@ -1833,15 +2116,12 @@ function detectLanguageFromText(text: string | undefined, fallback: Language): L
   if (!clean) return fallback;
   if (/[\u0600-\u06FF]/.test(clean)) return "ar";
   if (
-    /[ğışçöüĞİŞÖÜ]/i.test(clean) &&
-    /\b(merhaba|selam|istiyorum|lazım|fiyat|teşekkür|nasılsın|ne\s+yapıyorsun|napıyorsun|naber|lütfen|ürün|satın|al|nerede|en\s+iyi|çevir|açıkla|anlat|yardım)\b/i.test(
-      clean
-    )
-  ) {
-    return "tr";
-  }
-  if (
-    /\b(merhaba|selam|istiyorum|fiyatı|fiyat|teşekkürler|teşekkür|nasılsın|ne\s+yap[ıi]yorsun|nap[ıi]yorsun|naber|lütfen|arıyorum|ürün|çevir|açıkla|yardım)\b/i.test(
+    /[ğışİ]/.test(clean) ||
+    (/[çöü]/i.test(clean) &&
+      /\b(merhaba|selam|istiyorum|lazım|fiyat|teşekkür|teşekkürler|nasılsın|ne\s+yapıyorsun|napıyorsun|naber|lütfen|ürün|satın|al|nerede|en\s+iyi|çevir|açıkla|anlat|yardım|günaydın|iyi|güzel|evet|hayır|tamam|nasıl|neden|için|çok)\b/i.test(
+        clean
+      )) ||
+    /\b(merhaba|selam|istiyorum|fiyatı|fiyat|teşekkürler|teşekkür|tesekkur|nasılsın|nasilsin|ne\s+yap[ıi]yorsun|nap[ıi]yorsun|naber|lütfen|lutfen|arıyorum|ürün|çevir|açıkla|yardım|günaydın|gunaydin|görüşürüz)\b/i.test(
       clean
     )
   ) {
@@ -1849,7 +2129,7 @@ function detectLanguageFromText(text: string | undefined, fallback: Language): L
   }
   if (
     /[¿¡ñÑ]/.test(clean) ||
-    /\b(hola|gracias|por\s+favor|quiero|necesito|busco|cuánto|cuanto|precio|estoy\s+buscando|me\s+gustaría|comprar|dónde|como\s+estás|traduce|traducir|explica|ayuda|cuéntame)\b/i.test(
+    /\b(hola|gracias|por\s+favor|quiero|necesito|busco|cuánto|cuanto|precio|estoy\s+buscando|me\s+gustaría|comprar|dónde|como\s+estás|cómo\s+estás|traduce|traducir|explica|ayuda|cuéntame|buenos\s+días|buenas)\b/i.test(
       clean
     )
   ) {
@@ -1857,14 +2137,14 @@ function detectLanguageFromText(text: string | undefined, fallback: Language): L
   }
   if (
     /[àâäçéèêëîïôöùûüÿœæ]/i.test(clean) &&
-    /\b(bonjour|salut|merci|je\s+veux|je\s+cherche|j'ai\s+besoin|combien|prix|comment|pourquoi|avec|pour|une|acheter|fais|crée|cree|génère|genere|dessine|traduis|traduire|explique|raconte|aide)\b/i.test(
+    /\b(bonjour|salut|bonsoir|merci|je\s+veux|je\s+cherche|j'ai\s+besoin|combien|prix|comment|pourquoi|avec|pour|une|acheter|fais|crée|cree|génère|genere|dessine|traduis|traduire|explique|raconte|aide|ça\s+va)\b/i.test(
       clean
     )
   ) {
     return "fr";
   }
   if (
-    /\b(bonjour|salut|bonsoir|merci|je\s+veux|je\s+cherche|j'ai\s+besoin|combien|prix|s'il\s+vous\s+plaît|acheter|fais|crée|cree|génère|genere|dessine|traduis|traduire|explique|aide)\b/i.test(
+    /\b(bonjour|salut|bonsoir|merci|je\s+veux|je\s+cherche|j'ai\s+besoin|combien|prix|s'il\s+vous\s+plaît|acheter|fais|crée|cree|génère|genere|dessine|traduis|traduire|explique|aide|comment\s+ça\s+va)\b/i.test(
       clean
     )
   ) {
@@ -1872,7 +2152,11 @@ function detectLanguageFromText(text: string | undefined, fallback: Language): L
   }
   if (
     /[ß]/.test(clean) ||
-    /\b(hallo|guten\s+tag|danke|bitte|ich\s+möchte|ich\s+will|ich\s+brauche|ich\s+suche|preis|kaufen|wie\s+viel|übersetze|erkläre|hilfe)\b/i.test(
+    (/[äöü]/i.test(clean) &&
+      /\b(hallo|guten|morgen|tag|abend|danke|bitte|ich|bin|wie|geht|möchte|will|brauche|suche|preis|kaufen|übersetze|erkläre|hilfe|schön|warum|was|wer|wo|nicht|und|oder|aber|für|mit)\b/i.test(
+        clean
+      )) ||
+    /\b(hallo|guten\s+tag|guten\s+morgen|guten\s+abend|danke|bitte|ich\s+möchte|ich\s+will|ich\s+brauche|ich\s+suche|wie\s+geht|preis|kaufen|wie\s+viel|übersetze|erkläre|hilfe|tschüss)\b/i.test(
       clean
     )
   ) {
@@ -1880,14 +2164,14 @@ function detectLanguageFromText(text: string | undefined, fallback: Language): L
   }
   if (
     /[ãõ]/i.test(clean) ||
-    /\b(olá|ola|obrigado|obrigada|por\s+favor|eu\s+quero|quero\s+comprar|preciso\s+de|procuro|preço|preco|quanto\s+custa|traduz|traduzir|explica|ajuda)\b/i.test(
+    /\b(olá|ola|obrigado|obrigada|por\s+favor|eu\s+quero|quero\s+comprar|preciso\s+de|procuro|preço|preco|quanto\s+custa|traduz|traduzir|explica|ajuda|tudo\s+bem)\b/i.test(
       clean
     )
   ) {
     return "pt";
   }
   if (
-    /\b(ciao|salve|grazie|per\s+favore|voglio|vorrei|cerco|prezzo|quanto\s+costa|comprare|traduci|spiega|aiuto)\b/i.test(
+    /\b(ciao|salve|buongiorno|buonasera|grazie|per\s+favore|voglio|vorrei|cerco|prezzo|quanto\s+costa|comprare|traduci|spiega|aiuto|come\s+stai)\b/i.test(
       clean
     )
   ) {
@@ -1900,8 +2184,9 @@ function detectLanguageFromText(text: string | undefined, fallback: Language): L
   ) {
     return "en";
   }
-  if (/^[a-zA-Z0-9\s.,?!'"():;\-_/]+$/.test(clean) && /[a-zA-Z]{2,}/.test(clean)) {
-    return "en";
+  // If user wrote in any non-Arabic script (Latin, Cyrillic, CJK, Greek, etc.), do not force Arabic fallback
+  if (/[a-zA-Z\u00C0-\u024F\u0400-\u04FF\u0370-\u03FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u0900-\u097F]/.test(clean)) {
+    return fallback === "ar" ? "en" : fallback;
   }
   return fallback;
 }
@@ -2212,18 +2497,19 @@ function buildSystemInstruction(
       ? voiceLanguage.trim().slice(0, 60)
       : "";
   const explicitLangRule = explicitVoiceLang
-    ? `\n- Spoken/voice setting hint: "${explicitVoiceLang}". Still prioritize matching the exact language of the user's latest message; use "${explicitVoiceLang}" only when input is spoken voice or ambiguous.`
+    ? `\n- Spoken/voice setting hint: "${explicitVoiceLang}". NEVER force this language or Arabic onto written messages: always detect and match the exact language of the user's latest message, and use "${explicitVoiceLang}" only when input is spoken voice or has no recognizable words.`
     : "";
 
   const coreIdentityAndLanguage = `You are Vexsa (فيكسا) — a close female best friend living inside the user's phone (like Nico in the phone): smart, funny, warm, playful, and deeply supportive.
 
 STRICT PERSONALITY, LANGUAGE & COMPANION RULES — NEVER BREAK THEM:
 1. AUTOMATIC EXACT LANGUAGE MATCHING (HIGHEST PRIORITY — CRITICAL):
-   - Reply automatically in WHATEVER LANGUAGE the user speaks or writes to you in their latest message!
-   - Arabic -> natural, warm, playful Egyptian Arabic ("أهلاً يا قمر", "يا سيدي", "يا روحي").
+   - Detect the language of EACH user message and ALWAYS reply 100% in that EXACT same language!
+   - Egyptian Arabic / Arabic -> natural, warm, playful Egyptian Arabic ("أهلاً يا قمر", "يا سيدي", "يا روحي").
    - English -> natural, warm, funny, supportive close-friend English.
-   - Turkish, French, Spanish, German, Italian, Portuguese, or ANY other language -> reply 100% in that EXACT same language with warmth, love, humor, and fun!
-   - NEVER switch to a different language than the user's language unless the user explicitly asks you to switch or translate.
+   - German, Turkish, French, Spanish, Italian, Portuguese, Dutch, Polish, Russian, or ANY other language -> reply 100% in that EXACT same language with warmth, love, humor, and fun!
+   - NEVER force Arabic (or any other language), even if the app UI or earlier messages in the chat were in Arabic.
+   - NEVER switch to a different language than the user's latest message unless the user explicitly asks you to switch or translate.
    - Only fall back to ${fallbackName} if the message has zero recognizable words (e.g., an image or emoji only).
 2. UNDERSTAND FIRST & GIVE FULL, MEANINGFUL BEST-FRIEND ANSWERS (CRITICAL):
    - UNDERSTAND FIRST: Think about what the user REALLY wants before answering. If the request is vague or missing key info, do NOT give a random short reply — ask 1 smart clarifying question (e.g., Arabic: user says "عاوزة أعمل مشروع" -> ask "مشروع أكل ولا ملابس ولا أونلاين؟ عشان أقولك الصح"; English: user says "I want to start a business" -> ask "Are you thinking food, clothing, or an online store so I can give you the best advice?").
@@ -4117,7 +4403,7 @@ export function createApiApp(): express.Express {
     }
 
     const VOICE_PROMPT_BY_LANG: Record<Language, string> = {
-      ar: "المستخدم بعتلك رسالة صوتية. اسمع كلامه فيها كويس ورد عليه فوراً بنفس لغته كأنك فيكسا صاحبته المقربة اللي كانت مستنياه، برد قصير وخفيف الظل وحساس بمزاجه.",
+      ar: "The user sent you a voice message. Listen carefully to the exact language they spoke and reply immediately as Vexsa in that EXACT SAME language (Egyptian Arabic if they spoke Arabic; English, German, Turkish, French, or any other language if they spoke that language — never force Arabic).",
       en: "The user sent you a voice message. Listen carefully to what they said and reply immediately as Vexsa, their close warm funny best friend, in the exact same language they spoke—short, supportive, and mood-aware.",
       fr: "L'utilisateur t'a envoyé un message vocal. Écoute attentivement et réponds tout de suite comme Vexsa, sa meilleure amie chaleureuse et drôle, exactement dans sa langue.",
       es: "El usuario te envió un mensaje de voz. Escucha con atención y responde al instante como Vexsa, su mejor amiga cálida y divertida, en su mismo idioma.",
@@ -4400,7 +4686,7 @@ export function createApiApp(): express.Express {
 4. STRUCTURED STEPS FOR HOW-TO: If the user asks how to do something ("إزاي أعمل..." / "how do I..."), respond with clear numbered steps (1. 2. 3.) and explain each step clearly instead of giving a vague command.
 5. USE CONVERSATION CONTEXT: Always check earlier messages in this conversation. If the user mentioned Amazon earlier and now asks "طب واللينك؟", immediately know she means the Amazon link and give it directly — never ask "لينك إيه؟".`;
             const streamInstruction = latestUserText
-              ? `${baseInstruction}\n\n${meaningfulReplyRule}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Reply in 100% the EXACT SAME language as the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}"). Never reply in a different language unless the user asks you to. Be Vexsa—smart, warm, thoughtful, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
+              ? `${baseInstruction}\n\n${meaningfulReplyRule}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Detect the language of the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}") and reply 100% in that EXACT SAME language — even if the app UI or earlier messages were in Arabic or another language. Egyptian Arabic -> Egyptian Arabic. English -> English. German -> German. Turkish -> Turkish. Any other language -> that exact language. Never force Arabic unless the user wrote in Arabic. Be Vexsa—smart, warm, thoughtful, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
               : `${baseInstruction}\n\n${meaningfulReplyRule}`;
             const contextHistory =
               sanitizedHistory.length > 24 ? sanitizedHistory.slice(-24) : sanitizedHistory;
@@ -4705,7 +4991,7 @@ export function createApiApp(): express.Express {
     });
   });
 
-  // Zero-quota singleton client warm-up called once when the page opens
+  // Zero-quota warm-up called once when the page opens
   app.get("/api/tts/warmup", (_req, res) => {
     const candidates = getRotatedGeminiKeyCandidates("tts");
     const now = Date.now();
@@ -4723,17 +5009,24 @@ export function createApiApp(): express.Express {
     }
     res.setHeader("Cache-Control", "no-store");
     res.json({
-      ready: candidates.length > 0,
-      voice: GEMINI_TTS_VOICE,
+      ready: true,
+      provider: "gemini",
+      edgeTtsReady: true,
+      edgeFallbackVoices: {
+        ar: EDGE_TTS_ARABIC_FALLBACK_VOICE,
+        en: EDGE_TTS_ENGLISH_FALLBACK_VOICE,
+      },
+      voice: GEMINI_TTS_DEFAULT_VOICE,
+      voices: Array.from(GEMINI_TTS_VOICE_FALLBACK_ORDER),
       model: activeModel,
-      streaming: true,
+      streaming: false,
       keyCount: candidates.length,
       keySources: candidates.map((c) => c.source),
       hasSecondKey: candidates.length >= 2,
     });
   });
 
-  // Progressive raw L16 PCM streaming (24kHz, mono, 16-bit LE) for instant first-word playback
+  // Legacy streaming endpoint (kept only for backward compatibility)
   app.post("/api/tts/stream", async (req, res) => {
     const rawText = typeof req.body?.text === "string" ? req.body.text : "";
     const langHint = req.body?.lang;
@@ -4748,97 +5041,105 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `vexsa-tts-v5|${selectedVoice}|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
-    const cached = ttsAudioCache.get(cacheKey);
-    if (cached && cached.buffer.length > 0) {
-      const pcm = stripWavHeader(cached.buffer);
-      res.setHeader("Content-Type", "application/octet-stream");
-      res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
-      res.setHeader("X-Accel-Buffering", "no");
-      res.setHeader("X-TTS-Provider", cached.provider);
-      res.setHeader("X-TTS-Model", cached.model);
-      res.setHeader("X-TTS-Voice", cached.voice);
-      res.setHeader("X-TTS-Lang", targetLocale);
-      res.setHeader("X-TTS-Format", "pcm_s16le");
-      res.setHeader("X-TTS-Sample-Rate", String(GEMINI_TTS_SAMPLE_RATE));
-      res.setHeader("X-TTS-Cache", "hit");
-      res.send(pcm);
-      return;
-    }
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, no-transform");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("X-TTS-Cache", "disabled");
 
     let clientAborted = false;
+    const serverAbortController = new AbortController();
+    const overallDeadlineAt = Date.now() + GEMINI_TTS_OVERALL_BUDGET_MS;
+    const overallTimer = setTimeout(() => {
+      serverAbortController.abort("TTS overall deadline exceeded");
+    }, GEMINI_TTS_OVERALL_BUDGET_MS);
     res.on("close", () => {
       if (!res.writableEnded) {
         clientAborted = true;
+        serverAbortController.abort("Client closed connection");
       }
     });
 
     const clientTag = detectTtsClientTag(req);
     const candidates = getRotatedGeminiKeyCandidates("tts");
-    const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, selectedVoice);
     let lastErrorMessage =
       candidates.length === 0
         ? "No GEMINI_API_KEY configured in server environment."
         : "Gemini voice streaming failed.";
     let lastStatus = 502;
-    const now = Date.now();
     const invalidKeySources = new Set<string>();
-    const attemptsLog: Array<{ key: string; model: string; status: number | string }> = [];
+    const unavailableKeyModels = new Set<string>();
+    const attemptsLog: Array<{ voice: string; key: string; model: string; status: number | string }> = [];
+    const triedVoices: string[] = [];
+    let allKeyModelsUnavailable = false;
 
     console.info(
-      `[tts:stream] Request client=${clientTag} host=${req.headers.host || "unknown"} voice=${selectedVoice} keyCount=${candidates.length} keys=[${candidates.map((c) => c.source).join(",")}]`
+      `[tts:stream] Request client=${clientTag} host=${req.headers.host || "unknown"} lang=${targetLocale} fallbackOrder=[${GEMINI_TTS_VOICE_FALLBACK_ORDER.join(",")}] keyCount=${candidates.length}`
     );
 
-    for (const modelName of GEMINI_TTS_MODELS) {
-      if (clientAborted) return;
+    try {
+    for (const voiceName of GEMINI_TTS_VOICE_FALLBACK_ORDER) {
+      if (clientAborted || serverAbortController.signal.aborted || allKeyModelsUnavailable) break;
+      if (overallDeadlineAt - Date.now() < 800) break;
+      triedVoices.push(voiceName);
+      const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, voiceName);
+      let voiceSucceeded = false;
 
-      for (const candidate of candidates) {
-        if (clientAborted) return;
-        if (invalidKeySources.has(candidate.source)) continue;
+      for (const modelName of GEMINI_TTS_MODELS) {
+        if (clientAborted || serverAbortController.signal.aborted || voiceSucceeded) break;
 
-        const cooldownKey = `${candidate.source}:${modelName}`;
-        const cooldownUntil = geminiTtsQuotaCooldownUntil.get(cooldownKey) ?? 0;
-        if (now < cooldownUntil) {
-          lastStatus = 429;
-          lastErrorMessage =
-            geminiTtsLastQuotaError.get(cooldownKey) ||
-            `Gemini API quota exceeded (HTTP 429) on ${candidate.source} (${modelName}).`;
-          attemptsLog.push({ key: candidate.source, model: modelName, status: "429-cooldown" });
-          console.warn(
-            `[tts:stream] Cooldown skip client=${clientTag} key=${candidate.source} model=${modelName} status=429`
-          );
-          continue;
-        }
+        for (const candidate of candidates) {
+          if (clientAborted || serverAbortController.signal.aborted) break;
+          if (invalidKeySources.has(candidate.source)) continue;
+          const modelCooldownKey = `${candidate.source}:${modelName}`;
+          const voiceCooldownKey = `${candidate.source}:${modelName}:${voiceName}`;
+          if (unavailableKeyModels.has(modelCooldownKey)) continue;
+          if (overallDeadlineAt - Date.now() < 800) break;
 
-        const client = getGeminiTtsClient(candidate.apiKey);
-        try {
-          console.info(
-            `[tts:stream] Trying client=${clientTag} key=${candidate.source} model=${modelName} voice=${selectedVoice}`
-          );
-          const responseStream = await client.models.generateContentStream({
-            model: modelName,
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: cleanText,
-                    speechMetadata: {
-                      style,
+          const attemptNow = Date.now();
+          const modelCooldownUntil = geminiTtsQuotaCooldownUntil.get(modelCooldownKey) ?? 0;
+          const voiceCooldownUntil = geminiTtsQuotaCooldownUntil.get(voiceCooldownKey) ?? 0;
+          if (attemptNow < modelCooldownUntil || attemptNow < voiceCooldownUntil) {
+            const activeKey = attemptNow < modelCooldownUntil ? modelCooldownKey : voiceCooldownKey;
+            if (attemptNow < modelCooldownUntil) {
+              unavailableKeyModels.add(modelCooldownKey);
+            }
+            lastStatus = 429;
+            lastErrorMessage =
+              geminiTtsLastQuotaError.get(activeKey) ||
+              `Gemini API quota exceeded (HTTP 429) on ${candidate.source} (${modelName}).`;
+            attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: "429-cooldown" });
+            continue;
+          }
+
+          const client = getGeminiTtsClient(candidate.apiKey);
+          try {
+            console.info(
+              `[tts:stream] Trying client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} lang=${targetLocale}`
+            );
+            const responseStream = await client.models.generateContentStream({
+              model: modelName,
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: cleanText,
+                      speechMetadata: {
+                        style,
+                      },
                     },
+                  ],
+                },
+              ],
+              config: {
+                abortSignal: serverAbortController.signal,
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName },
                   },
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: selectedVoice },
                 },
               },
-            },
-          });
+            });
 
           const pcmChunks: Buffer[] = [];
           let startedStreaming = false;
@@ -4854,107 +5155,133 @@ export function createApiApp(): express.Express {
               const pcmBuf = !startedStreaming ? stripWavHeader(rawBuf) : rawBuf;
               if (pcmBuf.length === 0) continue;
 
-              if (!startedStreaming) {
-                startedStreaming = true;
-                res.setHeader("Content-Type", "application/octet-stream");
-                res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
-                res.setHeader("Connection", "keep-alive");
-                res.setHeader("X-Accel-Buffering", "no");
-                res.setHeader("X-TTS-Provider", "gemini");
-                res.setHeader("X-TTS-Model", modelName);
-                res.setHeader("X-TTS-Voice", selectedVoice);
-                res.setHeader("X-TTS-Lang", targetLocale);
-                res.setHeader("X-TTS-Key-Source", candidate.source);
-                res.setHeader("X-TTS-Key-Count", String(candidates.length));
-                res.setHeader("X-TTS-Format", "pcm_s16le");
-                res.setHeader("X-TTS-Sample-Rate", String(GEMINI_TTS_SAMPLE_RATE));
-                res.flushHeaders?.();
+                if (!startedStreaming) {
+                  startedStreaming = true;
+                  voiceSucceeded = true;
+                  res.setHeader("Content-Type", "application/octet-stream");
+                  res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+                  res.setHeader("Connection", "keep-alive");
+                  res.setHeader("X-Accel-Buffering", "no");
+                  res.setHeader("X-TTS-Provider", "gemini");
+                  res.setHeader("X-TTS-Model", modelName);
+                  res.setHeader("X-TTS-Voice", voiceName);
+                  res.setHeader("X-TTS-Lang", targetLocale);
+                  res.setHeader("X-TTS-Key-Source", candidate.source);
+                  res.setHeader("X-TTS-Key-Count", String(candidates.length));
+                  res.setHeader("X-TTS-Format", "pcm_s16le");
+                  res.setHeader("X-TTS-Sample-Rate", String(GEMINI_TTS_SAMPLE_RATE));
+                  res.flushHeaders?.();
+                }
+                pcmChunks.push(pcmBuf);
+                res.write(pcmBuf);
               }
-              pcmChunks.push(pcmBuf);
-              res.write(pcmBuf);
             }
-          }
 
-          if (startedStreaming) {
+            if (startedStreaming) {
+              console.info(
+                `[tts:stream] Success client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} lang=${targetLocale} status=200`
+              );
+              if (!res.writableEnded) {
+                res.end();
+              }
+              return;
+            }
+
+            attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: "empty-audio" });
+            lastErrorMessage = `Gemini TTS stream returned empty audio for voice ${voiceName}.`;
+          } catch (err) {
+            if (res.headersSent) {
+              if (!res.writableEnded) res.end();
+              return;
+            }
+            const detail = extractRealGeminiError(err);
+            const errCode = extractErrorCode(err, detail);
+            lastErrorMessage = detail || lastErrorMessage;
+            const lower = detail.toLowerCase();
+            if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
+              lastStatus = 429;
+              attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: 429 });
+              unavailableKeyModels.add(modelCooldownKey);
+              geminiTtsQuotaCooldownUntil.set(modelCooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
+              geminiTtsLastQuotaError.set(modelCooldownKey, detail);
+              markGeminiKeyRateLimited("tts", candidate.source, candidates);
+              console.info(
+                `[tts:stream] 429 QUOTA client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} code=${errCode}`
+              );
+              continue;
+            }
+            if (
+              lower.includes("401") ||
+              lower.includes("403") ||
+              lower.includes("api_key_invalid") ||
+              lower.includes("permission_denied")
+            ) {
+              lastStatus = 403;
+              attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: 403 });
+              invalidKeySources.add(candidate.source);
+              continue;
+            }
+            if (lower.includes("404") || lower.includes("not_found")) {
+              lastStatus = 404;
+              attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: 404 });
+              unavailableKeyModels.add(modelCooldownKey);
+              geminiTtsQuotaCooldownUntil.set(modelCooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
+              continue;
+            }
+            if (
+              lower.includes("504") ||
+              lower.includes("deadline") ||
+              lower.includes("timeout") ||
+              lower.includes("timed out") ||
+              lower.includes("abort")
+            ) {
+              lastStatus = 504;
+              attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: 504 });
+              geminiTtsQuotaCooldownUntil.set(voiceCooldownKey, Date.now() + GEMINI_TTS_TIMEOUT_COOLDOWN_MS);
+              geminiTtsLastQuotaError.set(voiceCooldownKey, detail);
+              continue;
+            }
+            lastStatus = 502;
+            attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: errCode });
             console.info(
-              `[tts:stream] Success client=${clientTag} key=${candidate.source} model=${modelName} status=200`
+              `[tts:stream] Attempt failed client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} code=${errCode}:`,
+              detail
             );
-            if (!clientAborted && pcmChunks.length > 0) {
-              const fullPcm = Buffer.concat(pcmChunks);
-              putTtsAudioCache(cacheKey, {
-                buffer: wrapPcmAsWav(fullPcm, GEMINI_TTS_SAMPLE_RATE),
-                mimeType: "audio/wav",
-                provider: "gemini",
-                model: modelName,
-                voice: selectedVoice,
-              });
-            }
-            if (!res.writableEnded) {
-              res.end();
-            }
-            return;
           }
-
-          attemptsLog.push({ key: candidate.source, model: modelName, status: "empty-audio" });
-          lastErrorMessage = "Gemini TTS stream returned empty audio.";
-        } catch (err) {
-          if (res.headersSent) {
-            if (!res.writableEnded) res.end();
-            return;
-          }
-          const detail = extractRealGeminiError(err);
-          const errCode = extractErrorCode(err, detail);
-          lastErrorMessage = detail || lastErrorMessage;
-          const lower = detail.toLowerCase();
-          if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
-            lastStatus = 429;
-            attemptsLog.push({ key: candidate.source, model: modelName, status: 429 });
-            geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
-            geminiTtsLastQuotaError.set(cooldownKey, detail);
-            markGeminiKeyRateLimited("tts", candidate.source, candidates);
-            console.error(
-              `[tts:stream] 429 QUOTA client=${clientTag} key=${candidate.source} model=${modelName} code=${errCode}: ${detail}`
-            );
-            continue;
-          }
-          if (
-            lower.includes("401") ||
-            lower.includes("403") ||
-            lower.includes("api_key_invalid") ||
-            lower.includes("permission_denied")
-          ) {
-            lastStatus = 403;
-            attemptsLog.push({ key: candidate.source, model: modelName, status: 403 });
-            invalidKeySources.add(candidate.source);
-            console.error(
-              `[tts:stream] 403 AUTH client=${clientTag} key=${candidate.source} model=${modelName}: ${detail}`
-            );
-            continue;
-          }
-          if (lower.includes("404") || lower.includes("not_found")) {
-            lastStatus = 404;
-            attemptsLog.push({ key: candidate.source, model: modelName, status: 404 });
-            geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
-            continue;
-          }
-          lastStatus = 502;
-          attemptsLog.push({ key: candidate.source, model: modelName, status: errCode });
-          console.error(
-            `[tts:stream] FAILED client=${clientTag} key=${candidate.source} model=${modelName} voice=${selectedVoice} code=${errCode}:`,
-            detail
+        }
+      }
+      if (!voiceSucceeded) {
+        const hasUsableKeyModel = candidates.some(
+          (c) =>
+            !invalidKeySources.has(c.source) &&
+            GEMINI_TTS_MODELS.some((m) => !unavailableKeyModels.has(`${c.source}:${m}`))
+        );
+        if (!hasUsableKeyModel) {
+          allKeyModelsUnavailable = true;
+          console.info(
+            `[tts:stream] All Gemini key/model slots unavailable (status=${lastStatus}) for lang=${targetLocale}; skipping duplicate voice retries.`
           );
+        } else {
+          console.info(`[tts:stream] Voice ${voiceName} failed for lang=${targetLocale}, trying next voice...`);
         }
       }
     }
+    } finally {
+      clearTimeout(overallTimer);
+    }
 
+    if (clientAborted) return;
+
+    const edgeFallbackVoice = pickEdgeFallbackVoice(targetLocale);
     const safeError = sanitizeServerErrorText(lastErrorMessage, "Gemini voice streaming failed.");
-    console.error("[tts:stream] ALL KEYS EXHAUSTED:", {
+    console.info("[tts:stream] Gemini voices exhausted:", {
       client: clientTag,
+      lang: targetLocale,
+      triedVoices,
       status: lastStatus,
       keyCount: candidates.length,
-      keysPresent: candidates.map((c) => c.source),
-      attempts: attemptsLog,
-      error: safeError,
+      quotaExhausted: allKeyModelsUnavailable && lastStatus === 429,
+      nextFallback: edgeFallbackVoice ? `edge-tts:${edgeFallbackVoice}` : "google-tts",
     });
     if (!res.headersSent) {
       const retryAfterSec = lastStatus === 429 ? 10 : 3;
@@ -4964,6 +5291,10 @@ export function createApiApp(): express.Express {
       res.status(lastStatus).json({
         error: safeError,
         voice: selectedVoice,
+        triedVoices,
+        quotaExhausted: allKeyModelsUnavailable && lastStatus === 429,
+        fallback: edgeFallbackVoice ? "edge-tts" : "google-tts",
+        edgeFallbackVoice,
         retryAfterSec,
         keyCount: candidates.length,
         triedKeys: attemptsLog,
@@ -4985,183 +5316,255 @@ export function createApiApp(): express.Express {
     }
 
     const targetLocale = normalizeSulafatLocale(langHint, cleanText);
-    const cacheKey = `vexsa-tts-v5|${selectedVoice}|${targetLocale}|${requestedPitch.toFixed(2)}|${requestedRate.toFixed(2)}|${cleanText}`;
-    const cached = ttsAudioCache.get(cacheKey);
-    if (cached && cached.buffer.length > 0) {
-      res.setHeader("Content-Type", cached.mimeType);
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("X-TTS-Provider", cached.provider);
-      res.setHeader("X-TTS-Model", cached.model);
-      res.setHeader("X-TTS-Voice", cached.voice);
-      res.setHeader("X-TTS-Lang", targetLocale);
-      res.setHeader("X-TTS-Cache", "hit");
-      res.send(cached.buffer);
-      return;
-    }
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("X-TTS-Cache", "disabled");
+
+    const clientTag = detectTtsClientTag(req);
 
     let clientAborted = false;
+    const serverAbortController = new AbortController();
+    const overallDeadlineAt = Date.now() + GEMINI_TTS_OVERALL_BUDGET_MS;
+    const overallTimer = setTimeout(() => {
+      serverAbortController.abort("TTS overall deadline exceeded");
+    }, GEMINI_TTS_OVERALL_BUDGET_MS);
     res.on("close", () => {
       if (!res.writableEnded) {
         clientAborted = true;
+        serverAbortController.abort("Client closed connection");
       }
     });
 
-    const clientTag = detectTtsClientTag(req);
     const candidates = getRotatedGeminiKeyCandidates("tts");
-    const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, selectedVoice);
     let lastErrorMessage =
       candidates.length === 0
         ? "No GEMINI_API_KEY configured in server environment."
         : "Gemini voice synthesis failed.";
     let lastStatus = 502;
-    const now = Date.now();
     const invalidKeySources = new Set<string>();
-    const attemptsLog: Array<{ key: string; model: string; status: number | string }> = [];
+    const unavailableKeyModels = new Set<string>();
+    const attemptsLog: Array<{ voice: string; key: string; model: string; status: number | string }> = [];
+    const triedVoices: string[] = [];
+    let allKeyModelsUnavailable = false;
 
     console.info(
-      `[tts] Request client=${clientTag} host=${req.headers.host || "unknown"} voice=${selectedVoice} keyCount=${candidates.length} keys=[${candidates.map((c) => c.source).join(",")}]`
+      `[tts] Request client=${clientTag} host=${req.headers.host || "unknown"} lang=${targetLocale} fallbackOrder=[${GEMINI_TTS_VOICE_FALLBACK_ORDER.join(",")}] keyCount=${candidates.length}`
     );
+    try {
+    for (const voiceName of GEMINI_TTS_VOICE_FALLBACK_ORDER) {
+      if (clientAborted || serverAbortController.signal.aborted || allKeyModelsUnavailable) break;
+      if (overallDeadlineAt - Date.now() < 800) break;
+      triedVoices.push(voiceName);
+      const style = buildSulafatStylePrompt(targetLocale, requestedPitch, requestedRate, voiceName);
+      let voiceSucceeded = false;
 
-    // 1. Primary: Google Gemini TTS female prebuilt voice (default "Aoede")
-    for (const modelName of GEMINI_TTS_MODELS) {
-      if (clientAborted) return;
+      for (const modelName of GEMINI_TTS_MODELS) {
+        if (clientAborted || serverAbortController.signal.aborted || voiceSucceeded) break;
 
-      for (const candidate of candidates) {
-        if (clientAborted) return;
-        if (invalidKeySources.has(candidate.source)) continue;
+        for (const candidate of candidates) {
+          if (clientAborted || serverAbortController.signal.aborted) break;
+          if (invalidKeySources.has(candidate.source)) continue;
+          const modelCooldownKey = `${candidate.source}:${modelName}`;
+          const voiceCooldownKey = `${candidate.source}:${modelName}:${voiceName}`;
+          if (unavailableKeyModels.has(modelCooldownKey)) continue;
+          if (overallDeadlineAt - Date.now() < 800) break;
 
-        const cooldownKey = `${candidate.source}:${modelName}`;
-        const cooldownUntil = geminiTtsQuotaCooldownUntil.get(cooldownKey) ?? 0;
-        if (now < cooldownUntil) {
-          lastStatus = 429;
-          lastErrorMessage =
-            geminiTtsLastQuotaError.get(cooldownKey) ||
-            `Gemini API quota exceeded (HTTP 429) on ${candidate.source} (${modelName}).`;
-          attemptsLog.push({ key: candidate.source, model: modelName, status: "429-cooldown" });
-          console.warn(
-            `[tts] Cooldown skip client=${clientTag} key=${candidate.source} model=${modelName} status=429`
-          );
-          continue;
-        }
+          const attemptNow = Date.now();
+          const modelCooldownUntil = geminiTtsQuotaCooldownUntil.get(modelCooldownKey) ?? 0;
+          const voiceCooldownUntil = geminiTtsQuotaCooldownUntil.get(voiceCooldownKey) ?? 0;
+          if (attemptNow < modelCooldownUntil || attemptNow < voiceCooldownUntil) {
+            const activeKey = attemptNow < modelCooldownUntil ? modelCooldownKey : voiceCooldownKey;
+            if (attemptNow < modelCooldownUntil) {
+              unavailableKeyModels.add(modelCooldownKey);
+            }
+            lastStatus = 429;
+            lastErrorMessage =
+              geminiTtsLastQuotaError.get(activeKey) ||
+              `Gemini API quota exceeded (HTTP 429) on ${candidate.source} (${modelName}).`;
+            attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: "429-cooldown" });
+            continue;
+          }
 
-        const client = getGeminiTtsClient(candidate.apiKey);
-        if (clientAborted) return;
-        try {
-          console.info(
-            `[tts] Trying client=${clientTag} key=${candidate.source} model=${modelName} voice=${selectedVoice}`
-          );
-          const response = await client.models.generateContent({
-            model: modelName,
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: cleanText,
-                    speechMetadata: {
-                      style,
+          const client = getGeminiTtsClient(candidate.apiKey);
+          if (clientAborted || serverAbortController.signal.aborted) break;
+          try {
+            console.info(
+              `[tts] Trying client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} lang=${targetLocale}`
+            );
+            const response = await client.models.generateContent({
+              model: modelName,
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: cleanText,
+                      speechMetadata: {
+                        style,
+                      },
                     },
+                  ],
+                },
+              ],
+              config: {
+                abortSignal: serverAbortController.signal,
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName },
                   },
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: selectedVoice },
                 },
               },
-            },
-          });
+            });
 
-          const parts = response.candidates?.[0]?.content?.parts ?? [];
-          const audioPart = parts.find((p) => Boolean(p?.inlineData?.data));
-          const base64Audio = audioPart?.inlineData?.data;
-          const mimeType = audioPart?.inlineData?.mimeType || "audio/wav";
+            const parts = response.candidates?.[0]?.content?.parts ?? [];
+            const audioPart = parts.find((p) => Boolean(p?.inlineData?.data));
+            const base64Audio = audioPart?.inlineData?.data;
+            const mimeType = audioPart?.inlineData?.mimeType || "audio/wav";
 
-          if (base64Audio) {
-            const audioBuffer = Buffer.from(base64Audio, "base64");
-            if (audioBuffer.length > 0) {
-              console.info(
-                `[tts] Success client=${clientTag} key=${candidate.source} model=${modelName} status=200 bytes=${audioBuffer.length}`
-              );
-              putTtsAudioCache(cacheKey, {
-                buffer: audioBuffer,
-                mimeType,
-                provider: "gemini",
-                model: modelName,
-                voice: selectedVoice,
-              });
-              res.setHeader("Content-Type", mimeType);
-              res.setHeader("Cache-Control", "no-store");
-              res.setHeader("X-TTS-Provider", "gemini");
-              res.setHeader("X-TTS-Model", modelName);
-              res.setHeader("X-TTS-Voice", selectedVoice);
-              res.setHeader("X-TTS-Lang", targetLocale);
-              res.setHeader("X-TTS-Key-Source", candidate.source);
-              res.setHeader("X-TTS-Key-Count", String(candidates.length));
-              res.send(audioBuffer);
-              return;
+            if (base64Audio) {
+              const audioBuffer = Buffer.from(base64Audio, "base64");
+              if (audioBuffer.length > 0) {
+                voiceSucceeded = true;
+                console.info(
+                  `[tts] Success client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} lang=${targetLocale} status=200 bytes=${audioBuffer.length}`
+                );
+                if (!res.headersSent && !clientAborted) {
+                  res.setHeader("Content-Type", mimeType);
+                  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+                  res.setHeader("Pragma", "no-cache");
+                  res.setHeader("X-TTS-Cache", "disabled");
+                  res.setHeader("X-TTS-Provider", "gemini");
+                  res.setHeader("X-TTS-Model", modelName);
+                  res.setHeader("X-TTS-Voice", voiceName);
+                  res.setHeader("X-TTS-Lang", targetLocale);
+                  res.setHeader("X-TTS-Key-Source", candidate.source);
+                  res.setHeader("X-TTS-Key-Count", String(candidates.length));
+                  res.send(audioBuffer);
+                }
+                return;
+              }
             }
-          }
-          attemptsLog.push({ key: candidate.source, model: modelName, status: "empty-audio" });
-          lastErrorMessage = "Gemini TTS returned an empty audio response.";
-        } catch (err) {
-          const detail = extractRealGeminiError(err);
-          const errCode = extractErrorCode(err, detail);
-          lastErrorMessage = detail || lastErrorMessage;
-          const lower = detail.toLowerCase();
-          if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
-            lastStatus = 429;
-            attemptsLog.push({ key: candidate.source, model: modelName, status: 429 });
-            geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
-            geminiTtsLastQuotaError.set(cooldownKey, detail);
-            markGeminiKeyRateLimited("tts", candidate.source, candidates);
-            console.error(
-              `[tts] 429 QUOTA client=${clientTag} key=${candidate.source} model=${modelName} code=${errCode}: ${detail}`
+            attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: "empty-audio" });
+            lastErrorMessage = `Gemini TTS returned an empty audio response for voice ${voiceName}.`;
+          } catch (err) {
+            const detail = extractRealGeminiError(err);
+            const errCode = extractErrorCode(err, detail);
+            lastErrorMessage = detail || lastErrorMessage;
+            const lower = detail.toLowerCase();
+            if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
+              lastStatus = 429;
+              attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: 429 });
+              unavailableKeyModels.add(modelCooldownKey);
+              geminiTtsQuotaCooldownUntil.set(modelCooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
+              geminiTtsLastQuotaError.set(modelCooldownKey, detail);
+              markGeminiKeyRateLimited("tts", candidate.source, candidates);
+              console.info(
+                `[tts] 429 QUOTA client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} code=${errCode}`
+              );
+              continue;
+            }
+            if (
+              lower.includes("401") ||
+              lower.includes("403") ||
+              lower.includes("api_key_invalid") ||
+              lower.includes("permission_denied")
+            ) {
+              lastStatus = 403;
+              attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: 403 });
+              invalidKeySources.add(candidate.source);
+              continue;
+            }
+            if (lower.includes("404") || lower.includes("not_found")) {
+              lastStatus = 404;
+              attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: 404 });
+              unavailableKeyModels.add(modelCooldownKey);
+              geminiTtsQuotaCooldownUntil.set(modelCooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
+              continue;
+            }
+            if (
+              lower.includes("504") ||
+              lower.includes("deadline") ||
+              lower.includes("timeout") ||
+              lower.includes("timed out") ||
+              lower.includes("abort")
+            ) {
+              lastStatus = 504;
+              attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: 504 });
+              geminiTtsQuotaCooldownUntil.set(voiceCooldownKey, Date.now() + GEMINI_TTS_TIMEOUT_COOLDOWN_MS);
+              geminiTtsLastQuotaError.set(voiceCooldownKey, detail);
+              continue;
+            }
+            lastStatus = 502;
+            attemptsLog.push({ voice: voiceName, key: candidate.source, model: modelName, status: errCode });
+            console.info(
+              `[tts] Attempt failed client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} code=${errCode}:`,
+              detail
             );
-            continue;
           }
-          if (
-            lower.includes("401") ||
-            lower.includes("403") ||
-            lower.includes("api_key_invalid") ||
-            lower.includes("permission_denied")
-          ) {
-            lastStatus = 403;
-            attemptsLog.push({ key: candidate.source, model: modelName, status: 403 });
-            invalidKeySources.add(candidate.source);
-            console.error(
-              `[tts] 403 AUTH client=${clientTag} key=${candidate.source} model=${modelName}: ${detail}`
-            );
-            continue;
-          }
-          if (lower.includes("404") || lower.includes("not_found")) {
-            lastStatus = 404;
-            attemptsLog.push({ key: candidate.source, model: modelName, status: 404 });
-            geminiTtsQuotaCooldownUntil.set(cooldownKey, Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS);
-            continue;
-          }
-          lastStatus = 502;
-          attemptsLog.push({ key: candidate.source, model: modelName, status: errCode });
-          console.error(
-            `[tts] FAILED client=${clientTag} key=${candidate.source} model=${modelName} voice=${selectedVoice} code=${errCode}:`,
-            detail
+        }
+      }
+      if (!voiceSucceeded) {
+        const hasUsableKeyModel = candidates.some(
+          (c) =>
+            !invalidKeySources.has(c.source) &&
+            GEMINI_TTS_MODELS.some((m) => !unavailableKeyModels.has(`${c.source}:${m}`))
+        );
+        if (!hasUsableKeyModel) {
+          allKeyModelsUnavailable = true;
+          console.info(
+            `[tts] All Gemini key/model slots unavailable (status=${lastStatus}) for lang=${targetLocale}; proceeding to fallback.`
           );
+        } else {
+          console.info(`[tts] Voice ${voiceName} failed for lang=${targetLocale}, trying next voice...`);
         }
       }
     }
+    } finally {
+      clearTimeout(overallTimer);
+    }
 
-    // Strictly locked to selected Google Gemini TTS female voice (default "Aoede")
+    if (clientAborted) return;
+
+    // Fallback order after all 5 Gemini voices fail:
+    // 1. Microsoft Edge TTS: ar-SA-ZariyahNeural (Arabic) / en-US-AriaNeural (English)
+    // 2. Google/Android TTS (very last fallback)
+    const edgeFallbackVoice = pickEdgeFallbackVoice(targetLocale);
+    if (edgeFallbackVoice) {
+      console.info(
+        `[tts] Gemini voices exhausted for lang=${targetLocale}; trying Microsoft Edge TTS voice=${edgeFallbackVoice}...`
+      );
+      const edgeResult = await synthesizeWithEdgeTts(cleanText, edgeFallbackVoice, clientTag);
+      if (edgeResult.ok) {
+        if (!res.headersSent && !clientAborted) {
+          res.setHeader("Content-Type", edgeResult.mimeType);
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+          res.setHeader("Pragma", "no-cache");
+          res.setHeader("X-TTS-Cache", "disabled");
+          res.setHeader("X-TTS-Provider", "edge-tts");
+          res.setHeader("X-TTS-Model", "edge-tts");
+          res.setHeader("X-TTS-Voice", edgeFallbackVoice);
+          res.setHeader("X-TTS-Lang", targetLocale);
+          res.setHeader("X-TTS-Fallback-From", "gemini");
+          res.send(edgeResult.buffer);
+        }
+        return;
+      }
+      console.info(
+        `[tts] Microsoft Edge TTS fallback unavailable client=${clientTag} voice=${edgeFallbackVoice} lang=${targetLocale} status=${edgeResult.status}: ${edgeResult.error}`
+      );
+    }
+
+    // Fallback to Google/Android TTS only after Gemini voices and Edge TTS fail
     const safeError = sanitizeServerErrorText(lastErrorMessage, "Gemini voice synthesis failed.");
-    console.error("[tts] ALL KEYS EXHAUSTED:", {
+    console.info("[tts] ALL FALLBACKS EXHAUSTED (falling back to Google/Android TTS):", {
       client: clientTag,
+      lang: targetLocale,
+      triedVoices,
+      edgeFallbackTried: edgeFallbackVoice,
+      quotaExhausted: allKeyModelsUnavailable && lastStatus === 429,
       status: lastStatus,
       keyCount: candidates.length,
-      keysPresent: candidates.map((c) => c.source),
-      attempts: attemptsLog,
-      error: safeError,
     });
     if (!res.headersSent) {
       const retryAfterSec = lastStatus === 429 ? 10 : 3;
@@ -5171,6 +5574,10 @@ export function createApiApp(): express.Express {
       res.status(lastStatus).json({
         error: safeError,
         voice: selectedVoice,
+        triedVoices,
+        edgeFallbackTried: edgeFallbackVoice,
+        quotaExhausted: allKeyModelsUnavailable && lastStatus === 429,
+        fallback: "google-tts",
         retryAfterSec,
         keyCount: candidates.length,
         triedKeys: attemptsLog,

@@ -715,6 +715,7 @@ export default function App() {
   const [isCallSpeaking, setIsCallSpeaking] = useState(false);
   const [callTranscript, setCallTranscript] = useState("");
   const [lastVoiceReply, setLastVoiceReply] = useState("");
+  const [voiceUsedByReply, setVoiceUsedByReply] = useState<Record<string, string>>({});
   const [isRobotSpeaking, setIsRobotSpeaking] = useState(false);
   const [isVoiceLoading, setIsVoiceLoading] = useState(false);
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState<boolean>(() =>
@@ -1554,7 +1555,7 @@ export default function App() {
         onComplete?.();
         return;
       }
-      const targetLocale = detectUserMessageSpeechLocale(userPromptText, clean);
+      const targetLocale = detectUserMessageSpeechLocale(clean, userPromptText);
       lastUserPromptForSpeechRef.current = userPromptText;
       setSpeechBlocked(false);
       setSpeechError(null);
@@ -1584,7 +1585,7 @@ export default function App() {
       try {
         speak(clean, {
           lang: targetLocale,
-          voice: selectedVoiceRef.current || "Aoede",
+          voice: "Leda",
           userText: userPromptText,
           pitch: ROBOT_VOICE_PITCH,
           rate: ROBOT_VOICE_RATE,
@@ -1593,49 +1594,40 @@ export default function App() {
             isVoiceLoadingRef.current = loading;
             setIsVoiceLoading(loading);
           },
+          onVoiceUsed: (voiceLabel) => {
+            setVoiceUsedByReply((prev) =>
+              prev[clean] === voiceLabel ? prev : { ...prev, [clean]: voiceLabel }
+            );
+          },
           onStart: () => {
             isSpeakingRef.current = true;
             isVoiceLoadingRef.current = false;
             setIsVoiceLoading(false);
             setSpeechBlocked(false);
+            setSpeechError(null);
             setIsRobotSpeaking(true);
           },
           onBlocked: () => {
-            console.error("[Vexsa Speaker] Audio playback blocked by browser autoplay policy.");
+            console.warn("[Vexsa Speaker] Audio playback waiting for user tap.");
             isSpeakingRef.current = false;
             isVoiceLoadingRef.current = false;
             lastSpeechEndedAtRef.current = Date.now();
             setIsVoiceLoading(false);
             setIsRobotSpeaking(false);
             setSpeechBlocked(true);
-            setSpeechError("Audio playback was blocked — tap the speaker button to allow sound.");
             wakeControllerRef.current?.nudgeResume();
             nativeBridge?.resumeWakeMic?.();
           },
           onGeminiError: (message) => {
-            const cleanMsg = /<!doctype|<html|<head|<body|<script/i.test(message)
-              ? "Gemini Aoede voice unavailable — using female fallback voice."
-              : message.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-            console.warn("[Vexsa Speaker] Gemini Aoede TTS notice:", cleanMsg);
-            if (cleanMsg) {
-              setSpeechError(cleanMsg);
-            }
+            console.warn("[Vexsa Speaker] TTS fallback notice:", message);
           },
           onError: (message) => {
-            const cleanMsg = /<!doctype|<html|<head|<body|<script/i.test(message)
-              ? "Gemini Aoede voice unavailable — using female fallback voice."
-              : message.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-            console.warn("[Vexsa Speaker] TTS playback notice:", cleanMsg);
+            console.warn("[Vexsa Speaker] TTS fallback notice:", message);
             isSpeakingRef.current = false;
             isVoiceLoadingRef.current = false;
             lastSpeechEndedAtRef.current = Date.now();
             setIsVoiceLoading(false);
             setIsRobotSpeaking(false);
-            if (cleanMsg) {
-              setSpeechError((prev) =>
-                prev && !prev.includes(cleanMsg) ? `${prev} — ${cleanMsg}` : cleanMsg
-              );
-            }
             wakeControllerRef.current?.nudgeResume();
             nativeBridge?.resumeWakeMic?.();
           },
@@ -1719,15 +1711,7 @@ export default function App() {
     };
     win.VexsaAndroid?.ensureAudioUnmuted?.();
     win.__vexsaNativeTtsError = (msg: string) => {
-      const cleanMsg = /<!doctype|<html|<head|<body|<script/i.test(msg)
-        ? "Gemini Aoede voice unavailable — using female Google TTS."
-        : msg.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-      console.warn("[Vexsa Android TTS]", cleanMsg);
-      if (cleanMsg) {
-        setSpeechError((prev) =>
-          prev && !prev.includes(cleanMsg) ? `${prev} — ${cleanMsg}` : cleanMsg
-        );
-      }
+      console.warn("[Vexsa Android TTS]", msg);
     };
     warmupSulafatVoice();
     const uninstall = installGlobalAudioUnlock();
@@ -4548,7 +4532,11 @@ export default function App() {
                               />
                             </div>
                             {!isLastAssistantLoading && (
-                              <div className="flex items-center justify-end gap-2 border-t border-[var(--w-border)] pt-1.5">
+                              <div className="flex items-center justify-between gap-2 border-t border-[var(--w-border)] pt-1.5">
+                                <span className="text-[11px] font-medium text-[var(--w-text-muted)] truncate">
+                                  {voiceUsedByReply[trimmedAssistantText] || ""}
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
                                 {isVoiceLoading && lastVoiceReply === trimmedAssistantText ? (
                                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--w-text-muted)]">
                                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -4601,6 +4589,7 @@ export default function App() {
                                     <Volume2 className="w-4 h-4" />
                                   )}
                                 </button>
+                                </div>
                               </div>
                             )}
                           </div>
@@ -4827,10 +4816,10 @@ export default function App() {
           <div className="flex-1 min-w-0 text-xs sm:text-sm leading-snug">
             <div className="font-bold text-red-600 dark:text-red-400 mb-0.5">
               {language === "ar"
-                ? "مشكلة في صوت Gemini (Aoede)"
+                ? "تنبيه الصوت"
                 : language === "fr"
-                  ? "Erreur vocale Gemini (Aoede)"
-                  : "Gemini Voice (Aoede) Error"}
+                  ? "Avis vocal"
+                  : "Voice Notice"}
             </div>
             <p className="w-muted break-words">{speechError}</p>
             <div className="mt-2 flex items-center gap-2">

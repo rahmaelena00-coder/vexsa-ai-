@@ -264,8 +264,12 @@ class MainActivity : AppCompatActivity() {
                           localStorage.removeItem('vexsa_tts_voice_v1');
                           localStorage.removeItem('vexsa_tts_voice_v2');
                           localStorage.removeItem('vexsa_tts_voice_v3');
+                          localStorage.removeItem('vexsa_tts_voice_v4');
+                          localStorage.removeItem('vexsa_tts_voice_v5');
+                          localStorage.removeItem('vexsa_tts_voice_v6');
+                          localStorage.removeItem('vexsa_tts_voice_v7');
                           localStorage.removeItem('vexsa_selected_voice_uri_v1');
-                          localStorage.setItem('vexsa_tts_voice_v4', 'Aoede');
+                          localStorage.setItem('vexsa_tts_voice_v8', 'Leda');
                           var tasks = [];
                           if (window.caches && caches.keys) {
                             tasks.push(caches.keys().then(function(keys){
@@ -501,6 +505,15 @@ class MainActivity : AppCompatActivity() {
         fun speakFallbackTts(text: String, lang: String): Boolean {
             return try {
                 ttsSpeaker.speakFallbackOnly(text, lang)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        @JavascriptInterface
+        fun playTtsAudioBase64(base64Audio: String, mimeType: String): Boolean {
+            return try {
+                ttsSpeaker.playTtsAudioBase64(base64Audio, mimeType)
             } catch (_: Exception) {
                 false
             }
