@@ -20,6 +20,16 @@ export default async function handler(req, res) {
 
   const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
   const lang = typeof req.body?.lang === "string" ? req.body.lang.trim() : "ar-EG";
+  const ALLOWED_VOICES = {
+    puck: "Puck",
+    kore: "Kore",
+    aoede: "Aoede",
+    leda: "Leda",
+    zephyr: "Zephyr",
+    callirrhoe: "Callirrhoe",
+  };
+  const requestedVoice = typeof req.body?.voice === "string" ? req.body.voice.trim() : "";
+  const voiceName = ALLOWED_VOICES[requestedVoice.toLowerCase()] || "Puck";
 
   if (!text) {
     return res.status(400).json({ error: "Missing text for speech synthesis." });
@@ -34,7 +44,7 @@ export default async function handler(req, res) {
       },
     });
 
-    const style = `Speak in natural style matching language ${lang} using Gemini TTS voice Kore. Warm, sweet, gentle tone.`;
+    const style = `Speak in natural style matching language ${lang} using Gemini TTS voice ${voiceName}. Warm, sweet, gentle tone.`;
 
     const response = await ai.models.generateContent({
       model: "gemini-3.8-flash-lite-tts",
@@ -56,7 +66,7 @@ export default async function handler(req, res) {
         speechConfig: {
           voiceConfig: {
             prebuiltVoiceConfig: {
-              voiceName: "Kore",
+              voiceName,
             },
           },
         },
@@ -86,7 +96,7 @@ export default async function handler(req, res) {
     res.setHeader("Content-Type", mimeType);
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
     res.setHeader("X-TTS-Provider", "gemini");
-    res.setHeader("X-TTS-Voice", "Kore");
+    res.setHeader("X-TTS-Voice", voiceName);
     res.setHeader("X-TTS-Lang", lang);
     return res.status(200).send(audioBuffer);
   } catch (err) {

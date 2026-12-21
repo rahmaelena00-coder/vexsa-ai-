@@ -35,17 +35,18 @@ import kotlin.random.Random
  */
 class EgyptianTtsSpeaker(private val context: Context) {
     companion object {
-        const val DEFAULT_GEMINI_TTS_VOICE = "Leda"
+        const val DEFAULT_GEMINI_TTS_VOICE = "Puck"
         const val DEFAULT_LANG_PREF = "auto"
         const val DEFAULT_PITCH = 1.0
         const val DEFAULT_RATE = 0.85
 
         private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
         private const val PREFS_NAME = "vexsa_tts_prefs"
-        private const val KEY_VOICE = "tts_voice_v8"
+        private const val KEY_VOICE = "tts_voice_v9"
         private const val KEY_LANG = "tts_lang"
 
         private val ALLOWED_VOICES = mapOf(
+            "puck" to "Puck",
             "leda" to "Leda",
             "aoede" to "Aoede",
             "zephyr" to "Zephyr",
@@ -70,7 +71,8 @@ class EgyptianTtsSpeaker(private val context: Context) {
         )
 
         fun normalizeVoice(raw: String?): String {
-            return DEFAULT_GEMINI_TTS_VOICE
+            val clean = raw?.trim()?.lowercase(Locale.ROOT) ?: return DEFAULT_GEMINI_TTS_VOICE
+            return ALLOWED_VOICES[clean] ?: DEFAULT_GEMINI_TTS_VOICE
         }
 
         fun normalizeLangPref(raw: String?): String {
@@ -657,6 +659,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
             val returnedVoice = conn.getHeaderField("X-TTS-Voice")?.trim()
             val validVoices = setOf(
+                "puck",
                 "leda",
                 "aoede",
                 "zephyr",

@@ -1585,7 +1585,7 @@ export default function App() {
       try {
         speak(clean, {
           lang: targetLocale,
-          voice: "Kore",
+          voice: selectedVoiceRef.current || "Puck",
           userText: userPromptText,
           pitch: ROBOT_VOICE_PITCH,
           rate: ROBOT_VOICE_RATE,

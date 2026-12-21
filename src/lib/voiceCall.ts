@@ -48,14 +48,14 @@ export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecogni
 
 export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export const DEFAULT_GEMINI_VOICE = "Kore";
+export const DEFAULT_GEMINI_VOICE = "Puck";
 export const FIXED_MULTILINGUAL_VOICE = DEFAULT_GEMINI_VOICE;
 export const VOICE_PITCH = 1.0;
 export const VOICE_RATE = 0.85;
 export const ROBOT_VOICE_PITCH = 1.0;
 export const ROBOT_VOICE_RATE = 0.85;
 
-export const VOICE_STORAGE_KEY = "vexsa_tts_voice_v8";
+export const VOICE_STORAGE_KEY = "vexsa_tts_voice_v9";
 export const VOICE_CHANGED_EVENT = "vexsa-tts-voice-changed";
 export const SPEECH_LANG_STORAGE_KEY = "vexsa_speech_language_v1";
 export const VOICE_LANG_CHANGED_EVENT = "vexsa-speech-lang-changed";
@@ -67,7 +67,12 @@ export interface GeminiVoiceOption {
 }
 
 export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = [
-  { id: "Kore", label: "Kore (Gemini)" },
+  { id: "Puck", label: "Puck (Default)" },
+  { id: "Kore", label: "Kore" },
+  { id: "Aoede", label: "Aoede" },
+  { id: "Leda", label: "Leda" },
+  { id: "Zephyr", label: "Zephyr" },
+  { id: "Callirrhoe", label: "Callirrhoe" },
 ];
 
 export type SpeechLanguagePref = "auto" | "ar-EG" | "en-US" | "fr-FR";
@@ -115,6 +120,7 @@ export const MAX_TTS_CHARS = 3000;
 const TTS_TIMEOUT_MS = 20000;
 const MAX_CLIENT_CLIP_CACHE = 6;
 const ACCEPTED_FEMALE_GEMINI_VOICES = new Set([
+  "puck",
   "leda",
   "aoede",
   "zephyr",
@@ -163,7 +169,12 @@ export function formatVoiceDisplayLabel(
   const lower = v.toLowerCase();
   if (lower === "ar-sa-zariyahneural" || lower.includes("zariyah")) return "Zariyah";
   if (lower === "en-us-arianeural" || lower.includes("aria")) return "Aria";
+  if (lower === "puck") return "Puck";
   if (lower === "kore") return "Kore";
+  if (lower === "leda") return "Leda";
+  if (lower === "aoede") return "Aoede";
+  if (lower === "zephyr") return "Zephyr";
+  if (lower === "callirrhoe") return "Callirrhoe";
   if (p.includes("google") || p.includes("android") || lower.includes("google")) {
     return "Google TTS";
   }
@@ -600,6 +611,7 @@ if (typeof window !== "undefined") {
     localStorage.removeItem("vexsa_tts_voice_v5");
     localStorage.removeItem("vexsa_tts_voice_v6");
     localStorage.removeItem("vexsa_tts_voice_v7");
+    localStorage.removeItem("vexsa_tts_voice_v8");
     cachedSpeechClips.clear();
   } catch {
     // Ignore storage errors
@@ -610,7 +622,15 @@ export function clearAllCachedSpeechAudio(): void {
   cachedSpeechClips.clear();
 }
 
-export function normalizeGeminiVoice(_raw?: string | null): string {
+const CANONICAL_GEMINI_VOICE_MAP = new Map<string, string>(
+  GEMINI_VOICE_OPTIONS.map((v) => [v.id.toLowerCase(), v.id])
+);
+
+export function normalizeGeminiVoice(raw?: string | null): string {
+  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (clean && CANONICAL_GEMINI_VOICE_MAP.has(clean)) {
+    return CANONICAL_GEMINI_VOICE_MAP.get(clean) ?? DEFAULT_GEMINI_VOICE;
+  }
   return DEFAULT_GEMINI_VOICE;
 }
 

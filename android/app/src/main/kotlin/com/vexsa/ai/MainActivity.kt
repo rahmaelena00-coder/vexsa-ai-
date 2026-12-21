@@ -268,8 +268,9 @@ class MainActivity : AppCompatActivity() {
                           localStorage.removeItem('vexsa_tts_voice_v5');
                           localStorage.removeItem('vexsa_tts_voice_v6');
                           localStorage.removeItem('vexsa_tts_voice_v7');
+                          localStorage.removeItem('vexsa_tts_voice_v8');
                           localStorage.removeItem('vexsa_selected_voice_uri_v1');
-                          localStorage.setItem('vexsa_tts_voice_v8', 'Leda');
+                          localStorage.setItem('vexsa_tts_voice_v9', 'Puck');
                           var tasks = [];
                           if (window.caches && caches.keys) {
                             tasks.push(caches.keys().then(function(keys){

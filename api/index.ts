@@ -13,14 +13,21 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-tts",
 ] as const;
 const GEMINI_TTS_VOICE_FALLBACK_ORDER = [
-  "Kore",
+  "Puck",
 ] as const;
 const GEMINI_TTS_DEFAULT_VOICE = GEMINI_TTS_VOICE_FALLBACK_ORDER[0];
 const EDGE_TTS_ARABIC_FALLBACK_VOICE = "ar-SA-ZariyahNeural";
 const EDGE_TTS_ENGLISH_FALLBACK_VOICE = "en-US-AriaNeural";
-const ALLOWED_TTS_VOICES = new Set<string>(GEMINI_TTS_VOICE_FALLBACK_ORDER);
+const ALLOWED_TTS_VOICES = new Set<string>([
+  "Puck",
+  "Kore",
+  "Aoede",
+  "Leda",
+  "Zephyr",
+  "Callirrhoe",
+]);
 const TTS_VOICE_CANONICAL_MAP = new Map<string, string>(
-  GEMINI_TTS_VOICE_FALLBACK_ORDER.map((v) => [v.toLowerCase(), v])
+  Array.from(ALLOWED_TTS_VOICES).map((v) => [v.toLowerCase(), v])
 );
 
 function pickEdgeFallbackVoice(targetLocale: string): string | null {
@@ -30,7 +37,11 @@ function pickEdgeFallbackVoice(targetLocale: string): string | null {
   return null;
 }
 
-function normalizeTtsVoice(_rawVoice: unknown): string {
+function normalizeTtsVoice(rawVoice: unknown): string {
+  const clean = typeof rawVoice === "string" ? rawVoice.trim().toLowerCase() : "";
+  if (clean && TTS_VOICE_CANONICAL_MAP.has(clean)) {
+    return TTS_VOICE_CANONICAL_MAP.get(clean) ?? GEMINI_TTS_DEFAULT_VOICE;
+  }
   return GEMINI_TTS_DEFAULT_VOICE;
 }
 
@@ -5067,12 +5078,13 @@ export function createApiApp(): express.Express {
     const triedVoices: string[] = [];
     let allKeyModelsUnavailable = false;
 
+    const requestedVoiceList = [selectedVoice];
     console.info(
-      `[tts:stream] Request client=${clientTag} host=${req.headers.host || "unknown"} lang=${targetLocale} fallbackOrder=[${GEMINI_TTS_VOICE_FALLBACK_ORDER.join(",")}] keyCount=${candidates.length}`
+      `[tts:stream] Request client=${clientTag} host=${req.headers.host || "unknown"} lang=${targetLocale} voice=${selectedVoice} keyCount=${candidates.length}`
     );
 
     try {
-    for (const voiceName of GEMINI_TTS_VOICE_FALLBACK_ORDER) {
+    for (const voiceName of requestedVoiceList) {
       if (clientAborted || serverAbortController.signal.aborted || allKeyModelsUnavailable) break;
       if (overallDeadlineAt - Date.now() < 800) break;
       triedVoices.push(voiceName);
@@ -5343,11 +5355,12 @@ export function createApiApp(): express.Express {
     const triedVoices: string[] = [];
     let allKeyModelsUnavailable = false;
 
+    const requestedVoiceList = [selectedVoice];
     console.info(
-      `[tts] Request client=${clientTag} host=${req.headers.host || "unknown"} lang=${targetLocale} fallbackOrder=[${GEMINI_TTS_VOICE_FALLBACK_ORDER.join(",")}] keyCount=${candidates.length}`
+      `[tts] Request client=${clientTag} host=${req.headers.host || "unknown"} lang=${targetLocale} voice=${selectedVoice} keyCount=${candidates.length}`
     );
     try {
-    for (const voiceName of GEMINI_TTS_VOICE_FALLBACK_ORDER) {
+    for (const voiceName of requestedVoiceList) {
       if (clientAborted || serverAbortController.signal.aborted || allKeyModelsUnavailable) break;
       if (overallDeadlineAt - Date.now() < 800) break;
       triedVoices.push(voiceName);
@@ -5522,7 +5535,7 @@ export function createApiApp(): express.Express {
 
     if (clientAborted) return;
 
-    // Fallback order after Gemini voice Kore fails:
+    // Fallback order after Gemini voice Puck fails:
     // 1. Microsoft Edge TTS: ar-SA-ZariyahNeural (Arabic) / en-US-AriaNeural (English)
     // 2. Google/Android TTS (very last fallback)
     const edgeFallbackVoice = pickEdgeFallbackVoice(targetLocale);
