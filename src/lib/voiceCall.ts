@@ -48,7 +48,7 @@ export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecogni
 
 export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export const DEFAULT_GEMINI_VOICE = "Leda";
+export const DEFAULT_GEMINI_VOICE = "Kore";
 export const FIXED_MULTILINGUAL_VOICE = DEFAULT_GEMINI_VOICE;
 export const VOICE_PITCH = 1.0;
 export const VOICE_RATE = 0.85;
@@ -67,11 +67,7 @@ export interface GeminiVoiceOption {
 }
 
 export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = [
-  { id: "Leda", label: "Leda (1st fallback)" },
-  { id: "Aoede", label: "Aoede (2nd fallback)" },
-  { id: "Zephyr", label: "Zephyr (3rd fallback)" },
-  { id: "Callirrhoe", label: "Callirrhoe (4th fallback)" },
-  { id: "Kore", label: "Kore (5th fallback)" },
+  { id: "Kore", label: "Kore (Gemini)" },
 ];
 
 export type SpeechLanguagePref = "auto" | "ar-EG" | "en-US" | "fr-FR";
@@ -167,10 +163,6 @@ export function formatVoiceDisplayLabel(
   const lower = v.toLowerCase();
   if (lower === "ar-sa-zariyahneural" || lower.includes("zariyah")) return "Zariyah";
   if (lower === "en-us-arianeural" || lower.includes("aria")) return "Aria";
-  if (lower === "leda") return "Leda";
-  if (lower === "aoede") return "Aoede";
-  if (lower === "zephyr") return "Zephyr";
-  if (lower === "callirrhoe") return "Callirrhoe";
   if (lower === "kore") return "Kore";
   if (p.includes("google") || p.includes("android") || lower.includes("google")) {
     return "Google TTS";

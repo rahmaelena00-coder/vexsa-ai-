@@ -13,10 +13,6 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-tts",
 ] as const;
 const GEMINI_TTS_VOICE_FALLBACK_ORDER = [
-  "Leda",
-  "Aoede",
-  "Zephyr",
-  "Callirrhoe",
   "Kore",
 ] as const;
 const GEMINI_TTS_DEFAULT_VOICE = GEMINI_TTS_VOICE_FALLBACK_ORDER[0];
@@ -5526,7 +5522,7 @@ export function createApiApp(): express.Express {
 
     if (clientAborted) return;
 
-    // Fallback order after all 5 Gemini voices fail:
+    // Fallback order after Gemini voice Kore fails:
     // 1. Microsoft Edge TTS: ar-SA-ZariyahNeural (Arabic) / en-US-AriaNeural (English)
     // 2. Google/Android TTS (very last fallback)
     const edgeFallbackVoice = pickEdgeFallbackVoice(targetLocale);
