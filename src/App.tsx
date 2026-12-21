@@ -1622,7 +1622,8 @@ export default function App() {
             console.warn("[Vexsa Speaker] TTS fallback notice:", message);
           },
           onError: (message) => {
-            console.warn("[Vexsa Speaker] TTS fallback notice:", message);
+            console.warn("[Vexsa Speaker] TTS error:", message);
+            setSpeechError(message);
             isSpeakingRef.current = false;
             isVoiceLoadingRef.current = false;
             lastSpeechEndedAtRef.current = Date.now();

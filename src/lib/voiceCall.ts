@@ -1960,15 +1960,6 @@ function fetchSulafatSentenceOnce(
 
       const returnedProvider = (res.headers.get("X-TTS-Provider") || "").trim();
       const returnedVoice = (res.headers.get("X-TTS-Voice") || "").trim();
-      if (
-        returnedVoice &&
-        returnedVoice.toLowerCase() !== voiceName.toLowerCase() &&
-        !ACCEPTED_FEMALE_GEMINI_VOICES.has(returnedVoice.toLowerCase())
-      ) {
-        const detail = `Unexpected TTS voice returned: ${returnedVoice}`;
-        console.warn("[Vexsa Voice]", detail);
-        return { clip: null, retryAfterMs: 0, fatal: true, errorDetail: detail };
-      }
 
       const contentType = res.headers.get("Content-Type") || "audio/mpeg";
       const arrayBuffer = await res.arrayBuffer();
@@ -3163,18 +3154,25 @@ export function speakWithRobotVoice(
         }
       }
 
-      // 3. Server TTS unavailable or quota limited -> fall back silently to Google TTS
+      // 3. Server TTS unavailable or failed -> show real error message on screen
       clearDeadline();
       if (activeAbortController === controller) activeAbortController = null;
       if (myGeneration === speakGeneration) {
-        runFallbackOnce();
+        options.onLoadingChange?.(false);
+        emitMouthLevel(0);
+        options.onAmplitude?.(0);
+        const errDetail = lastGeminiFailure || "Gemini TTS server request failed.";
+        options.onError?.(errDetail);
       }
     } catch (err) {
       clearDeadline();
       if (activeAbortController === controller) activeAbortController = null;
       if (myGeneration === speakGeneration) {
+        options.onLoadingChange?.(false);
+        emitMouthLevel(0);
+        options.onAmplitude?.(0);
         const msg = err instanceof Error ? err.message : "TTS error";
-        runFallbackOnce(msg);
+        options.onError?.(msg);
       }
     }
   })();
