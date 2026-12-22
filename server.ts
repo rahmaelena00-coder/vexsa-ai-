@@ -5,7 +5,13 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import app, { createApiApp, getImageKeyCandidates } from "./api/index.ts";
-import { BLOG_POSTS } from "./src/data/blogPosts.ts";
+import { BLOG_POSTS, BlogPost } from "./src/data/blogPosts.ts";
+import {
+  build404PageHtml,
+  buildAboutPageHtml,
+  buildBlogIndexHtml,
+  buildBlogPostHtml,
+} from "./src/seo/prerenderPages.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,9 +21,8 @@ const IS_SERVERLESS = Boolean(
 );
 const PORT = Number(process.env.PORT) || 3000;
 
-const VALID_STATIC_ROUTES = new Set([
+const VALID_SPA_ROUTES = new Set([
   "/",
-  "/about",
   "/privacy",
   "/privacy-policy",
   "/disclaimer",
@@ -26,60 +31,52 @@ const VALID_STATIC_ROUTES = new Set([
   "/terms",
   "/terms-of-use",
   "/terms-and-conditions",
-  "/blog",
   "/apk",
   "/admin",
   "/admin-haya",
 ]);
-const VALID_BLOG_SLUGS = new Set(BLOG_POSTS.map((post) => post.slug));
+const BLOG_POST_BY_SLUG = new Map<string, BlogPost>(
+  BLOG_POSTS.map((post) => [post.slug, post])
+);
+
+function normalizePagePath(rawPath: string): string {
+  return (rawPath || "/").replace(/\/+$/, "") || "/";
+}
+
+function getBlogPostForPath(cleanPath: string): BlogPost | null {
+  if (!cleanPath.startsWith("/blog/")) return null;
+  try {
+    const slug = decodeURIComponent(cleanPath.slice("/blog/".length));
+    return BLOG_POST_BY_SLUG.get(slug) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function isValidPageRoute(rawPath: string): boolean {
-  const cleanPath = (rawPath || "/").replace(/\/+$/, "") || "/";
+  const cleanPath = normalizePagePath(rawPath);
   if (cleanPath.toLowerCase().includes("montego")) {
     return false;
   }
-  if (VALID_STATIC_ROUTES.has(cleanPath)) {
+  if (cleanPath === "/about" || cleanPath === "/blog") {
     return true;
   }
-  if (cleanPath.startsWith("/blog/")) {
-    try {
-      const slug = decodeURIComponent(cleanPath.slice("/blog/".length));
-      return VALID_BLOG_SLUGS.has(slug);
-    } catch {
-      return false;
-    }
+  if (getBlogPostForPath(cleanPath)) {
+    return true;
   }
-  return false;
+  return VALID_SPA_ROUTES.has(cleanPath);
 }
 
-function send404Page(res: express.Response): void {
-  res
-    .status(404)
-    .setHeader("Cache-Control", "no-store")
-    .type("html")
-    .send(`<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="robots" content="noindex, nofollow" />
-    <title>404 - Page Not Found | Vexsa AI</title>
-    <style>
-      body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0b0b0f; color: #f5f5f7; display: grid; place-items: center; min-height: 100vh; padding: 24px; text-align: center; }
-      main { max-width: 440px; }
-      h1 { font-size: 2.5rem; margin: 0 0 12px; }
-      p { color: #a1a1aa; line-height: 1.6; margin: 0 0 24px; }
-      a { display: inline-block; padding: 12px 22px; border-radius: 999px; background: #ffffff; color: #0b0b0f; text-decoration: none; font-weight: 700; }
-    </style>
-  </head>
-  <body>
-    <main>
-      <h1>404</h1>
-      <p>The page you requested could not be found.</p>
-      <a href="/">Go to Vexsa AI</a>
-    </main>
-  </body>
-</html>`);
+function send404Page(res: express.Response, distPath?: string): void {
+  res.status(404).setHeader("Cache-Control", "no-store").type("html");
+  if (distPath) {
+    const file404 = path.join(distPath, "404.html");
+    if (fs.existsSync(file404)) {
+      res.sendFile(file404);
+      return;
+    }
+  }
+  res.send(build404PageHtml());
 }
 
 export { app, createApiApp };
@@ -110,6 +107,26 @@ async function startServer() {
         next();
         return;
       }
+
+      const cleanPath = normalizePagePath(reqPath);
+      if (cleanPath === "/about") {
+        res.status(200).setHeader("Cache-Control", "no-cache").type("html").send(buildAboutPageHtml());
+        return;
+      }
+      if (cleanPath === "/blog") {
+        res.status(200).setHeader("Cache-Control", "no-cache").type("html").send(buildBlogIndexHtml());
+        return;
+      }
+      const blogPost = getBlogPostForPath(cleanPath);
+      if (blogPost) {
+        res
+          .status(200)
+          .setHeader("Cache-Control", "no-cache")
+          .type("html")
+          .send(buildBlogPostHtml(blogPost));
+        return;
+      }
+
       if (!isValidPageRoute(reqPath)) {
         send404Page(res);
         return;
@@ -155,11 +172,48 @@ async function startServer() {
     const distPath = path.resolve(__dirname, "dist");
     app.use((req, res, next) => {
       if (req.path.toLowerCase().includes("montego")) {
-        send404Page(res);
+        send404Page(res, distPath);
         return;
       }
       next();
     });
+
+    // Serve prerendered SEO HTML directly before express.static to avoid directory trailing-slash redirects
+    app.get(["/about", "/about/"], (_req, res) => {
+      const target = path.join(distPath, "about", "index.html");
+      res.setHeader("Cache-Control", "no-cache");
+      if (fs.existsSync(target)) {
+        res.sendFile(target);
+        return;
+      }
+      res.type("html").send(buildAboutPageHtml());
+    });
+
+    app.get(["/blog", "/blog/"], (_req, res) => {
+      const target = path.join(distPath, "blog", "index.html");
+      res.setHeader("Cache-Control", "no-cache");
+      if (fs.existsSync(target)) {
+        res.sendFile(target);
+        return;
+      }
+      res.type("html").send(buildBlogIndexHtml());
+    });
+
+    app.get("/blog/:slug", (req, res) => {
+      const blogPost = BLOG_POST_BY_SLUG.get(req.params.slug);
+      if (!blogPost) {
+        send404Page(res, distPath);
+        return;
+      }
+      const target = path.join(distPath, "blog", blogPost.slug, "index.html");
+      res.setHeader("Cache-Control", "no-cache");
+      if (fs.existsSync(target)) {
+        res.sendFile(target);
+        return;
+      }
+      res.type("html").send(buildBlogPostHtml(blogPost));
+    });
+
     app.use(
       "/assets",
       express.static(path.join(distPath, "assets"), {
@@ -170,6 +224,7 @@ async function startServer() {
     app.use(
       express.static(distPath, {
         maxAge: "1d",
+        redirect: false,
         setHeaders(res, filePath) {
           if (filePath.endsWith(".html") || filePath.endsWith("sw.js")) {
             res.setHeader("Cache-Control", "no-cache");
@@ -183,10 +238,10 @@ async function startServer() {
         return;
       }
       if (!isValidPageRoute(req.path)) {
-        send404Page(res);
+        send404Page(res, distPath);
         return;
       }
-      const cleanPath = (req.path || "/").replace(/\/+$/, "") || "/";
+      const cleanPath = normalizePagePath(req.path);
       res.setHeader("Cache-Control", "no-cache");
       if (cleanPath === "/apk") {
         const html = fs

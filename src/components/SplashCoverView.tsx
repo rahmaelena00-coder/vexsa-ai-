@@ -26,9 +26,23 @@ export const SplashCoverView: React.FC<SplashCoverViewProps> = ({
       dir={isRtl ? "rtl" : "ltr"}
       className="fixed inset-0 z-50 min-h-[100dvh] w-full bg-[#000000] text-[#FFFFFF] flex flex-col justify-between pt-safe pb-safe overflow-y-auto"
     >
-      {/* Top Bar: Install */}
+      {/* Top Bar: Blog, About & Install */}
       <header dir="ltr" className="w-full shrink-0 px-3 sm:px-6 pt-3 sm:pt-4">
-        <div className="mx-auto max-w-5xl flex items-center justify-end gap-2">
+        <div className="mx-auto max-w-5xl flex items-center justify-between gap-2">
+          <nav aria-label="Primary links" className="flex items-center gap-2">
+            <a
+              href="/blog"
+              className="inline-flex items-center justify-center rounded-full border border-white/20 bg-white/10 hover:bg-white/20 px-3.5 min-h-[36px] text-xs sm:text-sm font-semibold text-[#FFFFFF] transition-colors whitespace-nowrap"
+            >
+              {t.blog}
+            </a>
+            <a
+              href="/about"
+              className="inline-flex items-center justify-center rounded-full border border-white/15 hover:bg-white/15 px-3 min-h-[36px] text-xs sm:text-sm font-semibold text-[#D4D4D8] hover:text-[#FFFFFF] transition-colors whitespace-nowrap"
+            >
+              {t.aboutUs}
+            </a>
+          </nav>
 
           <PWAInstallButton language={language} variant="header" />
         </div>
@@ -72,15 +86,29 @@ export const SplashCoverView: React.FC<SplashCoverViewProps> = ({
 
         <PWAInstallButton language={language} variant="splash" />
 
-        {onOpenDisclaimer && (
-          <button
-            type="button"
-            onClick={onOpenDisclaimer}
-            className="mt-1 text-center text-xs font-medium text-[#A3A3A3] hover:text-[#FFFFFF] underline underline-offset-4 cursor-pointer py-1"
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs font-medium text-[#A3A3A3]">
+          <a
+            href="/blog"
+            className="hover:text-[#FFFFFF] underline underline-offset-4 py-1"
           >
-            {t.disclaimer}
-          </button>
-        )}
+            {t.blog}
+          </a>
+          <a
+            href="/about"
+            className="hover:text-[#FFFFFF] underline underline-offset-4 py-1"
+          >
+            {t.aboutUs}
+          </a>
+          {onOpenDisclaimer && (
+            <button
+              type="button"
+              onClick={onOpenDisclaimer}
+              className="hover:text-[#FFFFFF] underline underline-offset-4 cursor-pointer py-1"
+            >
+              {t.disclaimer}
+            </button>
+          )}
+        </div>
       </footer>
     </div>
   );

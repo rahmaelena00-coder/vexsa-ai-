@@ -98,7 +98,21 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/ads\.txt$/, /^\/app-ads\.txt$/, /^\/sitemap\.xml$/, /^\/apk(\/|$)/, /montego/i],
+          navigateFallbackAllowlist: [
+            /^\/$/,
+            /^\/(privacy|privacy-policy|disclaimer|contact|contact-us|terms|terms-of-use|terms-and-conditions|admin|admin-haya)\/?$/,
+          ],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/about(\/|$)/,
+            /^\/blog(\/|$)/,
+            /^\/ads\.txt$/,
+            /^\/app-ads\.txt$/,
+            /^\/robots\.txt$/,
+            /^\/sitemap\.xml$/,
+            /^\/apk(\/|$)/,
+            /montego/i,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

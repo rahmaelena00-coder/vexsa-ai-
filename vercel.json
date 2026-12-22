@@ -1,8 +1,12 @@
 {
   "version": 2,
+  "trailingSlash": false,
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
+    "api/tts.js": {
+      "maxDuration": 60
+    },
     "api/index.ts": {
       "maxDuration": 60
     }
@@ -21,11 +25,183 @@
       "destination": "/api/404"
     },
     {
+      "source": "/api/tts",
+      "destination": "/api/tts"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|.*\\..*).*)",
+      "source": "/about",
+      "destination": "/about/index.html"
+    },
+    {
+      "source": "/blog",
+      "destination": "/blog/index.html"
+    },
+    {
+      "source": "/blog/how-to-write-a-professional-email-in-english",
+      "destination": "/blog/how-to-write-a-professional-email-in-english/index.html"
+    },
+    {
+      "source": "/blog/how-to-summarize-a-long-article-in-5-minutes",
+      "destination": "/blog/how-to-summarize-a-long-article-in-5-minutes/index.html"
+    },
+    {
+      "source": "/blog/how-to-learn-english-in-30-days-full-plan",
+      "destination": "/blog/how-to-learn-english-in-30-days-full-plan/index.html"
+    },
+    {
+      "source": "/blog/how-to-write-a-cv-that-gets-you-hired",
+      "destination": "/blog/how-to-write-a-cv-that-gets-you-hired/index.html"
+    },
+    {
+      "source": "/blog/how-to-make-a-study-plan-for-exams",
+      "destination": "/blog/how-to-make-a-study-plan-for-exams/index.html"
+    },
+    {
+      "source": "/blog/how-to-improve-your-english-speaking-skills-without-a-teacher",
+      "destination": "/blog/how-to-improve-your-english-speaking-skills-without-a-teacher/index.html"
+    },
+    {
+      "source": "/blog/how-to-write-a-good-essay-step-by-step-guide-for-beginners",
+      "destination": "/blog/how-to-write-a-good-essay-step-by-step-guide-for-beginners/index.html"
+    },
+    {
+      "source": "/blog/how-to-prepare-for-a-job-interview-in-english",
+      "destination": "/blog/how-to-prepare-for-a-job-interview-in-english/index.html"
+    },
+    {
+      "source": "/blog/how-to-read-faster-and-remember-more",
+      "destination": "/blog/how-to-read-faster-and-remember-more/index.html"
+    },
+    {
+      "source": "/blog/how-to-learn-any-language-faster-12-proven-methods",
+      "destination": "/blog/how-to-learn-any-language-faster-12-proven-methods/index.html"
+    },
+    {
+      "source": "/blog/i-feel-lonely-what-can-i-do-10-things-that-help",
+      "destination": "/blog/i-feel-lonely-what-can-i-do-10-things-that-help/index.html"
+    },
+    {
+      "source": "/blog/how-to-organize-your-day-when-you-feel-overwhelmed",
+      "destination": "/blog/how-to-organize-your-day-when-you-feel-overwhelmed/index.html"
+    },
+    {
+      "source": "/blog/how-to-stop-procrastinating-and-start-working",
+      "destination": "/blog/how-to-stop-procrastinating-and-start-working/index.html"
+    },
+    {
+      "source": "/blog/how-to-deal-with-stress-before-exams",
+      "destination": "/blog/how-to-deal-with-stress-before-exams/index.html"
+    },
+    {
+      "source": "/blog/how-to-stay-motivated-when-you-want-to-give-up",
+      "destination": "/blog/how-to-stay-motivated-when-you-want-to-give-up/index.html"
+    },
+    {
+      "source": "/blog/how-to-build-self-confidence-step-by-step",
+      "destination": "/blog/how-to-build-self-confidence-step-by-step/index.html"
+    },
+    {
+      "source": "/blog/how-to-stop-overthinking-everything",
+      "destination": "/blog/how-to-stop-overthinking-everything/index.html"
+    },
+    {
+      "source": "/blog/how-to-make-new-friends-as-an-adult",
+      "destination": "/blog/how-to-make-new-friends-as-an-adult/index.html"
+    },
+    {
+      "source": "/blog/what-is-ai-simple-explanation-for-beginners",
+      "destination": "/blog/what-is-ai-simple-explanation-for-beginners/index.html"
+    },
+    {
+      "source": "/blog/how-to-write-a-good-prompt-10-examples-that-work",
+      "destination": "/blog/how-to-write-a-good-prompt-10-examples-that-work/index.html"
+    },
+    {
+      "source": "/blog/is-ai-safe-how-to-protect-your-data",
+      "destination": "/blog/is-ai-safe-how-to-protect-your-data/index.html"
+    },
+    {
+      "source": "/blog/ai-vs-human-intelligence-what-ai-can-and-cannot-do",
+      "destination": "/blog/ai-vs-human-intelligence-what-ai-can-and-cannot-do/index.html"
+    },
+    {
+      "source": "/blog/best-ways-to-use-ai-for-studying-and-working-in-2026",
+      "destination": "/blog/best-ways-to-use-ai-for-studying-and-working-in-2026/index.html"
+    },
+    {
+      "source": "/blog/15-small-habits-that-will-change-your-life-in-2026",
+      "destination": "/blog/15-small-habits-that-will-change-your-life-in-2026/index.html"
+    },
+    {
+      "source": "/blog/how-to-start-a-small-business-from-home-with-no-money",
+      "destination": "/blog/how-to-start-a-small-business-from-home-with-no-money/index.html"
+    },
+    {
+      "source": "/blog/how-to-save-money-every-month-even-if-your-salary-is-small",
+      "destination": "/blog/how-to-save-money-every-month-even-if-your-salary-is-small/index.html"
+    },
+    {
+      "source": "/blog/how-to-stay-healthy-with-simple-daily-habits",
+      "destination": "/blog/how-to-stay-healthy-with-simple-daily-habits/index.html"
+    },
+    {
+      "source": "/blog/how-to-teach-your-child-to-love-reading",
+      "destination": "/blog/how-to-teach-your-child-to-love-reading/index.html"
+    },
+    {
+      "source": "/blog/how-to-plan-a-perfect-morning-routine-that-actually-works",
+      "destination": "/blog/how-to-plan-a-perfect-morning-routine-that-actually-works/index.html"
+    },
+    {
+      "source": "/blog/what-to-do-when-you-feel-lost-in-life",
+      "destination": "/blog/what-to-do-when-you-feel-lost-in-life/index.html"
+    },
+    {
+      "source": "/apk",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/privacy-policy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/disclaimer",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/contact-us",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/terms",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/terms-of-use",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/terms-and-conditions",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin-haya",
       "destination": "/index.html"
     }
   ]

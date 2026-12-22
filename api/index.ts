@@ -6,36 +6,25 @@ import path from "path";
 import fs from "fs/promises";
 import { existsSync, readFileSync } from "fs";
 import { type FunctionDeclaration, GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
-import { Constants as EdgeTTSConstants, EdgeTTS } from "@andresaya/edge-tts";
 
 const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-lite-tts",
   "gemini-3.8-flash-tts",
 ] as const;
 const GEMINI_TTS_VOICE_FALLBACK_ORDER = [
-  "Puck",
+  "Aoede",
 ] as const;
 const GEMINI_TTS_DEFAULT_VOICE = GEMINI_TTS_VOICE_FALLBACK_ORDER[0];
-const EDGE_TTS_ARABIC_FALLBACK_VOICE = "ar-SA-ZariyahNeural";
-const EDGE_TTS_ENGLISH_FALLBACK_VOICE = "en-US-AriaNeural";
 const ALLOWED_TTS_VOICES = new Set<string>([
-  "Puck",
-  "Kore",
   "Aoede",
   "Leda",
   "Zephyr",
   "Callirrhoe",
+  "Kore",
 ]);
 const TTS_VOICE_CANONICAL_MAP = new Map<string, string>(
   Array.from(ALLOWED_TTS_VOICES).map((v) => [v.toLowerCase(), v])
 );
-
-function pickEdgeFallbackVoice(targetLocale: string): string | null {
-  const lower = targetLocale.toLowerCase();
-  if (lower.startsWith("ar")) return EDGE_TTS_ARABIC_FALLBACK_VOICE;
-  if (lower.startsWith("en")) return EDGE_TTS_ENGLISH_FALLBACK_VOICE;
-  return null;
-}
 
 function normalizeTtsVoice(rawVoice: unknown): string {
   const clean = typeof rawVoice === "string" ? rawVoice.trim().toLowerCase() : "";
@@ -47,8 +36,8 @@ function normalizeTtsVoice(rawVoice: unknown): string {
 
 const GEMINI_TTS_QUOTA_COOLDOWN_MS = 60 * 1000;
 const GEMINI_TTS_TIMEOUT_COOLDOWN_MS = 15 * 1000;
-const GEMINI_TTS_CALL_TIMEOUT_MS = 5_000;
-const GEMINI_TTS_OVERALL_BUDGET_MS = 12_000;
+const GEMINI_TTS_CALL_TIMEOUT_MS = 12_000;
+const GEMINI_TTS_OVERALL_BUDGET_MS = 18_000;
 const GEMINI_TTS_SAMPLE_RATE = 24000;
 const AOEDE_DAILY_LIMIT_PER_USER = Math.max(
   1,
@@ -99,101 +88,6 @@ function checkAndConsumeAoedeQuota(req: express.Request): {
     remaining: Math.max(0, AOEDE_DAILY_LIMIT_PER_USER - nextCount),
     limit: AOEDE_DAILY_LIMIT_PER_USER,
   };
-}
-
-const EDGE_TTS_429_COOLDOWN_MS = 30 * 1000;
-let edgeTts429CooldownUntil = 0;
-const edgeTtsInFlight = new Map<
-  string,
-  Promise<{ ok: true; buffer: Buffer; mimeType: string } | { ok: false; status: number; error: string }>
->();
-
-async function synthesizeWithEdgeTts(
-  text: string,
-  voiceName: string,
-  clientTag: string
-): Promise<{ ok: true; buffer: Buffer; mimeType: string } | { ok: false; status: number; error: string }> {
-  if (Date.now() < edgeTts429CooldownUntil) {
-    return {
-      ok: false,
-      status: 429,
-      error: "Microsoft Edge TTS temporarily rate-limited (cooldown active).",
-    };
-  }
-
-  const inFlightKey = `${voiceName}|${text}`;
-  const existing = edgeTtsInFlight.get(inFlightKey);
-  if (existing) {
-    return existing;
-  }
-
-  const task = (async (): Promise<
-    { ok: true; buffer: Buffer; mimeType: string } | { ok: false; status: number; error: string }
-  > => {
-    const maxAttempts = 2;
-    let lastStatus = 502;
-    let lastError = "Microsoft Edge TTS synthesis failed.";
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        const tts = new EdgeTTS({ timeout: 8500 });
-        const result = await tts.generate(text, voiceName, {
-          outputFormat: EdgeTTSConstants.OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3,
-          timeout: 8500,
-        });
-        const buf = Buffer.isBuffer(result.audio) ? result.audio : Buffer.from(result.audio);
-        if (buf.length > 0) {
-          edgeTts429CooldownUntil = 0;
-          console.info(
-            `[tts:edge] Success client=${clientTag} voice=${voiceName} attempt=${attempt} bytes=${buf.length}`
-          );
-          return { ok: true, buffer: buf, mimeType: "audio/mpeg" };
-        }
-        lastStatus = 502;
-        lastError = "Microsoft Edge TTS returned empty audio.";
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "Microsoft Edge TTS failed.";
-        const rawStatus = (err as { status?: unknown })?.status;
-        const is429 =
-          rawStatus === 429 || /\b429\b|too many requests|rate.?limit/i.test(msg);
-        const errStatus = is429
-          ? 429
-          : typeof rawStatus === "number"
-            ? rawStatus
-            : 502;
-        lastStatus = errStatus;
-        lastError = msg;
-
-        if (is429) {
-          console.info(
-            `[tts:edge] Rate-limited (429) client=${clientTag} voice=${voiceName} attempt=${attempt}/${maxAttempts}`
-          );
-          if (attempt < maxAttempts) {
-            const backoffMs = 1500 + Math.floor(Math.random() * 600);
-            await new Promise((resolve) => setTimeout(resolve, backoffMs));
-            continue;
-          }
-          edgeTts429CooldownUntil = Date.now() + EDGE_TTS_429_COOLDOWN_MS;
-        } else {
-          console.info(
-            `[tts:edge] Attempt ${attempt}/${maxAttempts} failed client=${clientTag} voice=${voiceName} status=${errStatus}: ${msg}`
-          );
-          if (attempt < maxAttempts) {
-            await new Promise((resolve) => setTimeout(resolve, 600));
-          }
-        }
-      }
-    }
-
-    return { ok: false, status: lastStatus, error: lastError };
-  })();
-
-  edgeTtsInFlight.set(inFlightKey, task);
-  try {
-    return await task;
-  } finally {
-    edgeTtsInFlight.delete(inFlightKey);
-  }
 }
 
 function detectTtsClientTag(req: express.Request): string {
@@ -466,10 +360,10 @@ function buildSulafatStylePrompt(
   const safePitch = Number.isFinite(pitch) ? Math.min(1.15, Math.max(0.95, pitch)) : 1.0;
   const safeRate = Number.isFinite(rate) ? Math.min(0.95, Math.max(0.75, rate)) : 0.85;
   if (locale === "ar-EG") {
-    return `Speak in natural Egyptian Arabic (ar-EG) using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural, Egyptian girly voice. Tone: friendly, sweet, gentle, and loving. Speed: calm, unhurried, and super clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word softly and warmly with gentle pauses, never rushed or robotic.`;
+    return `Speak this exact Egyptian Arabic (ar-EG) text verbatim using Google Gemini TTS voice ${voiceName}. Do NOT translate, paraphrase, or switch languages. Style: warm, cheerful, natural, friendly tone. Speed: calm, unhurried, and super clear (around ${safeRate.toFixed(2)}x pace) at a natural pitch (${safePitch.toFixed(2)}x).`;
   }
   const langName = TTS_LOCALE_LANGUAGE_NAMES[locale] || locale;
-  return `Speak in natural ${langName} (${locale}) matching the exact language of the text using Google Gemini TTS female voice ${voiceName}. Style: warm, soft, natural female voice. Tone: friendly, sweet, gentle, and expressive. Speed: calm, unhurried, and clear (around ${safeRate.toFixed(2)}x pace) at a natural gentle pitch (${safePitch.toFixed(2)}x). Pronounce every word naturally in ${langName} with warmth and clarity, never rushed or robotic.`;
+  return `Speak this exact ${langName} (${locale}) text verbatim using Google Gemini TTS voice ${voiceName}. Do NOT translate, paraphrase, or switch languages. Style: warm, cheerful, natural, friendly tone. Speed: calm, unhurried, and clear (around ${safeRate.toFixed(2)}x pace) at a natural pitch (${safePitch.toFixed(2)}x).`;
 }
 
 const IS_SERVERLESS = Boolean(
@@ -5018,11 +4912,6 @@ export function createApiApp(): express.Express {
     res.json({
       ready: true,
       provider: "gemini",
-      edgeTtsReady: true,
-      edgeFallbackVoices: {
-        ar: EDGE_TTS_ARABIC_FALLBACK_VOICE,
-        en: EDGE_TTS_ENGLISH_FALLBACK_VOICE,
-      },
       voice: GEMINI_TTS_DEFAULT_VOICE,
       voices: Array.from(GEMINI_TTS_VOICE_FALLBACK_ORDER),
       model: activeModel,
@@ -5267,10 +5156,10 @@ export function createApiApp(): express.Express {
         if (!hasUsableKeyModel) {
           allKeyModelsUnavailable = true;
           console.info(
-            `[tts:stream] All Gemini key/model slots unavailable (status=${lastStatus}) for lang=${targetLocale}; skipping duplicate voice retries.`
+            `[tts:stream] Gemini TTS quota/model unavailable (status=${lastStatus}) for lang=${targetLocale}.`
           );
         } else {
-          console.info(`[tts:stream] Voice ${voiceName} failed for lang=${targetLocale}, trying next voice...`);
+          console.info(`[tts:stream] Voice ${voiceName} unavailable for lang=${targetLocale} (status=${lastStatus}).`);
         }
       }
     }
@@ -5280,16 +5169,14 @@ export function createApiApp(): express.Express {
 
     if (clientAborted) return;
 
-    const edgeFallbackVoice = pickEdgeFallbackVoice(targetLocale);
     const safeError = sanitizeServerErrorText(lastErrorMessage, "Gemini voice streaming failed.");
-    console.info("[tts:stream] Gemini voices exhausted:", {
+    console.info("[tts:stream] Returning upstream status:", {
       client: clientTag,
       lang: targetLocale,
-      triedVoices,
+      voice: selectedVoice,
       status: lastStatus,
       keyCount: candidates.length,
       quotaExhausted: allKeyModelsUnavailable && lastStatus === 429,
-      nextFallback: edgeFallbackVoice ? `edge-tts:${edgeFallbackVoice}` : "google-tts",
     });
     if (!res.headersSent) {
       const retryAfterSec = lastStatus === 429 ? 10 : 3;
@@ -5301,8 +5188,6 @@ export function createApiApp(): express.Express {
         voice: selectedVoice,
         triedVoices,
         quotaExhausted: allKeyModelsUnavailable && lastStatus === 429,
-        fallback: edgeFallbackVoice ? "edge-tts" : "google-tts",
-        edgeFallbackVoice,
         retryAfterSec,
         keyCount: candidates.length,
         triedKeys: attemptsLog,
@@ -5400,36 +5285,37 @@ export function createApiApp(): express.Express {
             console.info(
               `[tts] Trying client=${clientTag} voice=${voiceName} key=${candidate.source} model=${modelName} lang=${targetLocale}`
             );
-            const response = await client.models.generateContent({
-              model: modelName,
-              contents: [
-                {
-                  role: "user",
-                  parts: [
-                    {
-                      text: cleanText,
-                      speechMetadata: {
+            const interaction = await client.interactions.create(
+              {
+                model: modelName,
+                input: [
+                  {
+                    type: "text",
+                    text: cleanText,
+                    annotations: [
+                      {
+                        type: "speech_metadata",
                         style,
                       },
+                    ],
+                  },
+                ],
+                response_format: { type: "audio" },
+                generation_config: {
+                  speech_config: [
+                    {
+                      language: targetLocale,
+                      voice: voiceName,
                     },
                   ],
                 },
-              ],
-              config: {
-                abortSignal: serverAbortController.signal,
-                responseModalities: ["AUDIO"],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName },
-                  },
-                },
+                store: false,
               },
-            });
+              { signal: serverAbortController.signal, maxRetries: 0, timeout: GEMINI_TTS_CALL_TIMEOUT_MS }
+            );
 
-            const parts = response.candidates?.[0]?.content?.parts ?? [];
-            const audioPart = parts.find((p) => Boolean(p?.inlineData?.data));
-            const base64Audio = audioPart?.inlineData?.data;
-            const mimeType = audioPart?.inlineData?.mimeType || "audio/wav";
+            const base64Audio = interaction?.output_audio?.data;
+            const mimeType = interaction?.output_audio?.mime_type || "audio/wav";
 
             if (base64Audio) {
               const audioBuffer = Buffer.from(base64Audio, "base64");
@@ -5522,10 +5408,10 @@ export function createApiApp(): express.Express {
         if (!hasUsableKeyModel) {
           allKeyModelsUnavailable = true;
           console.info(
-            `[tts] All Gemini key/model slots unavailable (status=${lastStatus}) for lang=${targetLocale}; proceeding to fallback.`
+            `[tts] Gemini TTS quota/model unavailable (status=${lastStatus}) for lang=${targetLocale}.`
           );
         } else {
-          console.info(`[tts] Voice ${voiceName} failed for lang=${targetLocale}, trying next voice...`);
+          console.info(`[tts] Voice ${voiceName} unavailable for lang=${targetLocale} (status=${lastStatus}).`);
         }
       }
     }
@@ -5535,42 +5421,12 @@ export function createApiApp(): express.Express {
 
     if (clientAborted) return;
 
-    // Fallback order after Gemini voice Puck fails:
-    // 1. Microsoft Edge TTS: ar-SA-ZariyahNeural (Arabic) / en-US-AriaNeural (English)
-    // 2. Google/Android TTS (very last fallback)
-    const edgeFallbackVoice = pickEdgeFallbackVoice(targetLocale);
-    if (edgeFallbackVoice) {
-      console.info(
-        `[tts] Gemini voices exhausted for lang=${targetLocale}; trying Microsoft Edge TTS voice=${edgeFallbackVoice}...`
-      );
-      const edgeResult = await synthesizeWithEdgeTts(cleanText, edgeFallbackVoice, clientTag);
-      if (edgeResult.ok) {
-        if (!res.headersSent && !clientAborted) {
-          res.setHeader("Content-Type", edgeResult.mimeType);
-          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-          res.setHeader("Pragma", "no-cache");
-          res.setHeader("X-TTS-Cache", "disabled");
-          res.setHeader("X-TTS-Provider", "edge-tts");
-          res.setHeader("X-TTS-Model", "edge-tts");
-          res.setHeader("X-TTS-Voice", edgeFallbackVoice);
-          res.setHeader("X-TTS-Lang", targetLocale);
-          res.setHeader("X-TTS-Fallback-From", "gemini");
-          res.send(edgeResult.buffer);
-        }
-        return;
-      }
-      console.info(
-        `[tts] Microsoft Edge TTS fallback unavailable client=${clientTag} voice=${edgeFallbackVoice} lang=${targetLocale} status=${edgeResult.status}: ${edgeResult.error}`
-      );
-    }
-
-    // Fallback to Google/Android TTS only after Gemini voices and Edge TTS fail
+    // Return real Gemini TTS error directly (no Edge TTS / Zariyah / Google TTS fallback)
     const safeError = sanitizeServerErrorText(lastErrorMessage, "Gemini voice synthesis failed.");
-    console.info("[tts] ALL FALLBACKS EXHAUSTED (falling back to Google/Android TTS):", {
+    console.info("[tts] Returning upstream status:", {
       client: clientTag,
       lang: targetLocale,
-      triedVoices,
-      edgeFallbackTried: edgeFallbackVoice,
+      voice: selectedVoice,
       quotaExhausted: allKeyModelsUnavailable && lastStatus === 429,
       status: lastStatus,
       keyCount: candidates.length,
@@ -5584,9 +5440,7 @@ export function createApiApp(): express.Express {
         error: safeError,
         voice: selectedVoice,
         triedVoices,
-        edgeFallbackTried: edgeFallbackVoice,
         quotaExhausted: allKeyModelsUnavailable && lastStatus === 429,
-        fallback: "google-tts",
         retryAfterSec,
         keyCount: candidates.length,
         triedKeys: attemptsLog,

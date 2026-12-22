@@ -35,20 +35,19 @@ import kotlin.random.Random
  */
 class EgyptianTtsSpeaker(private val context: Context) {
     companion object {
-        const val DEFAULT_GEMINI_TTS_VOICE = "Puck"
+        const val DEFAULT_GEMINI_TTS_VOICE = "Aoede"
         const val DEFAULT_LANG_PREF = "auto"
         const val DEFAULT_PITCH = 1.0
         const val DEFAULT_RATE = 0.85
 
         private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
         private const val PREFS_NAME = "vexsa_tts_prefs"
-        private const val KEY_VOICE = "tts_voice_v9"
+        private const val KEY_VOICE = "tts_voice_v10"
         private const val KEY_LANG = "tts_lang"
 
         private val ALLOWED_VOICES = mapOf(
-            "puck" to "Puck",
-            "leda" to "Leda",
             "aoede" to "Aoede",
+            "leda" to "Leda",
             "zephyr" to "Zephyr",
             "callirrhoe" to "Callirrhoe",
             "kore" to "Kore"
@@ -487,22 +486,13 @@ class EgyptianTtsSpeaker(private val context: Context) {
     var onErrorCallback: ((String) -> Unit)? = null
 
     fun speakFallbackOnly(text: String, langOverride: String? = null, onComplete: (() -> Unit)? = null): Boolean {
-        val clean = sanitizeForSpeech(text)
-        if (clean.isEmpty()) {
-            mainHandler.post { onComplete?.invoke() }
-            return false
+        val msg = "Local Android Google TTS fallback is disabled. Only Gemini /api/tts is allowed."
+        Log.w("VexsaTTS", msg)
+        mainHandler.post {
+            onErrorCallback?.invoke(msg)
+            onComplete?.invoke()
         }
-        val myGen = playGeneration.incrementAndGet()
-        stopActivePlaybackOnly()
-        ensureSpeakerVolumeAudible()
-        val baseLang = if (!langOverride.isNullOrBlank()) {
-            normalizeLangPref(langOverride)
-        } else {
-            resolveSpeechLocale(context)
-        }
-        val targetLang = detectLocaleForText(clean, if (baseLang == "auto") resolveSpeechLocale(context) else baseLang)
-        speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
-        return true
+        return false
     }
 
     private fun sanitizeForSpeech(text: String): String {
@@ -548,13 +538,23 @@ class EgyptianTtsSpeaker(private val context: Context) {
             if (audioFile != null && audioFile.length() > 44L) {
                 playWavFile(audioFile, myGen, onComplete) {
                     if (myGen == playGeneration.get()) {
-                        Log.w("VexsaTTS", "Audio decode failed, falling back silently to Android Google TTS")
-                        speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
+                        val errMsg = "Gemini TTS audio playback/decode failed."
+                        Log.w("VexsaTTS", errMsg)
+                        mainHandler.post {
+                            onErrorCallback?.invoke(errMsg)
+                            onComplete?.invoke()
+                        }
                     }
                 }
             } else {
-                Log.w("VexsaTTS", "Server TTS unavailable ($lastHttpStatus: $lastErrorDetail), falling back silently to Google TTS")
-                speakViaGoogleFallback(clean, targetLang, myGen, onComplete)
+                val errMsg = lastErrorDetail.ifBlank {
+                    "Gemini TTS unavailable (HTTP $lastHttpStatus)."
+                }
+                Log.w("VexsaTTS", "Server /api/tts failed ($lastHttpStatus): $errMsg")
+                mainHandler.post {
+                    onErrorCallback?.invoke(errMsg)
+                    onComplete?.invoke()
+                }
             }
         }
     }
@@ -659,14 +659,11 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
             val returnedVoice = conn.getHeaderField("X-TTS-Voice")?.trim()
             val validVoices = setOf(
-                "puck",
-                "leda",
                 "aoede",
+                "leda",
                 "zephyr",
                 "callirrhoe",
-                "kore",
-                "ar-sa-zariyahneural",
-                "en-us-arianeural"
+                "kore"
             )
             if (!returnedVoice.isNullOrEmpty() && !returnedVoice.equals(DEFAULT_GEMINI_TTS_VOICE, ignoreCase = true) && returnedVoice.lowercase(Locale.ROOT) !in validVoices) {
                 return null

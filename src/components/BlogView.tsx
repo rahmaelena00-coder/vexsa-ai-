@@ -78,13 +78,18 @@ const LazyBlogCard: React.FC<LazyBlogCardProps> = React.memo(
               </div>
 
               <h2 className="font-display text-xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF] text-balance leading-snug">
-                <button
-                  type="button"
-                  onClick={() => onSelect(post.slug)}
+                <a
+                  href={`/blog/${encodeURIComponent(post.slug)}`}
+                  onClick={(e) => {
+                    if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                      e.preventDefault();
+                      onSelect(post.slug);
+                    }
+                  }}
                   className="text-left hover:underline cursor-pointer"
                 >
                   {post.title}
-                </button>
+                </a>
               </h2>
 
               <p className="w-muted text-sm leading-relaxed line-clamp-3">
@@ -92,14 +97,19 @@ const LazyBlogCard: React.FC<LazyBlogCardProps> = React.memo(
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onSelect(post.slug)}
+            <a
+              href={`/blog/${encodeURIComponent(post.slug)}`}
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                  e.preventDefault();
+                  onSelect(post.slug);
+                }
+              }}
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#000000] dark:text-[#FFFFFF] hover:underline cursor-pointer w-fit py-1"
             >
               <span>Read full post</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
-            </button>
+            </a>
           </>
         ) : (
           <div className="space-y-3" aria-hidden="true">
@@ -154,6 +164,13 @@ export const BlogView: React.FC<BlogViewProps> = ({
     currentIdx >= 0 && currentIdx < BLOG_POSTS.length - 1
       ? BLOG_POSTS[currentIdx + 1]
       : null;
+  const relatedPosts =
+    currentIdx >= 0
+      ? [
+          BLOG_POSTS[(currentIdx + 1) % BLOG_POSTS.length],
+          BLOG_POSTS[(currentIdx + 2) % BLOG_POSTS.length],
+        ]
+      : [];
 
   const startIndex = (currentPage - 1) * POSTS_PER_PAGE;
   const paginatedPosts = useMemo(
@@ -185,14 +202,19 @@ export const BlogView: React.FC<BlogViewProps> = ({
             </button>
 
             {selectedPost && (
-              <button
-                type="button"
-                onClick={() => onSelectPost(null)}
+              <a
+                href="/blog"
+                onClick={(e) => {
+                  if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                    e.preventDefault();
+                    onSelectPost(null);
+                  }
+                }}
                 className="w-btn-secondary inline-flex items-center gap-1.5 rounded-full text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap min-h-[38px] px-3"
               >
                 <ArrowLeft className="w-4 h-4 shrink-0" />
                 <span>Blog Menu</span>
-              </button>
+              </a>
             )}
           </div>
 
@@ -278,10 +300,15 @@ export const BlogView: React.FC<BlogViewProps> = ({
                   {BLOG_POSTS.map((post) => {
                     const isActive = post.slug === selectedPost.slug;
                     return (
-                      <button
+                      <a
                         key={post.slug}
-                        type="button"
-                        onClick={() => onSelectPost(post.slug)}
+                        href={`/blog/${encodeURIComponent(post.slug)}`}
+                        onClick={(e) => {
+                          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                            e.preventDefault();
+                            onSelectPost(post.slug);
+                          }
+                        }}
                         className={`w-full text-left flex items-start gap-2.5 rounded-xl px-3 py-2 text-xs cursor-pointer ${
                           isActive
                             ? "w-btn-primary font-semibold"
@@ -292,7 +319,7 @@ export const BlogView: React.FC<BlogViewProps> = ({
                           {String(post.number).padStart(2, "0")}.
                         </span>
                         <span className="leading-snug">{post.title}</span>
-                      </button>
+                      </a>
                     );
                   })}
                 </nav>
@@ -392,10 +419,15 @@ export const BlogView: React.FC<BlogViewProps> = ({
                 {/* Previous / Next Post Navigation */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {prevPost ? (
-                    <button
-                      type="button"
-                      onClick={() => onSelectPost(prevPost.slug)}
-                      className="w-card rounded-2xl border hover:border-[#000000] dark:hover:border-[#FFFFFF] p-4 text-left cursor-pointer space-y-1.5"
+                    <a
+                      href={`/blog/${encodeURIComponent(prevPost.slug)}`}
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                          e.preventDefault();
+                          onSelectPost(prevPost.slug);
+                        }
+                      }}
+                      className="w-card rounded-2xl border hover:border-[#000000] dark:hover:border-[#FFFFFF] p-4 text-left cursor-pointer space-y-1.5 block"
                     >
                       <div className="w-muted inline-flex items-center gap-1.5 text-xs font-medium">
                         <ArrowLeft className="w-3.5 h-3.5" />
@@ -404,16 +436,21 @@ export const BlogView: React.FC<BlogViewProps> = ({
                       <div className="text-sm font-bold text-[#000000] dark:text-[#FFFFFF] line-clamp-2">
                         {prevPost.title}
                       </div>
-                    </button>
+                    </a>
                   ) : (
                     <div />
                   )}
 
                   {nextPost && (
-                    <button
-                      type="button"
-                      onClick={() => onSelectPost(nextPost.slug)}
-                      className="w-card rounded-2xl border hover:border-[#000000] dark:hover:border-[#FFFFFF] p-4 text-left sm:text-right cursor-pointer space-y-1.5"
+                    <a
+                      href={`/blog/${encodeURIComponent(nextPost.slug)}`}
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                          e.preventDefault();
+                          onSelectPost(nextPost.slug);
+                        }
+                      }}
+                      className="w-card rounded-2xl border hover:border-[#000000] dark:hover:border-[#FFFFFF] p-4 text-left sm:text-right cursor-pointer space-y-1.5 block"
                     >
                       <div className="w-muted inline-flex items-center gap-1.5 text-xs font-medium sm:justify-end w-full">
                         <span>Next Post</span>
@@ -422,27 +459,71 @@ export const BlogView: React.FC<BlogViewProps> = ({
                       <div className="text-sm font-bold text-[#000000] dark:text-[#FFFFFF] line-clamp-2">
                         {nextPost.title}
                       </div>
-                    </button>
+                    </a>
                   )}
                 </div>
 
+                {/* Related Articles (2 other articles) */}
+                {relatedPosts.length > 0 && (
+                  <section aria-labelledby="blog-related-articles-heading" className="mt-8 space-y-4">
+                    <h2
+                      id="blog-related-articles-heading"
+                      className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#000000] dark:text-[#FFFFFF]"
+                    >
+                      Related Articles
+                    </h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {relatedPosts.map((rel) => (
+                        <a
+                          key={rel.slug}
+                          href={`/blog/${encodeURIComponent(rel.slug)}`}
+                          onClick={(e) => {
+                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                              e.preventDefault();
+                              onSelectPost(rel.slug);
+                            }
+                          }}
+                          className="w-card rounded-2xl border hover:border-[#000000] dark:hover:border-[#FFFFFF] p-4 text-left cursor-pointer space-y-1.5 block"
+                        >
+                          <div className="w-muted text-xs font-medium tabular-nums">
+                            Post {String(rel.number).padStart(2, "0")} · {rel.readTime}
+                          </div>
+                          <div className="text-sm font-bold text-[#000000] dark:text-[#FFFFFF] line-clamp-2">
+                            {rel.title}
+                          </div>
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
                 <div className="mt-8 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={onBackHome}
+                  <a
+                    href="/"
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                        e.preventDefault();
+                        onBackHome();
+                      }
+                    }}
                     className="w-btn-primary inline-flex items-center justify-center gap-2.5 rounded-2xl font-bold text-base px-7 py-3.5 min-h-[52px] cursor-pointer whitespace-nowrap"
                   >
                     <span>Chat with Vexsa AI Now</span>
                     <ArrowRight className="w-5 h-5 shrink-0" />
-                  </button>
+                  </a>
 
-                  <button
-                    type="button"
-                    onClick={() => onSelectPost(null)}
+                  <a
+                    href="/blog"
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                        e.preventDefault();
+                        onSelectPost(null);
+                      }
+                    }}
                     className="w-btn-secondary inline-flex items-center justify-center gap-2 rounded-2xl font-semibold text-sm sm:text-base px-6 py-3.5 min-h-[52px] cursor-pointer whitespace-nowrap"
                   >
                     <span>All {BLOG_POSTS.length} Posts</span>
-                  </button>
+                  </a>
                 </div>
               </article>
 
@@ -465,10 +546,15 @@ export const BlogView: React.FC<BlogViewProps> = ({
                     {BLOG_POSTS.map((post) => {
                       const isActive = post.slug === selectedPost.slug;
                       return (
-                        <button
+                        <a
                           key={post.slug}
-                          type="button"
-                          onClick={() => onSelectPost(post.slug)}
+                          href={`/blog/${encodeURIComponent(post.slug)}`}
+                          onClick={(e) => {
+                            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+                              e.preventDefault();
+                              onSelectPost(post.slug);
+                            }
+                          }}
                           className={`w-full text-left flex items-start gap-2.5 rounded-xl px-3 py-2 text-xs cursor-pointer ${
                             isActive
                               ? "w-btn-primary font-semibold"
@@ -479,7 +565,7 @@ export const BlogView: React.FC<BlogViewProps> = ({
                             {String(post.number).padStart(2, "0")}.
                           </span>
                           <span className="leading-snug">{post.title}</span>
-                        </button>
+                        </a>
                       );
                     })}
                   </div>

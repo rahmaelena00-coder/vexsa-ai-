@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
   Images,
   Loader2,
   LogOut,
@@ -11,6 +12,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { BLOG_POSTS } from "./data/blogPosts";
 import {
   ChatMode,
   Conversation,
@@ -1436,11 +1438,28 @@ export default function App() {
 
   // Sync HTML lang, dir, and document title cleanly before paint
   useLayoutEffect(() => {
+    if (activePage === "about") {
+      document.documentElement.lang = "en";
+      document.documentElement.dir = "ltr";
+      document.title = "About Vexsa AI — Your Smart Friend & AI Assistant";
+      return;
+    }
+    if (activePage === "blog") {
+      document.documentElement.lang = "en";
+      document.documentElement.dir = "ltr";
+      const matchedPost = blogSlug
+        ? BLOG_POSTS.find((p) => p.slug === blogSlug)
+        : null;
+      document.title = matchedPost
+        ? `${matchedPost.title} — Vexsa AI Blog`
+        : "Vexsa AI Blog — 30 Practical Guides on English, Study & AI";
+      return;
+    }
     document.documentElement.lang = language;
     document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
     const localizedStrings = UI_TRANSLATIONS[language];
     document.title = `${localizedStrings.welcomeTitle} — ${localizedStrings.brandTagline}`;
-  }, [language]);
+  }, [language, activePage, blogSlug]);
 
   // Ensure no legacy conversations remain in localStorage
   useEffect(() => {
@@ -1585,7 +1604,7 @@ export default function App() {
       try {
         speak(clean, {
           lang: targetLocale,
-          voice: selectedVoiceRef.current || "Puck",
+          voice: selectedVoiceRef.current || "Aoede",
           userText: userPromptText,
           pitch: ROBOT_VOICE_PITCH,
           rate: ROBOT_VOICE_RATE,
@@ -4206,6 +4225,15 @@ export default function App() {
                   <Volume2 className="w-4 h-4 shrink-0" />
                 )}
               </button>
+              <a
+                href="/blog"
+                aria-label={t.blog}
+                title={t.blog}
+                className="w-btn-secondary inline-flex items-center justify-center gap-1 rounded-full font-bold text-xs w-8 h-8 min-[375px]:w-9 min-[375px]:h-9 sm:w-auto sm:px-3 sm:h-10 cursor-pointer whitespace-nowrap shrink-0 transition-colors touch-manipulation"
+              >
+                <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="hidden sm:inline">{t.blog}</span>
+              </a>
               <ThemeToggleButton
                 theme={theme}
                 preference={themePreference}
@@ -4281,20 +4309,18 @@ export default function App() {
               </div>
 
               <footer className="mt-4 w-full max-w-none flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs w-muted">
-                <button
-                  type="button"
-                  onClick={openAboutPage}
+                <a
+                  href="/about"
                   className="hover:underline underline-offset-4 cursor-pointer py-1"
                 >
                   {t.aboutUs}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openBlogPage(null)}
+                </a>
+                <a
+                  href="/blog"
                   className="hover:underline underline-offset-4 cursor-pointer py-1"
                 >
                   {t.blog}
-                </button>
+                </a>
                 <button
                   type="button"
                   onClick={openPrivacyPage}

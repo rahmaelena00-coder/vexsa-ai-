@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp,
+  BookOpen,
   ChevronDown,
   Eye,
   EyeOff,
@@ -337,8 +338,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
             </span>
           </div>
 
-          {/* Top-Right: Theme Toggle + Download Vexsa App + Login Button */}
+          {/* Top-Right: Blog + Theme Toggle + Download Vexsa App + Login Button */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <a
+              href="/blog"
+              aria-label={t.blog}
+              className="w-btn-secondary inline-flex items-center justify-center gap-1 rounded-full font-bold text-[10px] sm:text-sm px-2.5 sm:px-3.5 min-h-[34px] sm:min-h-[38px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              <BookOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+              <span>{t.blog}</span>
+            </a>
             {onToggleTheme && (
               <ThemeToggleButton
                 theme={theme}
@@ -724,11 +733,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
       </main>
 
-      {onOpenDisclaimer && (
-        <footer
-          dir={isRtl ? "rtl" : "ltr"}
-          className="relative z-10 w-full py-3 px-4 text-center pb-safe"
+      <footer
+        dir={isRtl ? "rtl" : "ltr"}
+        className="relative z-10 w-full py-3 px-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pb-safe"
+      >
+        <a
+          href="/blog"
+          className="w-muted text-xs font-medium hover:underline underline-offset-4"
         >
+          {t.blog}
+        </a>
+        <a
+          href="/about"
+          className="w-muted text-xs font-medium hover:underline underline-offset-4"
+        >
+          {t.aboutUs}
+        </a>
+        {onOpenDisclaimer && (
           <button
             type="button"
             onClick={onOpenDisclaimer}
@@ -736,8 +757,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
           >
             {t.disclaimer}
           </button>
-        </footer>
-      )}
+        )}
+      </footer>
     </div>
   );
 };
