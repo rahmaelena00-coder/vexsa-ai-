@@ -4,4 +4,4 @@ Disallow: /admin
 Disallow: /admin-haya
 Disallow: /api/
 
-Sitemap: https://vexsaai.com/sitemap.xml
+Sitemap: https://www.vexsaai.com/sitemap.xml

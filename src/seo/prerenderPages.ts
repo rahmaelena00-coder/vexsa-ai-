@@ -1,6 +1,6 @@
 import { BLOG_POSTS, type BlogPost } from "../data/blogPosts.ts";
 
-export const SITE_ORIGIN = "https://vexsaai.com";
+export const SITE_ORIGIN = "https://www.vexsaai.com";
 export const SITE_NAME = "Vexsa AI";
 export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/vexsa-icon.png`;
 export const SITEMAP_LASTMOD = "2026-12-22";
