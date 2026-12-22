@@ -1604,7 +1604,7 @@ export default function App() {
       try {
         speak(clean, {
           lang: targetLocale,
-          voice: selectedVoiceRef.current || "Aoede",
+          voice: selectedVoiceRef.current || "Callirrhoe",
           userText: userPromptText,
           pitch: ROBOT_VOICE_PITCH,
           rate: ROBOT_VOICE_RATE,
@@ -4837,7 +4837,7 @@ export default function App() {
           role="alertdialog"
           aria-live="assertive"
           aria-label={t.playVoiceAria}
-          className="fixed bottom-24 inset-x-3 sm:inset-x-auto sm:end-5 sm:max-w-md z-50 w-surface border border-red-500/40 bg-[#ffffff] dark:bg-[#141418] text-[var(--w-text)] rounded-2xl shadow-xl p-3.5 flex items-start gap-3"
+          className="fixed bottom-24 inset-x-3 sm:inset-x-auto sm:end-5 sm:max-w-md z-[10050] w-surface border border-red-500/40 bg-[#ffffff] dark:bg-[#141418] text-[var(--w-text)] rounded-2xl shadow-xl p-3.5 flex items-start gap-3"
         >
           <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0 text-xs sm:text-sm leading-snug">

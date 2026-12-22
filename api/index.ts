@@ -12,14 +12,14 @@ const GEMINI_TTS_MODELS = [
   "gemini-3.8-flash-tts",
 ] as const;
 const GEMINI_TTS_VOICE_FALLBACK_ORDER = [
-  "Aoede",
+  "Callirrhoe",
 ] as const;
 const GEMINI_TTS_DEFAULT_VOICE = GEMINI_TTS_VOICE_FALLBACK_ORDER[0];
 const ALLOWED_TTS_VOICES = new Set<string>([
+  "Callirrhoe",
   "Aoede",
   "Leda",
   "Zephyr",
-  "Callirrhoe",
   "Kore",
 ]);
 const TTS_VOICE_CANONICAL_MAP = new Map<string, string>(
@@ -39,11 +39,11 @@ const GEMINI_TTS_TIMEOUT_COOLDOWN_MS = 15 * 1000;
 const GEMINI_TTS_CALL_TIMEOUT_MS = 12_000;
 const GEMINI_TTS_OVERALL_BUDGET_MS = 18_000;
 const GEMINI_TTS_SAMPLE_RATE = 24000;
-const AOEDE_DAILY_LIMIT_PER_USER = Math.max(
+const TTS_DAILY_LIMIT_PER_USER = Math.max(
   1,
-  Math.min(10, Number(process.env.AOEDE_DAILY_LIMIT || 5) || 5)
+  Math.min(10, Number(process.env.TTS_DAILY_LIMIT || 5) || 5)
 );
-const aoedeDailyUsage = new Map<string, { dateKey: string; count: number }>();
+const ttsDailyUsage = new Map<string, { dateKey: string; count: number }>();
 
 const geminiTtsQuotaCooldownUntil = new Map<string, number>();
 const geminiTtsLastQuotaError = new Map<string, string>();
@@ -62,31 +62,31 @@ function getTtsUserKey(req: express.Request): string {
   return `ip:${ip}`;
 }
 
-function checkAndConsumeAoedeQuota(req: express.Request): {
+function checkAndConsumeTtsQuota(req: express.Request): {
   allowed: boolean;
   remaining: number;
   limit: number;
 } {
   const userKey = getTtsUserKey(req);
   const dateKey = new Date().toISOString().slice(0, 10);
-  const existing = aoedeDailyUsage.get(userKey);
+  const existing = ttsDailyUsage.get(userKey);
   const currentCount = existing && existing.dateKey === dateKey ? existing.count : 0;
-  if (currentCount >= AOEDE_DAILY_LIMIT_PER_USER) {
-    return { allowed: false, remaining: 0, limit: AOEDE_DAILY_LIMIT_PER_USER };
+  if (currentCount >= TTS_DAILY_LIMIT_PER_USER) {
+    return { allowed: false, remaining: 0, limit: TTS_DAILY_LIMIT_PER_USER };
   }
   const nextCount = currentCount + 1;
-  aoedeDailyUsage.set(userKey, { dateKey, count: nextCount });
-  if (aoedeDailyUsage.size > 2000) {
-    for (const [k, entry] of aoedeDailyUsage.entries()) {
+  ttsDailyUsage.set(userKey, { dateKey, count: nextCount });
+  if (ttsDailyUsage.size > 2000) {
+    for (const [k, entry] of ttsDailyUsage.entries()) {
       if (entry.dateKey !== dateKey) {
-        aoedeDailyUsage.delete(k);
+        ttsDailyUsage.delete(k);
       }
     }
   }
   return {
     allowed: true,
-    remaining: Math.max(0, AOEDE_DAILY_LIMIT_PER_USER - nextCount),
-    limit: AOEDE_DAILY_LIMIT_PER_USER,
+    remaining: Math.max(0, TTS_DAILY_LIMIT_PER_USER - nextCount),
+    limit: TTS_DAILY_LIMIT_PER_USER,
   };
 }
 

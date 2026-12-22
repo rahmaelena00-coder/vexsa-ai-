@@ -1,11 +1,11 @@
 import { GoogleGenAI } from "@google/genai";
 
-const DEFAULT_VOICE = "Aoede";
+const DEFAULT_VOICE = "Callirrhoe";
 const ALLOWED_VOICES = {
+  callirrhoe: "Callirrhoe",
   aoede: "Aoede",
   leda: "Leda",
   zephyr: "Zephyr",
-  callirrhoe: "Callirrhoe",
   kore: "Kore",
 };
 

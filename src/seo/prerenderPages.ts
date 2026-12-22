@@ -1,4 +1,4 @@
-import { BLOG_POSTS, BlogPost } from "../data/blogPosts.ts";
+import { BLOG_POSTS, type BlogPost } from "../data/blogPosts.ts";
 
 export const SITE_ORIGIN = "https://vexsaai.com";
 export const SITE_NAME = "Vexsa AI";

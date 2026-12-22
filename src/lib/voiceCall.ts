@@ -48,7 +48,7 @@ export type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecogni
 
 export type VoiceOrbMood = "idle" | "listening" | "thinking" | "speaking";
 
-export const DEFAULT_GEMINI_VOICE = "Aoede";
+export const DEFAULT_GEMINI_VOICE = "Callirrhoe";
 export const FIXED_MULTILINGUAL_VOICE = DEFAULT_GEMINI_VOICE;
 export const VOICE_PITCH = 1.0;
 export const VOICE_RATE = 0.85;
@@ -67,10 +67,10 @@ export interface GeminiVoiceOption {
 }
 
 export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = [
-  { id: "Aoede", label: "Aoede (Default)" },
+  { id: "Callirrhoe", label: "Callirrhoe (Default)" },
+  { id: "Aoede", label: "Aoede" },
   { id: "Leda", label: "Leda" },
   { id: "Zephyr", label: "Zephyr" },
-  { id: "Callirrhoe", label: "Callirrhoe" },
   { id: "Kore", label: "Kore" },
 ];
 
@@ -119,10 +119,10 @@ export const MAX_TTS_CHARS = 3000;
 const TTS_TIMEOUT_MS = 20000;
 const MAX_CLIENT_CLIP_CACHE = 6;
 const ACCEPTED_FEMALE_GEMINI_VOICES = new Set([
+  "callirrhoe",
   "aoede",
   "leda",
   "zephyr",
-  "callirrhoe",
   "kore",
 ]);
 
@@ -162,10 +162,10 @@ export function formatVoiceDisplayLabel(
 ): string {
   const v = (rawVoice || "").trim();
   const lower = v.toLowerCase();
+  if (lower === "callirrhoe") return "Callirrhoe";
   if (lower === "aoede") return "Aoede";
   if (lower === "leda") return "Leda";
   if (lower === "zephyr") return "Zephyr";
-  if (lower === "callirrhoe") return "Callirrhoe";
   if (lower === "kore") return "Kore";
   return v || DEFAULT_GEMINI_VOICE;
 }
@@ -2550,7 +2550,7 @@ async function streamSulafatSentenceAndPlay(
 }
 
 /**
- * Speaks Vexsa's latest reply using Google Gemini TTS female voice "Aoede" (default) via /api/tts ONLY.
+ * Speaks Vexsa's latest reply using Google Gemini TTS female voice "Callirrhoe" (default) via /api/tts ONLY.
  * No silent Zariyah, Microsoft Edge TTS, or Google/Android TTS fallback.
  * If /api/tts fails, reports the real error via options.onError.
  */
@@ -2754,7 +2754,7 @@ export function speakWithRobotVoice(
 }
 
 /**
- * Primary speech entry point defaulting to Google Gemini TTS female voice "Aoede".
+ * Primary speech entry point defaulting to Google Gemini TTS female voice "Callirrhoe".
  */
 export function speak(text: string, options: RobotSpeechOptions = {}): void {
   speakWithRobotVoice(text, {
@@ -2764,7 +2764,7 @@ export function speak(text: string, options: RobotSpeechOptions = {}): void {
 }
 
 /**
- * Speaks Vexsa's reply using Google Gemini TTS female voice "Aoede" (default) via /api/tts ONLY.
+ * Speaks Vexsa's reply using Google Gemini TTS female voice "Callirrhoe" (default) via /api/tts ONLY.
  */
 export function speakWithSulafat(
   text: string,

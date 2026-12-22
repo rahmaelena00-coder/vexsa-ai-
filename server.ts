@@ -5,7 +5,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import app, { createApiApp, getImageKeyCandidates } from "./api/index.ts";
-import { BLOG_POSTS, BlogPost } from "./src/data/blogPosts.ts";
+import { BLOG_POSTS, type BlogPost } from "./src/data/blogPosts.ts";
 import {
   build404PageHtml,
   buildAboutPageHtml,

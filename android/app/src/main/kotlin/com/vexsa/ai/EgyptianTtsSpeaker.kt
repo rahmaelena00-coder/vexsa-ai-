@@ -30,12 +30,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /**
- * Server-backed TTS speaker defaulting to Microsoft Azure Neural Egyptian Arabic "ar-EG-SalmaNeural",
- * supporting Shakir (ar-EG-ShakirNeural) and optional Aoede (Gemini), with silent fallback to Android Google TTS.
+ * Server-backed TTS speaker defaulting to Gemini TTS female voice "Callirrhoe" via /api/tts ONLY.
  */
 class EgyptianTtsSpeaker(private val context: Context) {
     companion object {
-        const val DEFAULT_GEMINI_TTS_VOICE = "Aoede"
+        const val DEFAULT_GEMINI_TTS_VOICE = "Callirrhoe"
         const val DEFAULT_LANG_PREF = "auto"
         const val DEFAULT_PITCH = 1.0
         const val DEFAULT_RATE = 0.85
@@ -46,10 +45,10 @@ class EgyptianTtsSpeaker(private val context: Context) {
         private const val KEY_LANG = "tts_lang"
 
         private val ALLOWED_VOICES = mapOf(
+            "callirrhoe" to "Callirrhoe",
             "aoede" to "Aoede",
             "leda" to "Leda",
             "zephyr" to "Zephyr",
-            "callirrhoe" to "Callirrhoe",
             "kore" to "Kore"
         )
 
@@ -659,10 +658,10 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
             val returnedVoice = conn.getHeaderField("X-TTS-Voice")?.trim()
             val validVoices = setOf(
+                "callirrhoe",
                 "aoede",
                 "leda",
                 "zephyr",
-                "callirrhoe",
                 "kore"
             )
             if (!returnedVoice.isNullOrEmpty() && !returnedVoice.equals(DEFAULT_GEMINI_TTS_VOICE, ignoreCase = true) && returnedVoice.lowercase(Locale.ROOT) !in validVoices) {
