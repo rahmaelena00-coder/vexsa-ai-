@@ -3,10 +3,6 @@ import { GoogleGenAI } from "@google/genai";
 const DEFAULT_VOICE = "Callirrhoe";
 const ALLOWED_VOICES = {
   callirrhoe: "Callirrhoe",
-  aoede: "Aoede",
-  leda: "Leda",
-  zephyr: "Zephyr",
-  kore: "Kore",
 };
 
 const TTS_MODELS = [
@@ -148,7 +144,7 @@ function resolveTargetLocale(rawLang, text) {
     if (/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/i.test(hint)) return hint;
   }
 
-  return "ar-EG";
+  return "en-US";
 }
 
 function sanitizeText(rawText) {
@@ -204,8 +200,7 @@ export default async function handler(req, res) {
     : typeof body.language === "string"
       ? body.language
       : "";
-  const requestedVoice = typeof body.voice === "string" ? body.voice.trim() : "";
-  const voiceName = ALLOWED_VOICES[requestedVoice.toLowerCase()] || DEFAULT_VOICE;
+  const voiceName = ALLOWED_VOICES.callirrhoe || DEFAULT_VOICE;
 
   if (!text) {
     return res.status(400).json({ error: "Missing text for speech synthesis." });

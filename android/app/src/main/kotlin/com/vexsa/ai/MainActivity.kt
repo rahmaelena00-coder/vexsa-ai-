@@ -258,20 +258,22 @@ class MainActivity : AppCompatActivity() {
                     """
                     (function(){
                       try {
+                        localStorage.removeItem('vexsa_tts_voice');
+                        localStorage.removeItem('tts_voice');
+                        localStorage.removeItem('vexsa_tts_voice_v1');
+                        localStorage.removeItem('vexsa_tts_voice_v2');
+                        localStorage.removeItem('vexsa_tts_voice_v3');
+                        localStorage.removeItem('vexsa_tts_voice_v4');
+                        localStorage.removeItem('vexsa_tts_voice_v5');
+                        localStorage.removeItem('vexsa_tts_voice_v6');
+                        localStorage.removeItem('vexsa_tts_voice_v7');
+                        localStorage.removeItem('vexsa_tts_voice_v8');
+                        localStorage.removeItem('vexsa_tts_voice_v9');
+                        localStorage.removeItem('vexsa_selected_voice_uri_v1');
+                        localStorage.setItem('vexsa_tts_voice_v10', 'Callirrhoe');
                         var v = String($targetApkVersion);
                         if (localStorage.getItem('vexsa_apk_cache_ver') !== v) {
                           localStorage.setItem('vexsa_apk_cache_ver', v);
-                          localStorage.removeItem('vexsa_tts_voice_v1');
-                          localStorage.removeItem('vexsa_tts_voice_v2');
-                          localStorage.removeItem('vexsa_tts_voice_v3');
-                          localStorage.removeItem('vexsa_tts_voice_v4');
-                          localStorage.removeItem('vexsa_tts_voice_v5');
-                          localStorage.removeItem('vexsa_tts_voice_v6');
-                          localStorage.removeItem('vexsa_tts_voice_v7');
-                          localStorage.removeItem('vexsa_tts_voice_v8');
-                          localStorage.removeItem('vexsa_tts_voice_v9');
-                          localStorage.removeItem('vexsa_selected_voice_uri_v1');
-                          localStorage.setItem('vexsa_tts_voice_v10', 'Callirrhoe');
                           var tasks = [];
                           if (window.caches && caches.keys) {
                             tasks.push(caches.keys().then(function(keys){
@@ -536,8 +538,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun setVoiceSettings(voice: String, lang: String) {
-            EgyptianTtsSpeaker.saveVoiceSettings(this@MainActivity, voice, lang)
+        fun setVoiceSettings(_voice: String, lang: String) {
+            EgyptianTtsSpeaker.saveVoiceSettings(this@MainActivity, EgyptianTtsSpeaker.DEFAULT_GEMINI_TTS_VOICE, lang)
         }
     }
 }

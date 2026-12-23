@@ -65,17 +65,17 @@ import { loadVexsaMemory, recordVexsaMemoryTurn } from "./lib/vexsaMemory";
 import { getBestAudioMimeType } from "./lib/recordingsStore";
 import {
   BrowserSpeechRecognition,
+  DEFAULT_GEMINI_VOICE,
   detectUserMessageSpeechLocale,
+  enforceLockedCallirrhoeVoiceStorage,
   getSpeechRecognitionConstructor,
   getVoiceLanguagePromptLabel,
   installGlobalAudioUnlock,
   loadSpeechLanguagePreference,
-  loadVoicePreference,
   resolveSpeechRecognitionLocale,
   ROBOT_VOICE_PITCH,
   ROBOT_VOICE_RATE,
   saveSpeechLanguagePreference,
-  saveVoicePreference,
   speak,
   SpeechLanguagePref,
   stopSpeaking,
@@ -723,14 +723,9 @@ export default function App() {
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState<boolean>(() =>
     loadVoiceReplyEnabled()
   );
-  const [selectedVoice, setSelectedVoice] = useState<string>(() =>
-    loadVoicePreference()
-  );
   const [speechLangPref, setSpeechLangPref] = useState<SpeechLanguagePref>(() =>
     loadSpeechLanguagePreference()
   );
-  const selectedVoiceRef = useRef(selectedVoice);
-  selectedVoiceRef.current = selectedVoice;
   const [speechBlocked, setSpeechBlocked] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const lastUserPromptForSpeechRef = useRef<string>("");
@@ -942,6 +937,7 @@ export default function App() {
         const trimmedFinal = finalText.trim();
         if (trimmedFinal && !handledFinal) {
           handledFinal = true;
+          callListeningLocaleRef.current = detectUserMessageSpeechLocale(trimmedFinal, trimmedFinal);
           sendingVoiceTurnRef.current = true;
           stopCallRecognition();
           setCallTranscript("");
@@ -1604,7 +1600,7 @@ export default function App() {
       try {
         speak(clean, {
           lang: targetLocale,
-          voice: selectedVoiceRef.current || "Callirrhoe",
+          voice: DEFAULT_GEMINI_VOICE,
           userText: userPromptText,
           pitch: ROBOT_VOICE_PITCH,
           rate: ROBOT_VOICE_RATE,
@@ -1676,17 +1672,6 @@ export default function App() {
   );
   speakFromRobotFaceRef.current = speakFromRobotFace;
 
-  const handleSelectVoice = useCallback((nextVoice: string) => {
-    saveVoicePreference(nextVoice);
-    const saved = loadVoicePreference();
-    selectedVoiceRef.current = saved;
-    setSelectedVoice(saved);
-    const nativeBridge = (window as unknown as {
-      VexsaAndroid?: { setVoiceSettings?: (voice: string, lang: string) => void };
-    }).VexsaAndroid;
-    nativeBridge?.setVoiceSettings?.(saved, loadSpeechLanguagePreference());
-  }, []);
-
   const handleSelectSpeechLangPref = useCallback((nextLang: SpeechLanguagePref) => {
     saveSpeechLanguagePreference(nextLang);
     setSpeechLangPref(nextLang);
@@ -1714,17 +1699,19 @@ export default function App() {
     const nativeBridge = (window as unknown as {
       VexsaAndroid?: { setVoiceSettings?: (voice: string, lang: string) => void };
     }).VexsaAndroid;
-    nativeBridge?.setVoiceSettings?.(selectedVoiceRef.current, nextLang);
+    nativeBridge?.setVoiceSettings?.(DEFAULT_GEMINI_VOICE, nextLang);
   }, []);
 
   useEffect(() => {
+    enforceLockedCallirrhoeVoiceStorage();
     const nativeBridge = (window as unknown as {
       VexsaAndroid?: { setVoiceSettings?: (voice: string, lang: string) => void };
     }).VexsaAndroid;
-    nativeBridge?.setVoiceSettings?.(selectedVoice, speechLangPref);
-  }, [selectedVoice, speechLangPref]);
+    nativeBridge?.setVoiceSettings?.(DEFAULT_GEMINI_VOICE, speechLangPref);
+  }, [speechLangPref]);
 
   useEffect(() => {
+    enforceLockedCallirrhoeVoiceStorage();
     const win = window as unknown as {
       __vexsaNativeTtsError?: (msg: string) => void;
       VexsaAndroid?: { ensureAudioUnmuted?: () => void };
@@ -2249,6 +2236,7 @@ export default function App() {
 
       const trimmedCommand = trailingCommand.trim();
       if (trimmedCommand) {
+        callListeningLocaleRef.current = detectUserMessageSpeechLocale(trimmedCommand, trimmedCommand);
         sendingVoiceTurnRef.current = true;
         setIsCallSpeaking(false);
         setCallTranscript(trimmedCommand);
@@ -3605,6 +3593,7 @@ export default function App() {
 
       if (inCallRef.current) {
         if (callReplyToSpeak) {
+          callListeningLocaleRef.current = detectUserMessageSpeechLocale(callReplyToSpeak, trimmed);
           stopCallRecognition();
           setIsCallSpeaking(true);
           speakFromRobotFace(callReplyToSpeak, trimmed, () => {
@@ -4117,8 +4106,6 @@ export default function App() {
         onOpenBlogPost={(slug) => openBlogPage(slug)}
         themePreference={themePreference}
         onSelectThemePreference={setThemePreference}
-        selectedVoice={selectedVoice}
-        onSelectVoice={handleSelectVoice}
         speechLangPref={speechLangPref}
         onSelectSpeechLangPref={handleSelectSpeechLangPref}
         alwaysOn={alwaysOnEnabled}

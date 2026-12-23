@@ -67,11 +67,7 @@ export interface GeminiVoiceOption {
 }
 
 export const GEMINI_VOICE_OPTIONS: GeminiVoiceOption[] = [
-  { id: "Callirrhoe", label: "Callirrhoe (Default)" },
-  { id: "Aoede", label: "Aoede" },
-  { id: "Leda", label: "Leda" },
-  { id: "Zephyr", label: "Zephyr" },
-  { id: "Kore", label: "Kore" },
+  { id: "Callirrhoe", label: "Callirrhoe" },
 ];
 
 export type SpeechLanguagePref = "auto" | "ar-EG" | "en-US" | "fr-FR";
@@ -120,10 +116,6 @@ const TTS_TIMEOUT_MS = 20000;
 const MAX_CLIENT_CLIP_CACHE = 6;
 const ACCEPTED_FEMALE_GEMINI_VOICES = new Set([
   "callirrhoe",
-  "aoede",
-  "leda",
-  "zephyr",
-  "kore",
 ]);
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -157,17 +149,10 @@ interface CachedSpeechClip {
 const cachedSpeechClips = new Map<string, CachedSpeechClip>();
 
 export function formatVoiceDisplayLabel(
-  rawVoice?: string | null,
+  _rawVoice?: string | null,
   _provider?: string | null
 ): string {
-  const v = (rawVoice || "").trim();
-  const lower = v.toLowerCase();
-  if (lower === "callirrhoe") return "Callirrhoe";
-  if (lower === "aoede") return "Aoede";
-  if (lower === "leda") return "Leda";
-  if (lower === "zephyr") return "Zephyr";
-  if (lower === "kore") return "Kore";
-  return v || DEFAULT_GEMINI_VOICE;
+  return DEFAULT_GEMINI_VOICE;
 }
 let activeAbortController: AbortController | null = null;
 let activeLipSyncRaf: number | null = null;
@@ -590,9 +575,12 @@ function decodeAudioDataSafe(ctx: AudioContext, data: ArrayBuffer): Promise<Audi
   });
 }
 
-if (typeof window !== "undefined") {
+export function enforceLockedCallirrhoeVoiceStorage(): void {
+  if (typeof window === "undefined") return;
   try {
     localStorage.removeItem(LEGACY_SAVED_VOICE_KEY);
+    localStorage.removeItem("vexsa_tts_voice");
+    localStorage.removeItem("tts_voice");
     localStorage.removeItem("vexsa_tts_voice_v1");
     localStorage.removeItem("vexsa_tts_voice_v2");
     localStorage.removeItem("vexsa_tts_voice_v3");
@@ -601,46 +589,36 @@ if (typeof window !== "undefined") {
     localStorage.removeItem("vexsa_tts_voice_v6");
     localStorage.removeItem("vexsa_tts_voice_v7");
     localStorage.removeItem("vexsa_tts_voice_v8");
-    cachedSpeechClips.clear();
+    localStorage.removeItem("vexsa_tts_voice_v9");
+    localStorage.setItem(VOICE_STORAGE_KEY, DEFAULT_GEMINI_VOICE);
   } catch {
     // Ignore storage errors
   }
+}
+
+if (typeof window !== "undefined") {
+  enforceLockedCallirrhoeVoiceStorage();
+  cachedSpeechClips.clear();
 }
 
 export function clearAllCachedSpeechAudio(): void {
   cachedSpeechClips.clear();
 }
 
-const CANONICAL_GEMINI_VOICE_MAP = new Map<string, string>(
-  GEMINI_VOICE_OPTIONS.map((v) => [v.id.toLowerCase(), v.id])
-);
-
-export function normalizeGeminiVoice(raw?: string | null): string {
-  const clean = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (clean && CANONICAL_GEMINI_VOICE_MAP.has(clean)) {
-    return CANONICAL_GEMINI_VOICE_MAP.get(clean) ?? DEFAULT_GEMINI_VOICE;
-  }
+export function normalizeGeminiVoice(_raw?: string | null): string {
   return DEFAULT_GEMINI_VOICE;
 }
 
 export function loadVoicePreference(): string {
-  if (typeof window === "undefined") return DEFAULT_GEMINI_VOICE;
-  try {
-    return normalizeGeminiVoice(localStorage.getItem(VOICE_STORAGE_KEY));
-  } catch {
-    return DEFAULT_GEMINI_VOICE;
-  }
+  enforceLockedCallirrhoeVoiceStorage();
+  return DEFAULT_GEMINI_VOICE;
 }
 
-export function saveVoicePreference(voice: string): void {
-  if (typeof window === "undefined") return;
-  const normalized = normalizeGeminiVoice(voice);
-  try {
-    localStorage.setItem(VOICE_STORAGE_KEY, normalized);
-  } catch {
-    // Ignore storage errors
+export function saveVoicePreference(_voice: string): void {
+  enforceLockedCallirrhoeVoiceStorage();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(VOICE_CHANGED_EVENT));
   }
-  window.dispatchEvent(new Event(VOICE_CHANGED_EVENT));
 }
 
 export function detectDeviceSpeechLocale(): "ar-EG" | "en-US" | "fr-FR" {
@@ -1140,8 +1118,6 @@ export function detectUserMessageSpeechLocale(
   primaryText: string,
   fallbackText?: string
 ): string {
-  const pref = loadSpeechLanguagePreference();
-  if (pref !== "auto") return pref;
   const fromPrimary = detectCoreSpeechLocale(primaryText);
   if (fromPrimary) {
     return fromPrimary;
@@ -1152,14 +1128,16 @@ export function detectUserMessageSpeechLocale(
       return fromFallback;
     }
   }
+  const pref = loadSpeechLanguagePreference();
+  if (pref !== "auto") return pref;
   return detectDeviceSpeechLocale();
 }
 
 function detectTextLangHint(text: string): string {
-  const pref = loadSpeechLanguagePreference();
-  if (pref !== "auto") return pref;
   const core = detectCoreSpeechLocale(text);
   if (core) return core;
+  const pref = loadSpeechLanguagePreference();
+  if (pref !== "auto") return pref;
   return detectDeviceSpeechLocale();
 }
 
@@ -1619,7 +1597,7 @@ function playDecodedClipWithLipSync(
   };
 
   // Primary playback via fresh disposable HTMLAudioElement so mobile speakers, Bluetooth, and iOS silent mode
-  // all output full audible Gemini Leda audio without leaking memory; fall back to Web AudioContext if needed.
+  // all output full audible Gemini Callirrhoe audio without leaking memory; fall back to Web AudioContext if needed.
   playWavViaHtmlAudio(
     arrayBuffer,
     mimeType,
@@ -2590,14 +2568,12 @@ export function speakWithRobotVoice(
   }
   userHasInteracted = true;
 
-  const speechPref = loadSpeechLanguagePreference();
   const targetLocale =
-    speechPref !== "auto"
-      ? speechPref
-      : detectCoreSpeechLocale(cleanText) ||
-        options.lang ||
-        detectUserMessageSpeechLocale(cleanText, options.userText || "");
-  const selectedVoice = normalizeGeminiVoice(options.voice ?? loadVoicePreference());
+    detectCoreSpeechLocale(cleanText) ||
+    (options.userText ? detectCoreSpeechLocale(options.userText) : null) ||
+    options.lang ||
+    detectUserMessageSpeechLocale(cleanText, options.userText || "");
+  const selectedVoice = DEFAULT_GEMINI_VOICE;
   const pitch = options.pitch ?? ROBOT_VOICE_PITCH;
   const rate = options.rate ?? ROBOT_VOICE_RATE;
 
@@ -2738,6 +2714,7 @@ export function speakWithRobotVoice(
         options.onAmplitude?.(0);
         const errDetail = lastGeminiFailure || "Gemini TTS (/api/tts) request failed.";
         options.onError?.(errDetail);
+        options.onEnd?.(false);
       }
     } catch (err) {
       clearDeadline();
@@ -2748,18 +2725,19 @@ export function speakWithRobotVoice(
         options.onAmplitude?.(0);
         const msg = err instanceof Error ? err.message : "TTS error";
         options.onError?.(msg);
+        options.onEnd?.(false);
       }
     }
   })();
 }
 
 /**
- * Primary speech entry point defaulting to Google Gemini TTS female voice "Callirrhoe".
+ * Primary speech entry point locked to Google Gemini TTS female voice "Callirrhoe".
  */
 export function speak(text: string, options: RobotSpeechOptions = {}): void {
   speakWithRobotVoice(text, {
-    voice: options.voice ?? DEFAULT_GEMINI_VOICE,
     ...options,
+    voice: DEFAULT_GEMINI_VOICE,
   });
 }
 

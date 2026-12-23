@@ -17,20 +17,9 @@ const GEMINI_TTS_VOICE_FALLBACK_ORDER = [
 const GEMINI_TTS_DEFAULT_VOICE = GEMINI_TTS_VOICE_FALLBACK_ORDER[0];
 const ALLOWED_TTS_VOICES = new Set<string>([
   "Callirrhoe",
-  "Aoede",
-  "Leda",
-  "Zephyr",
-  "Kore",
 ]);
-const TTS_VOICE_CANONICAL_MAP = new Map<string, string>(
-  Array.from(ALLOWED_TTS_VOICES).map((v) => [v.toLowerCase(), v])
-);
 
-function normalizeTtsVoice(rawVoice: unknown): string {
-  const clean = typeof rawVoice === "string" ? rawVoice.trim().toLowerCase() : "";
-  if (clean && TTS_VOICE_CANONICAL_MAP.has(clean)) {
-    return TTS_VOICE_CANONICAL_MAP.get(clean) ?? GEMINI_TTS_DEFAULT_VOICE;
-  }
+function normalizeTtsVoice(_rawVoice: unknown): string {
   return GEMINI_TTS_DEFAULT_VOICE;
 }
 
@@ -2391,15 +2380,8 @@ function buildSystemInstruction(
 ): string {
   const fallbackName = getLanguageDisplayName(effectiveLang, phoneLocale);
   const memoryBlock = formatCompanionMemoryBlock(companionMemory);
-  const explicitVoiceLang =
-    typeof voiceLanguage === "string" &&
-    voiceLanguage.trim().length > 0 &&
-    voiceLanguage.trim().toLowerCase() !== "auto"
-      ? voiceLanguage.trim().slice(0, 60)
-      : "";
-  const explicitLangRule = explicitVoiceLang
-    ? `\n- Spoken/voice setting hint: "${explicitVoiceLang}". NEVER force this language or Arabic onto written messages: always detect and match the exact language of the user's latest message, and use "${explicitVoiceLang}" only when input is spoken voice or has no recognizable words.`
-    : "";
+  const explicitLangRule = "";
+  void voiceLanguage;
 
   const coreIdentityAndLanguage = `You are Vexsa (فيكسا) — a close female best friend living inside the user's phone (like Nico in the phone): smart, funny, warm, playful, and deeply supportive.
 
@@ -4304,14 +4286,14 @@ export function createApiApp(): express.Express {
     }
 
     const VOICE_PROMPT_BY_LANG: Record<Language, string> = {
-      ar: "The user sent you a voice message. Listen carefully to the exact language they spoke and reply immediately as Vexsa in that EXACT SAME language (Egyptian Arabic if they spoke Arabic; English, German, Turkish, French, or any other language if they spoke that language — never force Arabic).",
-      en: "The user sent you a voice message. Listen carefully to what they said and reply immediately as Vexsa, their close warm funny best friend, in the exact same language they spoke—short, supportive, and mood-aware.",
-      fr: "L'utilisateur t'a envoyé un message vocal. Écoute attentivement et réponds tout de suite comme Vexsa, sa meilleure amie chaleureuse et drôle, exactement dans sa langue.",
-      es: "El usuario te envió un mensaje de voz. Escucha con atención y responde al instante como Vexsa, su mejor amiga cálida y divertida, en su mismo idioma.",
-      de: "Der Nutzer hat dir eine Sprachnachricht geschickt. Hör genau zu und antworte sofort als Vexsa, seine enge, lustige und herzliche Freundin, in genau seiner Sprache.",
-      pt: "O usuário te enviou uma mensagem de voz. Ouça com atenção e responda na hora como a Vexsa, sua melhor amiga divertida e carinhosa, no mesmo idioma.",
-      it: "L'utente ti ha inviato un messaggio vocale. Ascolta bene e rispondi subito come Vexsa, la sua migliore amica simpatica e affettuosa, nella sua stessa lingua.",
-      tr: "Kullanıcı sana bir sesli mesaj gönderdi. Dikkatlice dinle ve hemen sıcak, eğlenceli yakın arkadaşı Vexsa gibi tam olarak onun dilinde kısa ve samimi bir cevap ver.",
+      ar: "The user sent you a voice message. Listen carefully to the exact language they spoke and reply immediately as Vexsa in that EXACT SAME language (Egyptian Arabic if they spoke Arabic; English, Turkish, French, Chinese, Spanish, German, Japanese, or any other language if they spoke that language — never force Arabic).",
+      en: "The user sent you a voice message. Listen carefully to what they said and reply immediately as Vexsa, their close warm funny best friend, in the exact same language they spoke (never force Arabic or switch languages).",
+      fr: "L'utilisateur t'a envoyé un message vocal. Écoute attentivement la langue parlée et réponds tout de suite comme Vexsa exactement dans cette même langue.",
+      es: "El usuario te envió un mensaje de voz. Escucha con atención el idioma que habló y responde al instante como Vexsa exactamente en ese mismo idioma.",
+      de: "Der Nutzer hat dir eine Sprachnachricht geschickt. Hör genau zu, welche Sprache er spricht, und antworte sofort als Vexsa in genau derselben Sprache.",
+      pt: "O usuário te enviou uma mensagem de voz. Ouça com atenção o idioma falado e responda na hora como a Vexsa exatamente no mesmo idioma.",
+      it: "L'utente ti ha inviato un messaggio vocale. Ascolta bene la lingua parlata e rispondi subito come Vexsa esattamente nella stessa lingua.",
+      tr: "Kullanıcı sana bir sesli mesaj gönderdi. Dikkatlice konuştuğu dili dinle ve hemen Vexsa gibi tam olarak o aynı dilde cevap ver.",
     };
 
     const MULTI_IMAGE_PROMPT_BY_LANG: Record<Language, string> = {
@@ -4587,8 +4569,10 @@ export function createApiApp(): express.Express {
 4. STRUCTURED STEPS FOR HOW-TO: If the user asks how to do something ("إزاي أعمل..." / "how do I..."), respond with clear numbered steps (1. 2. 3.) and explain each step clearly instead of giving a vague command.
 5. USE CONVERSATION CONTEXT: Always check earlier messages in this conversation. If the user mentioned Amazon earlier and now asks "طب واللينك؟", immediately know she means the Amazon link and give it directly — never ask "لينك إيه؟".`;
             const streamInstruction = latestUserText
-              ? `${baseInstruction}\n\n${meaningfulReplyRule}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Detect the language of the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}") and reply 100% in that EXACT SAME language — even if the app UI or earlier messages were in Arabic or another language. Egyptian Arabic -> Egyptian Arabic. English -> English. German -> German. Turkish -> Turkish. Any other language -> that exact language. Never force Arabic unless the user wrote in Arabic. Be Vexsa—smart, warm, thoughtful, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
-              : `${baseInstruction}\n\n${meaningfulReplyRule}`;
+              ? `${baseInstruction}\n\n${meaningfulReplyRule}\n\nLATEST LANGUAGE & VEXSA LOCK (CRITICAL): Detect the language of the user's latest message ("${latestUserText.slice(0, 140).replace(/\s+/g, " ")}") and reply 100% in that EXACT SAME language — even if the app UI or earlier messages were in Arabic or another language. Egyptian Arabic -> Egyptian Arabic. English -> English. Turkish -> Turkish. French -> French. Chinese -> Chinese. Spanish -> Spanish. German -> German. Japanese -> Japanese. Any other language -> that exact language. Never force Arabic unless the user wrote in Arabic. Be Vexsa—smart, warm, thoughtful, funny, mood-aware (comfort first if sad, celebrate if happy), NEVER say "As an AI assistant" / "How can I help you" / "I am a language model", and if asked who you are say "I am Vexsa, yours." (or "أنا فيكسا، بتاعتك." in Arabic).`
+              : latestUserHasAudio
+                ? `${baseInstruction}\n\n${meaningfulReplyRule}\n\nLATEST VOICE LANGUAGE & VEXSA LOCK (CRITICAL): Listen carefully to the user's latest voice message and reply 100% in the EXACT SAME language they spoke (Egyptian Arabic if Arabic, English if English, Turkish if Turkish, French if French, Chinese if Chinese, Spanish if Spanish, German if German, Japanese if Japanese, etc.) — even if the app UI or earlier messages were in Arabic or another language. NEVER force Arabic unless they spoke Arabic.`
+                : `${baseInstruction}\n\n${meaningfulReplyRule}`;
             const contextHistory =
               sanitizedHistory.length > 24 ? sanitizedHistory.slice(-24) : sanitizedHistory;
             const stream = await ai.models.generateContentStream({

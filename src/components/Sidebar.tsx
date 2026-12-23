@@ -23,7 +23,6 @@ import {
   Sparkles,
   Sun,
   Trash2,
-  Volume2,
   X,
 } from "lucide-react";
 import { ChatMode, Conversation, Language } from "../types";
@@ -31,11 +30,7 @@ import { UI_TRANSLATIONS } from "../i18n";
 import { BLOG_POSTS } from "../data/blogPosts";
 import { ThemePreference } from "../hooks/useTheme";
 import { loadVexsaMemory } from "../lib/vexsaMemory";
-import {
-  DEFAULT_GEMINI_VOICE,
-  GEMINI_VOICE_OPTIONS,
-  SpeechLanguagePref,
-} from "../lib/voiceCall";
+import { SpeechLanguagePref } from "../lib/voiceCall";
 
 interface SidebarProps {
   conversations: Conversation[];
@@ -60,8 +55,6 @@ interface SidebarProps {
   onOpenBlogPost?: (slug: string) => void;
   themePreference?: ThemePreference;
   onSelectThemePreference?: (pref: ThemePreference) => void;
-  selectedVoice?: string;
-  onSelectVoice?: (voice: string) => void;
   speechLangPref?: SpeechLanguagePref;
   onSelectSpeechLangPref?: (lang: SpeechLanguagePref) => void;
   alwaysOn?: boolean;
@@ -91,8 +84,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onOpenBlogPost,
   themePreference = "auto",
   onSelectThemePreference,
-  selectedVoice = DEFAULT_GEMINI_VOICE,
-  onSelectVoice,
   speechLangPref = "auto",
   onSelectSpeechLangPref,
   alwaysOn = false,
@@ -546,80 +537,42 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                 )}
 
                 {/* Voice & Language Card */}
-                {(onSelectVoice || onSelectSpeechLangPref) && (
+                {onSelectSpeechLangPref && (
                   <div className="rounded-2xl border border-[#E5E5EA] dark:border-[#23232B] bg-[#F8F8FA] dark:bg-[#141419] p-3 space-y-3">
-                    {onSelectVoice && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#111111] dark:text-[#F5F5F7]">
-                          <Volume2 className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                          <span>{t.voiceSettingLabel}</span>
-                        </div>
-                        <div className="flex flex-col gap-1 rounded-xl bg-[#EFEFF4] dark:bg-[#1B1B23] p-1">
-                          {GEMINI_VOICE_OPTIONS.map((v) => {
-                            const active = selectedVoice === v.id;
-                            const isDefault = v.id === DEFAULT_GEMINI_VOICE;
-                            return (
-                              <button
-                                key={v.id}
-                                type="button"
-                                tabIndex={isOpen ? 0 : -1}
-                                aria-pressed={active}
-                                onClick={() => onSelectVoice(v.id)}
-                                className={`inline-flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-bold min-h-[34px] cursor-pointer transition-all ${
-                                  active
-                                    ? "bg-[#FFFFFF] dark:bg-[#2C2C38] text-[#111111] dark:text-[#FFFFFF] shadow-xs"
-                                    : "text-[#6B7280] dark:text-[#A1A1AA] hover:text-[#111111] dark:hover:text-white"
-                                }`}
-                              >
-                                <span className="truncate">{v.label}</span>
-                                {isDefault && (
-                                  <span className="text-[10px] font-semibold opacity-75 shrink-0">
-                                    {t.voiceDefaultBadge}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#111111] dark:text-[#F5F5F7]">
+                        <Globe className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+                        <span>{t.voiceLanguageLabel}</span>
                       </div>
-                    )}
-
-                    {onSelectSpeechLangPref && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#111111] dark:text-[#F5F5F7]">
-                          <Globe className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                          <span>{t.voiceLanguageLabel}</span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EFEFF4] dark:bg-[#1B1B23] p-1">
-                          {(
-                            [
-                              { id: "auto" as const, label: t.langAutoOption },
-                              { id: "ar-EG" as const, label: t.langArabicOption },
-                              { id: "en-US" as const, label: t.langEnglishOption },
-                              { id: "fr-FR" as const, label: t.langFrenchOption },
-                            ] as const
-                          ).map(({ id, label }) => {
-                            const active = speechLangPref === id;
-                            return (
-                              <button
-                                key={id}
-                                type="button"
-                                tabIndex={isOpen ? 0 : -1}
-                                aria-pressed={active}
-                                onClick={() => onSelectSpeechLangPref(id)}
-                                className={`inline-flex items-center justify-center rounded-lg px-2 py-1.5 text-[11px] font-bold min-h-[34px] cursor-pointer transition-all whitespace-nowrap ${
-                                  active
-                                    ? "bg-[#FFFFFF] dark:bg-[#2C2C38] text-[#111111] dark:text-[#FFFFFF] shadow-xs"
-                                    : "text-[#6B7280] dark:text-[#A1A1AA] hover:text-[#111111] dark:hover:text-white"
-                                }`}
-                              >
-                                <span className="truncate">{label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                      <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#EFEFF4] dark:bg-[#1B1B23] p-1">
+                        {(
+                          [
+                            { id: "auto" as const, label: t.langAutoOption },
+                            { id: "ar-EG" as const, label: t.langArabicOption },
+                            { id: "en-US" as const, label: t.langEnglishOption },
+                            { id: "fr-FR" as const, label: t.langFrenchOption },
+                          ] as const
+                        ).map(({ id, label }) => {
+                          const active = speechLangPref === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              tabIndex={isOpen ? 0 : -1}
+                              aria-pressed={active}
+                              onClick={() => onSelectSpeechLangPref(id)}
+                              className={`inline-flex items-center justify-center rounded-lg px-2 py-1.5 text-[11px] font-bold min-h-[34px] cursor-pointer transition-all whitespace-nowrap ${
+                                active
+                                  ? "bg-[#FFFFFF] dark:bg-[#2C2C38] text-[#111111] dark:text-[#FFFFFF] shadow-xs"
+                                  : "text-[#6B7280] dark:text-[#A1A1AA] hover:text-[#111111] dark:hover:text-white"
+                              }`}
+                            >
+                              <span className="truncate">{label}</span>
+                            </button>
+                          );
+                        })}
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
 

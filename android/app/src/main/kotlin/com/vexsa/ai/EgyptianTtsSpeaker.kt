@@ -1,7 +1,6 @@
 package com.vexsa.ai
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
@@ -9,12 +8,8 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import android.util.Base64
 import android.util.Log
 import org.json.JSONObject
@@ -24,13 +19,12 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
 
 /**
- * Server-backed TTS speaker defaulting to Gemini TTS female voice "Callirrhoe" via /api/tts ONLY.
+ * Server-backed TTS speaker locked to Gemini TTS female voice "Callirrhoe" via /api/tts ONLY.
  */
 class EgyptianTtsSpeaker(private val context: Context) {
     companion object {
@@ -39,38 +33,18 @@ class EgyptianTtsSpeaker(private val context: Context) {
         const val DEFAULT_PITCH = 1.0
         const val DEFAULT_RATE = 0.85
 
-        private const val GOOGLE_TTS_PACKAGE = "com.google.android.tts"
         private const val PREFS_NAME = "vexsa_tts_prefs"
         private const val KEY_VOICE = "tts_voice_v10"
         private const val KEY_LANG = "tts_lang"
 
         private val ALLOWED_VOICES = mapOf(
-            "callirrhoe" to "Callirrhoe",
-            "aoede" to "Aoede",
-            "leda" to "Leda",
-            "zephyr" to "Zephyr",
-            "kore" to "Kore"
+            "callirrhoe" to "Callirrhoe"
         )
 
         private val ALLOWED_LANGS = setOf("auto", "ar-EG", "en-US", "fr-FR")
 
-        private val MALE_VOICE_TOKENS = listOf(
-            "male", "ard", "maged", "majed", "tarik", "omar", "hamed", "shakir",
-            "bassel", "ahmed", "ali", "tpd", "iol", "iom", "rjs", "gba", "gbb", "gbd",
-            "frd", "frb", "enc", "end"
-        )
-
-        private val FEMALE_VOICE_TOKENS = listOf(
-            "female", "wavenet-a", "wavenet-c", "wavenet-d", "wavenet-e", "wavenet-f",
-            "neural2-a", "neural2-c", "neural2-e", "neural2-f", "neural2-g", "neural2-h",
-            "ara", "arz", "salma", "laila", "layla", "hoda", "amira", "zariyah", "fatima",
-            "samantha", "jenny", "aria", "amelie", "marie", "celine", "iob", "sfb", "sfg-f",
-            "tpf", "tpc", "gba-f", "en-us-x-sfg", "en-us-x-tpf"
-        )
-
         fun normalizeVoice(raw: String?): String {
-            val clean = raw?.trim()?.lowercase(Locale.ROOT) ?: return DEFAULT_GEMINI_TTS_VOICE
-            return ALLOWED_VOICES[clean] ?: DEFAULT_GEMINI_TTS_VOICE
+            return DEFAULT_GEMINI_TTS_VOICE
         }
 
         fun normalizeLangPref(raw: String?): String {
@@ -109,28 +83,33 @@ class EgyptianTtsSpeaker(private val context: Context) {
             return fallbackLocale
         }
 
-        fun saveVoiceSettings(context: Context, voice: String?, lang: String?) {
+        fun saveVoiceSettings(context: Context, _voice: String?, lang: String?) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit()
-                .putString(KEY_VOICE, normalizeVoice(voice))
+                .remove("tts_voice")
+                .remove("vexsa_tts_voice")
+                .putString(KEY_VOICE, DEFAULT_GEMINI_TTS_VOICE)
                 .putString(KEY_LANG, normalizeLangPref(lang))
                 .apply()
         }
 
         fun loadVoice(context: Context): String {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.contains("tts_voice_v7") || prefs.contains("tts_voice_v6") || prefs.contains("tts_voice_v5") || prefs.contains("tts_voice_v4") || prefs.contains("tts_voice_v3") || prefs.contains("tts_voice_v2") || prefs.contains("tts_voice_v1")) {
-                prefs.edit()
-                    .remove("tts_voice_v1")
-                    .remove("tts_voice_v2")
-                    .remove("tts_voice_v3")
-                    .remove("tts_voice_v4")
-                    .remove("tts_voice_v5")
-                    .remove("tts_voice_v6")
-                    .remove("tts_voice_v7")
-                    .apply()
-            }
-            return normalizeVoice(prefs.getString(KEY_VOICE, DEFAULT_GEMINI_TTS_VOICE))
+            prefs.edit()
+                .remove("tts_voice")
+                .remove("vexsa_tts_voice")
+                .remove("tts_voice_v1")
+                .remove("tts_voice_v2")
+                .remove("tts_voice_v3")
+                .remove("tts_voice_v4")
+                .remove("tts_voice_v5")
+                .remove("tts_voice_v6")
+                .remove("tts_voice_v7")
+                .remove("tts_voice_v8")
+                .remove("tts_voice_v9")
+                .putString(KEY_VOICE, DEFAULT_GEMINI_TTS_VOICE)
+                .apply()
+            return DEFAULT_GEMINI_TTS_VOICE
         }
 
         fun loadLangPref(context: Context): String {
@@ -161,16 +140,8 @@ class EgyptianTtsSpeaker(private val context: Context) {
     @Volatile private var activeConnection: HttpURLConnection? = null
     private var focusRequest: AudioFocusRequest? = null
 
-    private var fallbackTts: TextToSpeech? = null
-    @Volatile private var fallbackTtsReady = false
-    @Volatile private var fallbackInitInProgress = false
-    @Volatile private var activeTtsEnginePackage: String? = null
-    private val pendingFallbackActions = mutableListOf<() -> Unit>()
-    private val fallbackLock = Any()
-
     init {
         ensureSpeakerVolumeAudible()
-        ensureFallbackTts()
     }
 
     private val arabicWakeReplies = listOf(
@@ -209,277 +180,6 @@ class EgyptianTtsSpeaker(private val context: Context) {
     fun pickWarmWakeReply(): String {
         val list = warmWakeReplies
         return list[Random.nextInt(list.size)]
-    }
-
-    private fun isPackageInstalled(packageName: String): Boolean {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    packageName,
-                    PackageManager.PackageInfoFlags.of(0)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(packageName, 0)
-            }
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun drainPendingFallbackActions(ready: Boolean) {
-        val actions = synchronized(fallbackLock) {
-            val copy = pendingFallbackActions.toList()
-            pendingFallbackActions.clear()
-            fallbackInitInProgress = false
-            copy
-        }
-        if (ready) {
-            actions.forEach { action -> mainHandler.post(action) }
-        } else {
-            actions.forEach { action -> mainHandler.post(action) }
-        }
-    }
-
-    private fun ensureFallbackTts(onReady: (() -> Unit)? = null) {
-        synchronized(fallbackLock) {
-            if (fallbackTtsReady && fallbackTts != null) {
-                if (onReady != null) mainHandler.post(onReady)
-                return
-            }
-            if (onReady != null) {
-                pendingFallbackActions.add(onReady)
-            }
-            if (fallbackInitInProgress) return
-            fallbackInitInProgress = true
-        }
-
-        mainHandler.post {
-            val initDefaultEngine: () -> Unit = {
-                try {
-                    fallbackTts?.shutdown()
-                } catch (_: Exception) {
-                }
-                fallbackTts = null
-                try {
-                    fallbackTts = TextToSpeech(context.applicationContext) { fallbackStatus ->
-                        if (fallbackStatus == TextToSpeech.SUCCESS && fallbackTts != null) {
-                            fallbackTtsReady = true
-                            activeTtsEnginePackage = fallbackTts?.defaultEngine
-                            fallbackTts?.setAudioAttributes(buildSpeechAudioAttributes())
-                            Log.i("VexsaTTS", "Fallback TTS initialized with default engine=$activeTtsEnginePackage")
-                            drainPendingFallbackActions(true)
-                        } else {
-                            fallbackTtsReady = false
-                            activeTtsEnginePackage = null
-                            Log.e("VexsaTTS", "Fallback TTS failed to initialize (status=$fallbackStatus)")
-                            drainPendingFallbackActions(false)
-                        }
-                    }
-                } catch (e: Exception) {
-                    fallbackTtsReady = false
-                    activeTtsEnginePackage = null
-                    Log.e("VexsaTTS", "Fallback TTS constructor exception: ${e.message}")
-                    drainPendingFallbackActions(false)
-                }
-            }
-
-            if (isPackageInstalled(GOOGLE_TTS_PACKAGE)) {
-                try {
-                    fallbackTts = TextToSpeech(context.applicationContext, { status ->
-                        if (status == TextToSpeech.SUCCESS && fallbackTts != null) {
-                            fallbackTtsReady = true
-                            activeTtsEnginePackage = GOOGLE_TTS_PACKAGE
-                            fallbackTts?.setAudioAttributes(buildSpeechAudioAttributes())
-                            Log.i("VexsaTTS", "Fallback TTS initialized with Google TTS ($GOOGLE_TTS_PACKAGE)")
-                            drainPendingFallbackActions(true)
-                        } else {
-                            Log.w("VexsaTTS", "Google TTS init returned status=$status, retrying default engine")
-                            fallbackTtsReady = false
-                            initDefaultEngine()
-                        }
-                    }, GOOGLE_TTS_PACKAGE)
-                } catch (e: Exception) {
-                    Log.w("VexsaTTS", "Google TTS init threw ${e.message}, retrying default engine")
-                    initDefaultEngine()
-                }
-            } else {
-                Log.w("VexsaTTS", "$GOOGLE_TTS_PACKAGE not installed, using system default TTS engine")
-                initDefaultEngine()
-            }
-        }
-    }
-
-    private fun pickInstalledFemaleVoice(tts: TextToSpeech, targetLocale: Locale): Voice? {
-        val voices = try {
-            tts.voices ?: return null
-        } catch (_: Exception) {
-            return null
-        }
-        if (voices.isEmpty()) return null
-
-        val norm = targetLocale.toLanguageTag().replace('_', '-').lowercase(Locale.ROOT)
-        val baseLang = targetLocale.language.lowercase(Locale.ROOT)
-
-        val installedForLang = voices.filter { v ->
-            val vLang = v.locale?.language?.lowercase(Locale.ROOT) ?: ""
-            val features = try { v.features ?: emptySet() } catch (_: Exception) { emptySet() }
-            val notInstalled = features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
-            vLang == baseLang && !notInstalled
-        }
-        if (installedForLang.isEmpty()) return null
-
-        fun score(v: Voice): Int {
-            val vLocale = v.locale?.toLanguageTag()?.lowercase(Locale.ROOT) ?: ""
-            val vName = v.name.lowercase(Locale.ROOT)
-            val isMale = MALE_VOICE_TOKENS.any { vName.contains(it) }
-            val isFemale = FEMALE_VOICE_TOKENS.any { vName.contains(it) }
-
-            var s = 0
-            if (vLocale == norm) s += 100 else s += 60
-            if (isFemale) s += 55
-            if (!isMale) s += 25 else s -= 120
-            if (v.quality >= Voice.QUALITY_HIGH) s += 15
-            if (!v.isNetworkConnectionRequired) s += 10
-            return s
-        }
-
-        return installedForLang.maxByOrNull { score(it) }
-    }
-
-    private fun resolveBestInstalledLocale(tts: TextToSpeech, targetLang: String): Pair<Locale, Int> {
-        val pref = normalizeLangPref(targetLang)
-        val candidates = when (pref) {
-            "ar-EG" -> listOf(
-                Locale("ar", "EG"),
-                Locale("ar", "SA"),
-                Locale("ar"),
-                Locale.US
-            )
-            "fr-FR" -> listOf(Locale.FRANCE, Locale.FRENCH, Locale.US)
-            else -> listOf(Locale.US, Locale.ENGLISH)
-        }
-        for (loc in candidates) {
-            val avail = try {
-                tts.isLanguageAvailable(loc)
-            } catch (_: Exception) {
-                TextToSpeech.LANG_NOT_SUPPORTED
-            }
-            if (avail >= TextToSpeech.LANG_AVAILABLE) {
-                val res = try {
-                    tts.setLanguage(loc)
-                } catch (_: Exception) {
-                    TextToSpeech.LANG_NOT_SUPPORTED
-                }
-                if (res >= TextToSpeech.LANG_AVAILABLE) {
-                    return Pair(loc, res)
-                }
-            }
-        }
-        val fallbackLoc = tts.defaultVoice?.locale ?: Locale.getDefault()
-        val fallbackRes = try {
-            tts.setLanguage(fallbackLoc)
-        } catch (_: Exception) {
-            TextToSpeech.LANG_NOT_SUPPORTED
-        }
-        return Pair(fallbackLoc, fallbackRes)
-    }
-
-    private fun speakViaGoogleFallback(
-        text: String,
-        targetLang: String,
-        myGen: Int,
-        onComplete: (() -> Unit)?
-    ) {
-        ensureFallbackTts {
-            mainHandler.post {
-                if (myGen != playGeneration.get()) return@post
-                val tts = fallbackTts
-                if (!fallbackTtsReady || tts == null) {
-                    val enginesCount = try { fallbackTts?.engines?.size ?: 0 } catch (_: Exception) { 0 }
-                    val msg = "Android TTS engine not ready (engines=$enginesCount, pkg=${activeTtsEnginePackage ?: "none"})"
-                    Log.w("VexsaTTS", msg)
-                    onComplete?.invoke()
-                    return@post
-                }
-                try {
-                    val installedEngines = try { tts.engines ?: emptyList() } catch (_: Exception) { emptyList() }
-                    if (installedEngines.isEmpty() && !isPackageInstalled(GOOGLE_TTS_PACKAGE)) {
-                        Log.w("VexsaTTS", "No Android TTS engine installed on device")
-                        onComplete?.invoke()
-                        return@post
-                    }
-
-                    tts.setAudioAttributes(buildSpeechAudioAttributes())
-                    val (activeLocale, langResult) = resolveBestInstalledLocale(tts, targetLang)
-                    val femaleVoice = pickInstalledFemaleVoice(tts, activeLocale)
-                    if (femaleVoice != null) {
-                        try {
-                            tts.voice = femaleVoice
-                        } catch (_: Exception) {
-                        }
-                    }
-
-                    tts.setPitch(1.08f)
-                    tts.setSpeechRate(0.95f)
-                    ensureSpeakerVolumeAudible()
-                    requestTransientAudioFocus()
-
-                    val utteranceId = "vexsa_${UUID.randomUUID()}"
-                    tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(id: String?) {}
-                        override fun onDone(id: String?) {
-                            if (id == utteranceId) {
-                                mainHandler.post {
-                                    abandonAudioFocus()
-                                    if (myGen == playGeneration.get()) onComplete?.invoke()
-                                }
-                            }
-                        }
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(id: String?) {
-                            if (id == utteranceId) {
-                                mainHandler.post {
-                                    abandonAudioFocus()
-                                    if (myGen == playGeneration.get()) onComplete?.invoke()
-                                }
-                            }
-                        }
-                    })
-
-                    val params = Bundle().apply {
-                        putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
-                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-                    }
-
-                    // Attempt 1: Selected locale + installed female voice
-                    var speakRes = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-                    // Attempt 2: Retry using engine default voice for activeLocale (without custom Voice override)
-                    if (speakRes == TextToSpeech.ERROR) {
-                        tts.setLanguage(activeLocale)
-                        speakRes = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-                    }
-                    // Attempt 3: Retry with Locale.US if regional voice data was incomplete
-                    if (speakRes == TextToSpeech.ERROR && activeLocale.language != "en") {
-                        tts.setLanguage(Locale.US)
-                        speakRes = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-                    }
-
-                    if (speakRes == TextToSpeech.ERROR) {
-                        abandonAudioFocus()
-                        val msg = "Android TTS speak() failed (engine=${activeTtsEnginePackage ?: "default"}, locale=${activeLocale.toLanguageTag()}, langAvail=$langResult)"
-                        Log.w("VexsaTTS", msg)
-                        if (myGen == playGeneration.get()) onComplete?.invoke()
-                    }
-                } catch (e: Exception) {
-                    abandonAudioFocus()
-                    val msg = e.message ?: "Android Google TTS playback failed"
-                    Log.w("VexsaTTS", "Android TTS exception: $msg")
-                    if (myGen == playGeneration.get()) onComplete?.invoke()
-                }
-            }
-        }
     }
 
     var onErrorCallback: ((String) -> Unit)? = null
@@ -657,14 +357,7 @@ class EgyptianTtsSpeaker(private val context: Context) {
             }
 
             val returnedVoice = conn.getHeaderField("X-TTS-Voice")?.trim()
-            val validVoices = setOf(
-                "callirrhoe",
-                "aoede",
-                "leda",
-                "zephyr",
-                "kore"
-            )
-            if (!returnedVoice.isNullOrEmpty() && !returnedVoice.equals(DEFAULT_GEMINI_TTS_VOICE, ignoreCase = true) && returnedVoice.lowercase(Locale.ROOT) !in validVoices) {
+            if (!returnedVoice.isNullOrEmpty() && !returnedVoice.equals(DEFAULT_GEMINI_TTS_VOICE, ignoreCase = true)) {
                 return null
             }
 
@@ -902,10 +595,6 @@ class EgyptianTtsSpeaker(private val context: Context) {
             mediaPlayer = null
             activeTempFile?.let { cleanupTempFile(it) }
             activeTempFile = null
-            try {
-                fallbackTts?.stop()
-            } catch (_: Exception) {
-            }
         }
     }
 
@@ -931,14 +620,6 @@ class EgyptianTtsSpeaker(private val context: Context) {
 
     fun release() {
         stop()
-        mainHandler.post {
-            try {
-                fallbackTts?.shutdown()
-            } catch (_: Exception) {
-            }
-            fallbackTts = null
-            fallbackTtsReady = false
-        }
         executor.shutdownNow()
     }
 
